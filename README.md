@@ -17,7 +17,7 @@ An operating system that turns an old phone into a quiet field instrument. It li
 | Part | Runs on | Does |
 | --- | --- | --- |
 | **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
-| **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository. 3D map, search in plain words, patterns, cameras, hand and wristband control |
+| **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map, search in plain words, patterns, cameras, hand and wristband control |
 | **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
 
 ```mermaid
@@ -429,6 +429,16 @@ deck/run.sh
 
 Keys, hand gestures and everything else: [docs/DECK.md](docs/DECK.md).
 
+### Wi-Fi surveys from any phone
+
+You do not need the phone for this. The desktop app opens the CSV files that [WiGLE](https://wigle.net)'s Android app and many other tools write, and lets you walk through the survey in 3D, search it in plain words and look for patterns:
+
+```bash
+deck/run.sh survey.csv
+```
+
+Or press "Open survey", or drop the file on the window. It takes `.csv` and `.csv.gz`, format 1.4 and 1.6, and several files at once. A survey never mixes with your own data, and the app forgets it when you close it. Bluetooth devices, phones' hotspots and networks that opted out of maps are left out. Streets and details: [docs/DECK.md](docs/DECK.md#wigle-surveys).
+
 ## TV app
 
 Built for an Anker Nebula with Google TV. Other Android TV devices should run the home screen; the camera functions are for the Nebula.
@@ -471,6 +481,8 @@ deck/.venv/bin/python deck/demo.py demo-data
 ```bash
 DECK_HOME="$PWD/demo-data" DECK_NO_USB=1 deck/run.sh --offline
 ```
+
+Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 
 ## Troubleshooting
 

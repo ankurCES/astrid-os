@@ -36,7 +36,7 @@ This uses the desktop app's Python. If it is not there yet: [Desktop app](../REA
    deck/.venv/bin/python deck/region.py ~/Downloads/colorado-latest.osm.pbf --phone
    ```
 
-If the cable or the phone stops in between, run it again: it carries on where it was. Without `--phone` the squares are only written to `build/maps/area`.
+If the cable or the phone stops in between, run it again: it carries on where it was. Without `--phone` the squares are only written to `build/maps/area`, where the desktop app finds them for [WiGLE surveys](DECK.md#wigle-surveys).
 
 **Neighbouring states:** squares that a border cuts through are left out, because half of them would be missing. The phone fetches those by itself when it gets there. To have them now, name both files in one command; what one lacks, the other brings.
 

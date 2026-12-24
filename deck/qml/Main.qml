@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Shapes
 import QtQuick.Window
 import QtQuick3D
@@ -6,7 +7,7 @@ import QtQuick3D.Helpers
 
 Window {
     id: root
-    width: startSize[0]; height: startSize[1]; minimumWidth: 900; minimumHeight: 600; visible: true; color: "black"; title: "Astrid Deck"; flags: testing ? Qt.Window | Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnBottomHint : Qt.Window
+    width: startSize[0]; height: startSize[1]; minimumWidth: 960; minimumHeight: 600; visible: true; color: "black"; title: "Astrid Deck"; flags: testing ? Qt.Window | Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnBottomHint : Qt.Window
     readonly property color paper: "#f2f2f3"; readonly property color mist: "#c4c4c8"; readonly property color fog: "#8e8e96"; readonly property color edge: "#4c4f59"; readonly property color glass: "#0c0d10"; readonly property color signal: "#d8b56a"
     readonly property string face: "Schibsted Grotesk"
     property bool projecting: false
@@ -84,28 +85,28 @@ Window {
         }
 
         Repeater3D { // photographs, standing at the kerb
-            model: deck.status.on.photo ? deck.pictures : []
+            model: deck.pictures // a layer that is off is hidden, not emptied: Qt does not draw text or pictures in the world again once they were taken out
             Node {
-                required property var modelData; visible: modelData.placed && deck.now >= modelData.t && deck.status.mode !== "above" && Math.hypot(modelData.x - deck.eye.x, modelData.z - deck.eye.z) > 45; position: Qt.vector3d(modelData.x, 21, modelData.z); eulerRotation.y: deck.turn.y; scale: Qt.vector3d(0.1, 0.1, 0.1)
+                required property var modelData; visible: deck.status.on.photo && modelData.placed && deck.now >= modelData.t && deck.status.mode !== "above" && Math.hypot(modelData.x - deck.eye.x, modelData.z - deck.eye.z) > 45; position: Qt.vector3d(modelData.x, 21, modelData.z); eulerRotation.y: deck.turn.y; scale: Qt.vector3d(0.1, 0.1, 0.1)
                 Item { readonly property real w: 210; readonly property real h: w * modelData.h / Math.max(modelData.w, 1); x: -w / 2; y: -h / 2; width: w; height: h
                     Rectangle { anchors.fill: parent; anchors.margins: -7; color: "#0c0d10"; border.color: root.mist; border.width: 2; antialiasing: true }
                     Image { anchors.fill: parent; source: deck.status.hidden ? "" : modelData.url; asynchronous: true; mipmap: true; sourceSize.width: 700; fillMode: Image.PreserveAspectCrop }
                     Text { visible: !modelData.url || deck.status.hidden; anchors.centerIn: parent; text: deck.status.hidden ? "Photo" : "On the phone"; color: root.fog; font.family: root.face; font.pixelSize: 20 }
-                    Text { anchors { top: parent.bottom; topMargin: 16; horizontalCenter: parent.horizontalCenter } width: 400; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: modelData.seen.replace(/ 0\.\d+/g, "").replace(/;/g, ", "); color: root.paper; font.family: root.face; font.pixelSize: 19 }
+                    Text { textFormat: Text.PlainText; anchors { top: parent.bottom; topMargin: 16; horizontalCenter: parent.horizontalCenter } width: 400; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: modelData.seen.replace(/ 0\.\d+/g, "").replace(/;/g, ", "); color: root.paper; font.family: root.face; font.pixelSize: 19 }
                     Rectangle { anchors { top: parent.bottom; horizontalCenter: parent.horizontalCenter } width: 2; height: 210 - parent.h / 2; color: root.edge; z: -1 } }
             }
         }
         Repeater3D { // words that were in the air, floating over the place
-            model: deck.status.on.words ? deck.clouds : []
+            model: deck.clouds
             Node {
-                id: cloud; required property var modelData; visible: deck.now >= modelData.t && deck.status.mode !== "above"; position: Qt.vector3d(modelData.x, 58, modelData.z); eulerRotation.y: deck.turn.y; scale: Qt.vector3d(0.1, 0.1, 0.1)
+                id: cloud; required property var modelData; visible: deck.status.on.words && deck.now >= modelData.t && deck.status.mode !== "above"; position: Qt.vector3d(modelData.x, 58, modelData.z); eulerRotation.y: deck.turn.y; scale: Qt.vector3d(0.1, 0.1, 0.1)
                 Repeater3D {
                     model: cloud.modelData.words
                     Node { required property var modelData; required property int index; position: Qt.vector3d(modelData.x * 10, modelData.y * 10, 0)
-                        Text { anchors.centerIn: parent; text: modelData.text; color: root.themes[modelData.theme] || root.mist; opacity: Math.max(0.5, 1 - index * 0.02); font.family: root.face; font.weight: index < 4 ? Font.DemiBold : Font.Normal; font.pixelSize: modelData.size; renderType: Text.CurveRendering
-                            Text { anchors { top: parent.bottom; topMargin: -modelData.size * 0.12; horizontalCenter: parent.horizontalCenter } visible: text !== ""; text: modelData.also; color: root.fog; font.family: root.face; font.pixelSize: 24; renderType: Text.CurveRendering } } }
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: modelData.text; color: root.themes[modelData.theme] || root.mist; opacity: Math.max(0.5, 1 - index * 0.02); font.family: root.face; font.weight: index < 4 ? Font.DemiBold : Font.Normal; font.pixelSize: modelData.size; renderType: Text.CurveRendering
+                            Text { textFormat: Text.PlainText; anchors { top: parent.bottom; topMargin: -modelData.size * 0.12; horizontalCenter: parent.horizontalCenter } visible: text !== ""; text: modelData.also; color: root.fog; font.family: root.face; font.pixelSize: 24; renderType: Text.CurveRendering } } }
                 }
-                Node { y: cloud.modelData.low * 10 - 80; Text { anchors.centerIn: parent; visible: cloud.modelData.place !== ""; text: cloud.modelData.place; color: root.paper; font.family: root.face; font.weight: Font.DemiBold; font.pixelSize: 50; renderType: Text.CurveRendering } }
+                Node { y: cloud.modelData.low * 10 - 80; Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: cloud.modelData.place !== ""; text: cloud.modelData.place; color: root.paper; font.family: root.face; font.weight: Font.DemiBold; font.pixelSize: 50; renderType: Text.CurveRendering } }
             }
         }
     }
@@ -118,7 +119,7 @@ Window {
             required property var modelData; readonly property vector3d p: { deck.eye; return view.mapFrom3DScene(Qt.vector3d(modelData.x, modelData.y, modelData.z)) }
             readonly property bool far: modelData.kind === "sky"; x: p.x; y: p.y; visible: p.z > 0 && p.x > 24 && p.x < stage.width - 60 && p.y > 40 && p.y < stage.height - 150 * root.u && !(p.x > stage.width - 300 * root.u && p.y < 420 * root.u) && !(p.x < 420 * root.u && p.y < 230 * root.u)
             Shape { visible: !far; preferredRendererType: Shape.CurveRenderer; ShapePath { strokeColor: modelData.tint; strokeWidth: 1; fillColor: "transparent"; startX: 0; startY: -2; PathLine { x: 12 * root.u; y: -2 - 12 * root.u } PathLine { x: 20 * root.u; y: -2 - 12 * root.u } } }
-            Text { x: far ? -width / 2 : 25 * root.u; y: far ? (modelData.y > 20 ? 22 + 6 * root.u : -8) : -21 * root.u; text: modelData.text; color: far ? root.fog : modelData.kind === "wifi" ? root.mist : modelData.tint; font.family: root.face; font.pixelSize: (far ? 11 : 13) * root.u; style: Text.Outline; styleColor: "#c0000000" }
+            Text { textFormat: Text.PlainText; x: far ? -width / 2 : 25 * root.u; y: far ? (modelData.y > 20 ? 22 + 6 * root.u : -8) : -21 * root.u; text: modelData.text; color: far ? root.fog : modelData.kind === "wifi" ? root.mist : modelData.tint; font.family: root.face; font.pixelSize: (far ? 11 : 13) * root.u; style: Text.Outline; styleColor: "#c0000000" }
         }
     }
     Item { // what was clicked, inside four corners
@@ -201,7 +202,7 @@ Window {
         MouseArea { anchors.fill: parent; anchors.topMargin: -10; enabled: !root.projecting; cursorShape: Qt.PointingHandCursor; onPressed: m => deck.seek(m.x / width); onPositionChanged: m => deck.seek(m.x / width) }
     }
 
-    Column { visible: deck.empty; anchors.centerIn: parent; spacing: 14; Image { anchors.horizontalCenter: parent.horizontalCenter; source: "mark.svg"; sourceSize.width: 150 } Text { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "Reading the map" : "Nothing to show yet"; color: root.paper; font.family: root.face; font.pixelSize: 24 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "This takes a few seconds." : "Plug in the phone. Its drives, sound map and memory appear here by themselves."; font.pixelSize: 15 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.status.text; color: root.mist } }
+    Column { visible: deck.empty; anchors.centerIn: parent; spacing: 14; Image { anchors.horizontalCenter: parent.horizontalCenter; source: "mark.svg"; sourceSize.width: 150 } Text { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "Reading the map" : "Nothing to show yet"; color: root.paper; font.family: root.face; font.pixelSize: 24 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "This takes a few seconds." : "Plug in the phone. Its drives, sound map and memory appear here by themselves. Or drop a WiGLE file here."; font.pixelSize: 15 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.status.text; color: root.mist } }
 
     // the other screens lie over the world, which rests meanwhile
     Rectangle { anchors.fill: parent; z: 5; color: "black"; visible: root.page !== "world"; MouseArea { anchors.fill: parent; onClicked: forceActiveFocus() }
@@ -215,18 +216,21 @@ Window {
     }
     Item { // what you can do
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; leftMargin: 30; rightMargin: 30 } height: 34; visible: !root.projecting && !root.touching && root.page === "world"
-        Row { spacing: 8
+        Row { id: moves; spacing: 8
             Hex { text: deck.status.playing ? "Pause" : "Play"; width: 84; lit: deck.status.playing; onPressed: deck.play() } Item { width: 6; height: 1 }
             Repeater { model: [["walk", "Walk"], ["fly", "Fly"], ["above", "Above"]]; Hex { required property var modelData; text: modelData[1]; lit: deck.status.mode === modelData[0]; onPressed: deck.go(modelData[0]) } } Item { width: 6; height: 1 }
             Hex { text: "Slower"; onPressed: deck.fast(1 / 1.5) } Label { anchors.verticalCenter: parent.verticalCenter; text: deck.status.speed.toFixed(1) + "x"; width: 32; horizontalAlignment: Text.AlignHCenter; color: root.mist } Hex { text: "Faster"; onPressed: deck.fast(1.5) } }
-        Row { anchors.right: parent.right; spacing: 8
-            Label { anchors.verticalCenter: parent.verticalCenter; rightPadding: 10; text: deck.status.text; Rectangle { x: -14; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: deck.status.way === "usb" ? "#62e08c" : deck.status.way === "git" ? "#82a9f2" : root.edge } MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: deck.sync() } }
-            Hex { text: "Everything"; lit: deck.status.all; onPressed: deck.toggle("all") } Hex { text: "Hide names"; lit: deck.status.hidden; onPressed: deck.toggle("hidden") } }
+        Row { id: views; anchors.right: parent.right; spacing: 8
+            Label { width: Math.min(implicitWidth, Math.max(moves.parent.width - moves.width - views.spacing - 50 - views.children.reduce((w, c) => w + (c === this ? 0 : c.width + 8), 0), 0)); visible: width > 60; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; rightPadding: 10; text: deck.status.text; Rectangle { x: -14; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: deck.status.way === "usb" ? "#62e08c" : deck.status.way === "git" ? "#82a9f2" : deck.status.way === "file" ? root.signal : root.edge } MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: deck.sync() } }
+            Hex { text: deck.status.survey ? "Close survey" : "Open survey"; onPressed: deck.status.survey ? deck.shut() : picker.open() } Hex { text: "Everything"; lit: deck.status.all; onPressed: deck.toggle("all") } Hex { text: "Hide names"; lit: deck.status.hidden; onPressed: deck.toggle("hidden") } }
     }
 
     Row { z: 6; visible: !root.projecting && !root.touching; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 } spacing: 8
         Repeater { model: [["world", "World"], ["search", "Search"], ["patterns", "Patterns"], ["cameras", "Cameras"], ["explore", "Explore"]]; Hex { required property var modelData; text: modelData[1]; lit: root.page === modelData[0]; onPressed: root.page = modelData[0] } } Hex { text: "Projector"; lit: root.panel || root.casting; onPressed: root.panel = !root.panel } }
     Loader { z: 7; active: root.panel; source: "Nebula.qml"; anchors { top: parent.top; right: parent.right; bottom: parent.bottom } width: 400 }
     Repeater { model: ["world", "search", "patterns", "cameras", "explore"]; Item { required property string modelData; required property int index; Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: root.page = modelData } } }
+    FileDialog { id: picker; title: "Open a WiGLE survey"; fileMode: FileDialog.OpenFiles; nameFilters: ["WiGLE files (*.csv *.gz)"]; onAccepted: { root.page = "world"; deck.open(selectedFiles) } }
+    Shortcut { sequences: [StandardKey.Open]; enabled: !root.projecting; onActivated: picker.open() }
+    DropArea { z: 30; anchors.fill: parent; enabled: !root.projecting; keys: ["text/uri-list"]; onDropped: d => { root.page = "world"; deck.open(d.urls) } Rectangle { anchors { fill: parent; margins: 10 } visible: parent.containsDrag; color: "#80000000"; border.color: root.signal; Label { anchors.centerIn: parent; text: "Drop to open the survey"; color: root.paper; font.pixelSize: 21 } } }
     Shortcut { sequence: "Escape"; enabled: root.page !== "world" || root.panel; onActivated: if (root.panel) { root.panel = false; world.forceActiveFocus() } else root.projecting ? root.projecting = false : root.page = "world" }
 }

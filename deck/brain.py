@@ -79,7 +79,7 @@ class Brain:
             for name, safe, mhz, ch, dbm in q.get('nets', ()):
                 k = (name, round(q['x'] / 200), round(q['z'] / 200))
                 if name and k not in had: had.add(k); self.rows.append(dict(i=-1, kind='wifi', name=name, detail=f'Wi-Fi {"2.4 GHz" if mhz < 3000 else "5 GHz" if mhz < 5950 else "6 GHz"}, {safe or "Open"}, channel {ch}, {dbm:.0f} dBm', x=q['x'], z=q['z'], t=w.t0 + q['t'], tint=intel.SAFE.get(safe, TINT['wifi'])))
-        self.home = self.stays()[0] if not w.empty else None
+        self.guest = getattr(w, 'guest', False); self.home = self.stays()[0] if not w.empty and not self.guest else None  # someone else's survey: where they live or go is not looked for
         for t, kind, camera, detail, n, pic in events: self.rows.append(dict(i=-1, event=n, picture=pic, kind='camera', name=kind, detail=', '.join(filter(None, (detail, camera))), x=self.home['x'] if self.home else 0.0, z=self.home['z'] if self.home else 0.0, t=t, tint=TINT['camera']))
         self.text = [f'{r["name"]} {r["detail"]}'.lower() for r in self.rows]; self.t = np.array([r['t'] for r in self.rows]); self.xz = np.array([(r['x'], r['z']) for r in self.rows]).reshape(-1, 2); self.kind = np.array([r['kind'] for r in self.rows]); self.near_ = None
         lt = np.array([time.localtime(t)[3:5] for t in self.t]).reshape(-1, 2); self.minute = lt[:, 0] * 60 + lt[:, 1]; n = lambda p: np.array([float((re.search(p, s) or [0, 'nan'])[1]) for s in self.text]); self.val = dict(loud=n(r'(\d+) db on average'), dbm=n(r'(-\d+) dbm'), t=self.t)
@@ -150,7 +150,7 @@ class Brain:
     def study(self):
         """Every pattern, most useful first, and the map of likenesses. A pattern that has nothing to say stays away."""
         if self.w.empty: return self
-        for f in (self.moving, self.odd, self.routers, self.noisy, self.staying, self.rhythm, self.families):
+        for f in (self.odd, self.routers, self.families) if self.guest else (self.moving, self.odd, self.routers, self.noisy, self.staying, self.rhythm, self.families):
             r = f()
             if r: self.found.append(r)
         return self

@@ -5,7 +5,7 @@ import QtMultimedia
 FocusScope {
     id: page; readonly property var cams: eyes.cameras; property bool adding: false; property var open: null; readonly property bool blinkOn: eyes.status.step === "in"
 
-    Text { id: note; visible: eyes.status.trouble !== ""; text: eyes.status.trouble; color: "#ff9c8a"; font.family: root.face; font.pixelSize: 14 * root.u; anchors.bottom: parent.bottom }
+    Text { id: note; textFormat: Text.PlainText; visible: eyes.status.trouble !== ""; text: eyes.status.trouble; color: "#ff9c8a"; font.family: root.face; font.pixelSize: 14 * root.u; anchors.bottom: parent.bottom }
 
     Column { // connecting
         visible: !page.cams.length || page.adding; width: 460 * root.u; spacing: 14 * root.u; z: 2
@@ -45,6 +45,6 @@ FocusScope {
     Rectangle { // one of them, large
         id: big; visible: page.open !== null; anchors.fill: parent; color: "#f4000000"; z: 3; MouseArea { anchors.fill: parent; onClicked: page.open = null }
         Column { anchors.centerIn: parent; spacing: 12 * root.u; Image { id: shot; source: page.open ? page.open.picture : ""; width: Math.min(page.width * 0.72, 1280); height: width * 9 / 16; fillMode: Image.PreserveAspectFit; cache: false; Corners { anchors.fill: parent } }
-            Text { text: page.open ? page.open.title : ""; color: root.paper; font.family: root.face; font.pixelSize: 26 * root.u } Label { text: page.open ? page.open.when + ", " + page.open.camera : ""; font.pixelSize: 14 * root.u }
+            Text { textFormat: Text.PlainText; text: page.open ? page.open.title : ""; color: root.paper; font.family: root.face; font.pixelSize: 26 * root.u } Label { text: page.open ? page.open.when + ", " + page.open.camera : ""; font.pixelSize: 14 * root.u }
             Row { spacing: 12 * root.u; Entry { id: who; visible: page.open !== null && page.open.plate !== ""; hint: "Whose car is this?"; text: page.open ? page.open.known : ""; onDone: keep.pressed() } Hex { id: keep; visible: who.visible; text: "Save name"; onPressed: { eyes.call(page.open.plate, who.text); page.open = null } } Hex { text: "Delete"; onPressed: { eyes.forget(page.open.id); page.open = null } } } } }
 }

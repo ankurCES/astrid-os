@@ -22,7 +22,7 @@ FocusScope {
     Item { // how it was understood, in how many ways it can be narrowed, and when it all was
         id: head; visible: !!ask.text || page.any; y: 66 * root.u; width: parent.width; height: 172 * root.u
         Row { id: chips; spacing: 18 * root.u; Repeater { model: page.r.chips || []; Label { required property string modelData; text: modelData; color: root.signal; font.pixelSize: 14 * root.u } } }
-        Text { y: 26 * root.u; width: parent.width; text: page.r.text || ""; color: root.paper; font.family: root.face; font.pixelSize: 19 * root.u; elide: Text.ElideRight }
+        Text { y: 26 * root.u; textFormat: Text.PlainText; width: parent.width; text: page.r.text || ""; color: root.paper; font.family: root.face; font.pixelSize: 19 * root.u; elide: Text.ElideRight }
         Item { y: 66 * root.u; width: parent.width; height: 60 * root.u; visible: page.any
             Repeater { model: page.r.when || []; Item { required property var modelData; x: modelData.f * parent.width; width: parent.width / 96 - 2; height: parent.height; Column { anchors.bottom: parent.bottom; width: parent.width; Repeater { model: modelData.parts; Rectangle { required property var modelData; width: parent.width; height: Math.max(modelData.h * 60 * root.u, 1.5); color: modelData.tint } } } } }
             Rectangle { anchors.top: parent.bottom; anchors.topMargin: 3; width: parent.width; height: 1; color: root.edge } }

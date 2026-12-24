@@ -25,7 +25,7 @@ class Mind(QObject):
         if page != 'home': self.page = page  # home: the projector's home screen shows what was found, too
         w = self.deck.world
         if page not in ('search', 'patterns', 'explore', 'home') or w is None or self.busy or self.world is w: return
-        self.busy = True; self.changed.emit(); ev = list(self.events())
+        self.busy = True; self.changed.emit(); ev = [] if w.guest else list(self.events())
         def work(): b = brain.Brain(w, ev); self.made.emit(b); self.studied.emit(b.study())
         threading.Thread(target=work, daemon=True).start()
     def stale(self): self.world = None  # the cameras saw something new: read it in when Search or Patterns is opened next

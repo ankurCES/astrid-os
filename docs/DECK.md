@@ -14,6 +14,23 @@ A PyQt6 app that turns everything the phone has collected into one 3D map you ca
 - **Photos** come over USB only and stay in the app's folder. What syncs through GitHub is `Photos/photos.csv`: time, place, size and camera of each picture, and what the camera recognised in it.
 - Both ways fill one local folder, readable by you only: `~/Library/Application Support/Astrid Deck`. Lines are joined, never replaced, so nothing disappears here when you free space on the phone.
 
+## WiGLE surveys
+
+`deck/run.sh survey.csv`, "Open survey" (Cmd O), or a file dropped on the window shows a Wi-Fi survey instead of your own data. "Close survey" brings yours back.
+
+| | |
+| --- | --- |
+| **Files** | `.csv` and `.csv.gz` in [WiGLE's format](https://api.wigle.net/csvFormat.html), 1.4 and 1.6. Columns are found by their names, so files from other tools that keep to the format work too. Several files become one survey. At most 2 million lines |
+| **Shown** | Wi-Fi networks and mobile towers (GSM, CDMA, WCDMA, LTE, NR), the way travelled, the time |
+| **Left out** | Bluetooth devices and phones' hotspots, because they move with people; networks ending in `_nomap` or containing `_optout`; lines without a place or with a clock that was not set. The app says how many |
+| **Not looked for** | Where the person who made the survey lives, stays or goes, and what followed them. Patterns shows networks unlike the others, routers with several names and families of names |
+| **Kept** | Nothing. The survey lies in a temporary folder until you close it, apart from your own data |
+| **Sent** | Nothing by itself. Only if you switch them on: "Buildings with signals" asks for the squares along the way, "Ask MiniMax" sends the question and the rows found |
+
+**Streets** come from the phone's offline map where it has them. Anywhere else, make them from a state or country file with `region.py`, without `--phone`: [docs/MAPS.md](MAPS.md#a-state-or-country). The app finds them in `build/maps/area`.
+
+**Good to know:** times are shown in this Mac's time zone. Files from two people who were out at the same time jump back and forth between them: open them one after the other.
+
 ## How a thing gets its place
 
 Everything has a time. Most things have a position too. The rest get theirs from the track: where was the phone at that moment?
@@ -202,6 +219,7 @@ Switching the setup helper off removes Wi-Fi networks it had added. This happene
 | --- | --- |
 | `app.py`, `qml/` | The window |
 | `link.py` | Gets the data |
+| `wigle.py` | Reads WiGLE files |
 | `intel.py` | Places and shapes |
 | `town.py` | Buildings: which squares, fetching, reading |
 | `brain.py`, `mind.py`, `ask.py` | Search and patterns; their screen; MiniMax |
@@ -212,4 +230,4 @@ Switching the setup helper off removes Wi-Fi networks it had added. This happene
 | `touch.py`, `hands.swift` | Hands on the wall and in front of the webcam |
 | `screen/` | The Android app: `Main.java` projection and link, `Home.java` what there is and what is chosen, `Space.java` the drawing. `build.sh` builds it |
 
-Start with `run.sh`; `run.sh --projector` starts on the wall. It needs PyQt6, numpy, scikit-learn and blinkpy in `.venv`, and `ffmpeg` and `adb` on the Mac. Each of `intel.py`, `brain.py`, `eyes.py`, `ask.py`, `nebula.py`, `touch.py`, `live.py`, `town.py`, `explore.py` and `band.py` checks itself when run on its own; `screen/build.sh` checks the home screen.
+Start with `run.sh`; `run.sh --projector` starts on the wall. It needs PyQt6, numpy, scikit-learn and blinkpy in `.venv`, and `ffmpeg` and `adb` on the Mac. Each of `wigle.py`, `intel.py`, `brain.py`, `eyes.py`, `ask.py`, `nebula.py`, `touch.py`, `live.py`, `town.py`, `explore.py` and `band.py` checks itself when run on its own; `screen/build.sh` checks the home screen.

@@ -31,7 +31,7 @@ def rows(pattern, data):
 def num(s, d=float('nan')):
     try: v = float(s); return v if math.isfinite(v) else d
     except (TypeError, ValueError): return d
-def security(a): return 'WPA3' if 'SAE' in a else 'Enterprise' if 'EAP' in a else 'WPA2' if 'WPA2' in a else 'WPA' if 'WPA' in a else 'WEP' if 'WEP' in a else 'Open'
+def security(a): return 'WPA3' if 'SAE' in a or 'WPA3' in a else 'Enterprise' if 'EAP' in a or 'ENTERPRISE' in a else 'WPA2' if 'WPA2' in a or 'RSN-PSK' in a else 'WPA' if 'WPA' in a else 'WEP' if 'WEP' in a else 'Open'
 
 
 class Mesh:
@@ -101,6 +101,7 @@ def lay(words, said={}, most=34):
 
 class World:
     """All of it, in arrays. `things` are what can be found, named and touched: (layer, name, detail, x, y, z, t, colour)."""
+    guest = False  # True for a survey from a file: nothing of yours belongs in it
     def __init__(self, data, photos=None, houses=None):  # houses: the folder with buildings, when they are wanted
         self.data, self.photo_dir = Path(data), Path(photos) if photos else None; self.things, self.meshes, self.stats = [], {}, {}
         nets, cells, fixes = {}, {}, []

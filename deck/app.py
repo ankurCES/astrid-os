@@ -7,7 +7,7 @@ from PyQt6.QtGui import QFont, QFontDatabase, QGuiApplication, QMouseEvent, QVec
 from PyQt6.QtQml import QQmlApplicationEngine
 from PyQt6.QtQuick import QQuickWindow  # noqa: F401  so that the window is known as one
 from PyQt6.QtQuick3D import QQuick3D, QQuick3DGeometry
-import band, explore, eyes, intel, link, live, mind, nebula, town
+import band, explore, eyes, intel, link, live, mind, nebula, town, wigle
 
 HERE = Path(__file__).parent
 LAYERS = [('town', 'Buildings with signals', 0x8C94A8), ('wifi', 'Wi-Fi networks', 0x82A9F2), ('cell', 'Mobile towers', 0x9FB0CC), ('device', 'Bluetooth devices', 0xF6E37E), ('sound', 'Sound', 0xE0508C), ('moment', 'Moments', 0xF2F2F3), ('photo', 'Photos', 0xF2F2F3), ('words', 'Words', 0xFF7DB4), ('sky', 'Satellites and aircraft', 0xC9D3E6)]
@@ -26,25 +26,41 @@ class Geo(QQuick3DGeometry):
 
 
 class Deck(QObject):
-    frame, told, changed, made, news = pyqtSignal(), pyqtSignal(), pyqtSignal(), pyqtSignal(object), pyqtSignal(str, str)
+    frame, told, changed, made, news, read = pyqtSignal(), pyqtSignal(), pyqtSignal(), pyqtSignal(object), pyqtSignal(str, str), pyqtSignal(object)
 
-    def __init__(self, start=0.0, online=True):
+    def __init__(self, start=0.0, online=True, files=()):
         super().__init__(); self.geo = {k: Geo() for k in ('streets', 'town', 'wifi', 'cell', 'sound', 'bars', 'moment', 'device', 'track', 'sky')}; self.world = None
         self.s, self.playing, self.speed, self.mode, self.all, self.hidden, self.projector = start, True, 1.0, 'walk', False, False, False
         self.eye_, self.look_, self.yaw, self.pitch, self.high, self.heading, self.keys = np.array([0, 90, 200.0]), np.zeros(3), 0.0, 0.0, 74.0, None, set(); self.size = (1440, 900); self.fly_yaw, self.fly_pitch = 0.0, -0.3
         self.t, self.pace_, self.hud_, self.labels_, self.chosen_, self.way, self.state, self.on, self.sky_i, self.sky_names, self.beat = 0.0, 40.0, {}, [], {}, '', 'Starting' if online else 'Offline', {k: True for k, *_ in LAYERS}, -1, [], 0.0
-        self.on['town'] = link.settings().get('buildings', False); self.online = online; self.made.connect(self.take); self.news.connect(self.heard); self.build(); self.link = link.Link(self.news.emit, self.build)
+        self.on['town'] = link.settings().get('buildings', False); self.online = online; self.made.connect(self.take); self.news.connect(self.heard); self.read.connect(self.unfold); self.survey, self.note = None, ''; self.open(files) if files else self.build(); self.link = link.Link(self.news.emit, lambda: self.survey or self.build())
         if online: self.link.start()
 
     # --- data
     def build(self): threading.Thread(target=self.make, daemon=True).start()
     def make(self):
-        homes = link.HOME / 'town'; new = lambda: intel.World(link.DATA, link.PHOTOS, homes if self.on['town'] else None); w = new(); self.made.emit(w)
+        homes, s = link.HOME / 'town', self.survey
+        def new(): w = intel.World(s.data if s else link.DATA, None if s else link.PHOTOS, homes if self.on['town'] else None); w.guest = bool(s); return w
+        w = new(); self.made.emit(w)
         if not self.on['town'] or not self.online: return
         try: self.on['town'] and town.fetch(homes, w.squares) and self.made.emit(new())  # somewhere new: its buildings are fetched once and kept
         except Exception as e: print(f'No new buildings: {type(e).__name__} {e}', file=sys.stderr)  # without internet the rest works all the same; the next sync tries again
     def heard(self, way, text): self.way, self.state = way, text; self.told.emit()
+    @pyqtSlot(list)
+    def open(self, files):
+        """WiGLE files, from the button, dropped on the window or named at the start. They are shown instead of your own data, never together with it."""
+        files = [f for f in (f.toLocalFile() if isinstance(f, QUrl) else str(f) for f in files) if f]
+        if files: self.say('Reading the survey'); threading.Thread(target=lambda: self.read.emit(wigle.Survey(files)), daemon=True).start()
+    def unfold(self, s):
+        if s.ok: self.survey = s; self.clear(); self.build()
+        elif self.world is None: self.build()
+        self.say(s.text if not s.ok else s.left and 'Left out: ' + s.left)
+    @pyqtSlot()
+    def shut(self): self.survey = None; self.say(''); self.clear(); self.build()
+    def say(self, text): self.note = text; self.told.emit(); text and QTimer.singleShot(12000, lambda: self.note == text and self.say(''))
+    def clear(self): self.world, self.s, self.hud_, self.labels_, self.chosen_ = None, 0.0, {}, [], {}; [g.fill((b'', b'', 0)) for g in self.geo.values()]; self.changed.emit(); self.told.emit()
     def take(self, w):
+        if w.data != (self.survey.data if self.survey else link.DATA): return  # read before something else was opened
         fly = self.mode == 'fly' and self.world is None; self.mode = 'walk' if fly else self.mode; f = self.s / self.world.length if self.world else self.s; self.world = w; self.s = (f if f <= 1 else 0) * w.length; self.heading = None; self.chosen_ = {}; self.sky_i = -1
         for k, m in w.meshes.items(): self.geo[k].fill(m)
         self.place(); self.eye_[:] = self.goal[0]; self.look_[:] = self.goal[1]
@@ -192,7 +208,7 @@ class Deck(QObject):
     hud = pyqtProperty('QVariantMap', lambda s: s.hud_, notify=told)
     labels = pyqtProperty('QVariantList', lambda s: s.labels_, notify=told)
     chosen = pyqtProperty('QVariantMap', lambda s: s.chosen_, notify=told)
-    status = pyqtProperty('QVariantMap', lambda s: dict(way=s.way, text=s.state, playing=s.playing, speed=s.speed, mode=s.mode, all=s.all, hidden=s.hidden, projector=s.projector, on=s.on), notify=told)
+    status = pyqtProperty('QVariantMap', lambda s: dict(way='file' if s.survey else s.way, text=s.note or (s.survey.text if s.survey else s.state), survey=bool(s.survey), playing=s.playing, speed=s.speed, mode=s.mode, all=s.all, hidden=s.hidden, projector=s.projector, on=s.on), notify=told)
     layers = pyqtProperty('QVariantList', lambda s: [dict(key=k, name=n, tint=tint(c)) for k, n, c in LAYERS], constant=True)
     credit = pyqtProperty(str, lambda s: town.CREDIT, constant=True)
     empty = pyqtProperty(bool, lambda s: s.world is None or s.world.empty, notify=changed)
@@ -221,13 +237,13 @@ def finger(win, deck, roam, what, x, y, n=0):
 
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument('--projector', action='store_true', help='start in projector mode'); p.add_argument('--offline', action='store_true', help='show what is here, fetch nothing'); p.add_argument('--at', type=float, default=0.0); p.add_argument('--mode', default='walk'); p.add_argument('--shot', help='save a picture of the window after some seconds and quit'); p.add_argument('--after', type=float, default=6); p.add_argument('--size', default='1440x900'); p.add_argument('--do', default='', help='for tests: python run on `deck` before the picture'); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument('files', nargs='*', help='WiGLE files (.csv, .csv.gz) to look at instead of your own data'); p.add_argument('--projector', action='store_true', help='start in projector mode'); p.add_argument('--offline', action='store_true', help='show what is here, fetch nothing'); p.add_argument('--at', type=float, default=0.0); p.add_argument('--mode', default='walk'); p.add_argument('--shot', help='save a picture of the window after some seconds and quit'); p.add_argument('--after', type=float, default=6); p.add_argument('--size', default='1440x900'); p.add_argument('--do', default='', help='for tests: python run on `deck` before the picture'); a = p.parse_args()
     os.environ.setdefault('QSG_RHI_BACKEND', 'metal' if sys.platform == 'darwin' else ''); app = QGuiApplication(sys.argv[:1]); app.setApplicationName('Astrid Deck'); QGuiApplication.instance().setApplicationDisplayName('Astrid Deck')
     from PyQt6.QtGui import QSurfaceFormat
     QSurfaceFormat.setDefaultFormat(QQuick3D.idealSurfaceFormat(4))
     for f in ('SchibstedGrotesk.ttf', 'JetBrainsMono-Regular.ttf'): QFontDatabase.addApplicationFont(str(HERE / 'fonts' / f))
     if not a.shot: sys.excepthook = traceback.print_exception  # one small mistake is written to the terminal; without this Qt would end the whole app
-    app.setFont(QFont('Schibsted Grotesk')); deck = Deck(a.at, not a.offline); deck.mode = a.mode; e = QQmlApplicationEngine(); c = e.rootContext(); c.setContextProperty('deck', deck); m = mind.Mind(deck); c.setContextProperty('mind', m); y = eyes.Eyes(); c.setContextProperty('eyes', y); m.events = y.events; y.noted.connect(m.stale); app.aboutToQuit.connect(y.close); z = nebula.Nebula(); c.setContextProperty('neb', z); e.addImageProvider('wall', nebula.Provider(z)); z.key = deck.remote; app.aboutToQuit.connect(z.over.set); app.aboutToQuit.connect(z.close); a.shot or threading.Thread(target=z.stay, daemon=True).start(); W, H = map(int, a.size.split('x')); c.setContextProperty('startSize', [W, H]); c.setContextProperty('testing', bool(a.shot))
+    app.setFont(QFont('Schibsted Grotesk')); deck = Deck(a.at, not a.offline, a.files); deck.mode = a.mode; e = QQmlApplicationEngine(); c = e.rootContext(); c.setContextProperty('deck', deck); m = mind.Mind(deck); c.setContextProperty('mind', m); y = eyes.Eyes(); c.setContextProperty('eyes', y); m.events = y.events; y.noted.connect(m.stale); app.aboutToQuit.connect(y.close); z = nebula.Nebula(); c.setContextProperty('neb', z); e.addImageProvider('wall', nebula.Provider(z)); z.key = deck.remote; app.aboutToQuit.connect(z.over.set); app.aboutToQuit.connect(z.close); a.shot or threading.Thread(target=z.stay, daemon=True).start(); W, H = map(int, a.size.split('x')); c.setContextProperty('startSize', [W, H]); c.setContextProperty('testing', bool(a.shot))
     x = explore.Explore(deck, m, Geo(), Geo()); c.setContextProperty('explore', x); app.aboutToQuit.connect(x.stop); b = band.Band(z, None, None, None, None); c.setContextProperty('band', b); app.aboutToQuit.connect(lambda: b.use(False))
     for k, g in dict(deck.geo, dots=x.dots, roads=x.roads).items(): c.setContextProperty('geo_' + k, g)
     e.load(QUrl.fromLocalFile(str(HERE / 'qml/Main.qml')))
