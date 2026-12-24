@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only way in is the debugging link the owner allowed. The internet is used for one thing: the pictures of the titles the apps here publish. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="astrid.screen" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.READ_TV_LISTINGS"/>
+  <queries><intent><action android:name="android.intent.action.MAIN"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="*"/></intent><intent><action android:name="android.search.action.GLOBAL_SEARCH"/></intent></queries>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <uses-feature android:name="android.software.leanback" android:required="false"/>
+  <application android:label="Astrid" android:icon="@drawable/icon" android:banner="@drawable/banner" android:allowBackup="false" android:extractNativeLibs="true">
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true" android:screenOrientation="landscape" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|uiMode" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+    </activity>
+  </application>
+</manifest>

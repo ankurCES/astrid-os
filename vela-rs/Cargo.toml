@@ -1,0 +1,15 @@
+[workspace]
+members = ["ai-runtimed", "vela-voice", "vela-ptt", "vela-shell", "vela-gfx", "boot-splash", "vela-agent", "vela-loc", "vela-play", "vela-cam", "vela-camview"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
+
+# software renderer: ~40% faster frames for ~100 KB
+[profile.release.package.vela-gfx]
+opt-level = 3
+[profile.release.package.boot-splash]
+opt-level = 3

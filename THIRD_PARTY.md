@@ -1,0 +1,62 @@
+# What others made
+
+The project's own code is under the [MIT licence](LICENSE). The parts below keep the licence of the people who made them.
+
+## In this repository
+
+| Part | Where | By | Licence |
+| --- | --- | --- | --- |
+| Kernel patches | `os/kernel/*.patch` | Astrid contributors, changes to Linux | GPL-2.0-only |
+| Kernel settings | `os/kernel/config-6.11.3-sargo` | From the [sdm670-mainline](https://gitlab.com/sdm670-mainline/linux) project, adapted | GPL-2.0-only |
+| pil-squasher | `os/src/pil-squasher.c` | Linaro | BSD-3-Clause |
+| stb_image | `os/src/stb_image.h` | Sean Barrett and others | Public domain or MIT |
+| Kinesis | `deck/band/kinesis/` | [callbacked](https://github.com/callbacked/kinesis) and contributors | MIT, `deck/band/kinesis/LICENSE` |
+| Schibsted Grotesk | `deck/fonts`, `vela-rs/vela-gfx/fontsrc` | Schibsted | SIL Open Font License 1.1 |
+| JetBrains Mono | `deck/fonts`, `vela-rs/vela-gfx` | JetBrains | SIL Open Font License 1.1 |
+| Material Icons | Drawn into the phone's icon font | Google | Apache-2.0 |
+| YAMNet, sound recognition | `vela-rs/vela-gfx/ear.bin`, `ear.txt` | Google | Apache-2.0 |
+| Outlines of the continents | `vela-rs/vela-gfx` | [Natural Earth](https://www.naturalearthdata.com) | Public domain |
+
+The hand control was built after reading [air-gestures](https://github.com/896kb/air-gestures).
+
+## Fetched when you build
+
+`install.sh` gets these from their makers and checks each against a fixed checksum. They are not in this repository.
+
+| Part | Licence |
+| --- | --- |
+| [Linux 6.11.3 for SDM670](https://gitlab.com/sdm670-mainline/linux) | GPL-2.0-only |
+| [Alpine Linux](https://alpinelinux.org) packages, among them BusyBox, Dropbear, Tailscale, wpa_supplicant, cryptsetup, git | Each its own |
+| [FFmpeg](https://ffmpeg.org) 6.1.2 | LGPL-2.1-or-later as built here |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT |
+| Whisper "tiny" speech model | MIT |
+| [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | Apache-2.0 |
+| [SmolVLM-256M-Instruct](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct) | Apache-2.0 |
+| [Cactus](https://github.com/cactus-compute/cactus) runtime and [Mirage](https://huggingface.co/Cactus-Compute/mirage) model | Apache-2.0 |
+| [SimpleX Chat](https://github.com/simplex-chat/simplex-chat) 7.1.10, run as a separate program | AGPL-3.0 |
+| **Firmware of the Pixel 3a** (Google, Qualcomm and others) | **Proprietary.** For your own phone only |
+
+**Do not pass on built images.** They contain the proprietary firmware, and your own keys.
+
+## Desktop app
+
+| Part | Licence |
+| --- | --- |
+| [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) | GPL-3.0 or commercial. Whoever passes on the app together with PyQt6 has to follow the GPL for the whole, or buy a licence |
+| [NumPy](https://numpy.org), [scikit-learn](https://scikit-learn.org) | BSD-3-Clause |
+| [blinkpy](https://github.com/fronzbot/blinkpy) | MIT. Not made or supported by Blink |
+
+## Data from the network
+
+| Data | From | Terms |
+| --- | --- | --- |
+| Streets, water, parks | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through the Overpass API | ODbL 1.0 |
+| Buildings | [Overture Maps Foundation](https://overturemaps.org), © OpenStreetMap contributors and others | ODbL 1.0 |
+| Aircraft | [adsb.lol](https://www.adsb.lol) | ODbL 1.0 |
+| Ships | [Fintraffic / Digitraffic](https://www.digitraffic.fi/en/) | CC BY 4.0 |
+| Earthquakes, weather, space weather, natural events, buoys | USGS, NOAA, NASA | Public domain |
+| Internet outages | [IODA](https://ioda.inetintel.cc.gatech.edu), Georgia Tech | See their page |
+| Headlines | BBC, Al Jazeera (RSS) | Theirs; shown as headline and link only |
+| Rough position from the internet address, position of the space station | [ipwho.is](https://ipwho.is), [wheretheiss.at](https://wheretheiss.at) | See their pages |
+
+If you publish a picture with a map in it, name the source: "© OpenStreetMap contributors, Overture Maps Foundation".

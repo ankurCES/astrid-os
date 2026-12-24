@@ -1,0 +1,3 @@
+# /etc/vela/tailscale.conf: used at the first start only; the sign-in is then kept in the encrypted vault.
+TAILSCALE_AUTHKEY=tskey-auth-your-one-time-key
+TAILSCALE_HOSTNAME=astrid-phone

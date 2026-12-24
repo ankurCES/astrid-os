@@ -1,0 +1,13 @@
+# /etc/vela/cloud.conf: the language model and the voice. install.sh writes it from .env and seals it as vault.bin.
+# Any service that speaks the Anthropic Messages API; the whole address, with /messages.
+endpoint=https://api.minimax.io/anthropic/v1/messages
+model=MiniMax-M3.1-Flash
+models=MiniMax-M3.1-Flash,MiniMax-M4,MiniMax-M3
+api_key=your-llm-api-key
+tts_provider=minimax
+tts_endpoint=https://api.minimax.io/v1/t2a_v2
+tts_model=speech-02-hd
+tts_voice=English_Kind-heartedGirl
+eleven_key=
+eleven_voice=
+eleven_model=eleven_flash_v2_5

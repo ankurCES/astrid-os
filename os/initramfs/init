@@ -1,0 +1,47 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sys /sys 2>/dev/null
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm /newroot
+mount -t devpts devpts /dev/pts 2>/dev/null
+exec 9>/dev/kmsg 2>/dev/null || exec 9>/dev/console  # to the kernel log, not across the boot animation
+( /boot-splash & )  # the Astrid mark; it takes the screen from the text console
+# No way on: give the text console the screen back, say why, and leave a shell.
+stuck() {
+  killall -9 boot-splash 2>/dev/null
+  echo 1 > /sys/class/vtconsole/vtcon1/bind; echo 0 > /sys/class/graphics/fb0/blank
+  echo "VELA initramfs: $1" >&9; echo "VELA initramfs: $1" > /dev/tty0
+  exec sh < /dev/tty0 > /dev/tty0 2>&1
+}
+echo "VELA initramfs: start" >&9
+ROOTP=system_b
+for a in $(cat /proc/cmdline); do case $a in vela.root=*) ROOTP=${a#vela.root=};; esac; done
+DEV=
+i=0
+while [ $i -lt 30 ]; do
+  for d in /sys/class/block/mmcblk0p*; do
+    grep -q "PARTNAME=$ROOTP$" $d/uevent 2>/dev/null && DEV=/dev/$(basename $d)
+  done
+  [ -b "$DEV" ] && break
+  i=$((i+1)); sleep 1
+done
+echo "VELA initramfs: root=$ROOTP dev=$DEV" >&9
+if ! mount -t squashfs -o ro "$DEV" /newroot; then
+  stuck "rootfs mount FAILED on $DEV"
+fi
+echo "VELA initramfs: mounted $DEV" >&9
+[ -e /newroot/init ] || stuck "no /newroot/init"
+for d in dev proc sys; do mkdir -p /newroot/$d 2>/dev/null; mount --move /$d /newroot/$d 2>/dev/null; done
+echo "VELA initramfs: starting rootfs /init" >&9
+chroot /newroot /bin/sh /init < /newroot/dev/tty0 > /newroot/dev/tty0 2>&1 &
+i=0
+while [ ! -e /newroot/dev/ttyGS0 ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 1; done
+i=0
+while [ ! -e /newroot/dev/ttyGS1 ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 1; done
+if [ -e /newroot/dev/ttyGS1 ]; then
+  echo "VELA initramfs: debug shell on ttyGS1 (2nd ACM)" >&9
+  while true; do setsid sh -i <>/newroot/dev/ttyGS1 >&0 2>&1; sleep 2; done
+fi
+echo "VELA initramfs: no ttyGS1" >&9
+exec sh < /newroot/dev/tty0 > /newroot/dev/tty0 2>&1

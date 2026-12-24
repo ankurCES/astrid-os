@@ -1,0 +1,179 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sys /sys 2>/dev/null
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm /tmp /run /sys/kernel/config /sys/kernel/debug
+mount -t devpts devpts /dev/pts 2>/dev/null
+mount -t tmpfs tmpfs /tmp 2>/dev/null
+mount -t tmpfs tmpfs /run 2>/dev/null
+mkdir -p /run/wpa /var/lib/tqftpserv
+mount -t tmpfs tmpfs /var/lib/tqftpserv 2>/dev/null
+# partitions by name, so that a phone with another layout cannot be hit in the wrong place
+part() { for d in /sys/class/block/mmcblk0p*; do grep -q "^PARTNAME=$1\$" $d/uevent && echo /dev/${d##*/} && return; done; }
+VAR=$(part system_a); DATA=$(part userdata)
+# persistent Astrid state: ext4 on the freed system_a partition -> /var/vela
+mkdir -p /var/vela /var/vela/Pictures /var/vela/Notes /var/vela/astrid/sessions 2>/dev/null
+mount -t ext4 $VAR /var/vela 2>/run/var-mount.err && mkdir -p /var/vela/Pictures /var/vela/Notes /var/vela/astrid/sessions
+# local time for every program; the UI's Settings writes the rule
+TZ=$(sed -n 's/^tz=//p' /var/vela/settings 2>/dev/null); export TZ="${TZ:-UTC0}"
+# UI first: it needs only fb0, /run and /var/vela, everything below can come up behind it.
+# It also ends the boot animation (initramfs process, plays ~2.5 s). LD_LIBRARY_PATH as further down.
+( [ -x /var/vela/sysroot/sbin/cryptsetup ] && export LD_LIBRARY_PATH=/var/vela/sysroot/lib:/var/vela/sysroot/usr/lib
+  # asked to stop, the boot animation finishes and leaves its last picture where Home begins; never wait longer than 3 s
+  sleep 1; killall boot-splash 2>/dev/null; i=0; while pidof boot-splash >/dev/null && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; killall -9 boot-splash 2>/dev/null
+  while true; do /usr/bin/vela-gfx >> /run/vela-gfx.log 2>&1; sleep 1; done ) &
+mkdir -p /run/vela-sessions /run/vela-agent
+[ -d /var/vela/astrid/sessions ] && mount --bind /var/vela/astrid/sessions /run/vela-sessions 2>/dev/null
+[ -f /var/vela/astrid/memory.md ] || echo "# Astrid memory" > /var/vela/astrid/memory.md
+[ -f /run/vela-agent/memory.md ] || touch /run/vela-agent/memory.md
+mount --bind /var/vela/astrid/memory.md /run/vela-agent/memory.md 2>/dev/null
+[ -f /var/vela/astrid/index ] || touch /var/vela/astrid/index
+[ -f /run/vela-sessions/index ] || { touch /run/vela-sessions/index; mount --bind /var/vela/astrid/index /run/vela-sessions/index 2>/dev/null; }
+[ -f /var/vela/astrid/session-current ] || echo -n local > /var/vela/astrid/session-current
+
+# LUKS2 userdata vault (userdata partition, aes-xts-plain64, argon2id); device-bound sealed keyfile
+mkdir -p /dev/mapper /var/vault
+[ -e /dev/mapper/control ] || mknod /dev/mapper/control c 10 236 2>/dev/null
+if [ -f /etc/vela/luks.key ] && [ -x /var/vela/sysroot/sbin/cryptsetup ]; then
+  /usr/bin/ai-runtimed vault-open /etc/vela/luks.key 2>/dev/null | tr -d '\n' > /run/luks.key && chmod 600 /run/luks.key
+  if [ -s /run/luks.key ]; then
+    export LD_LIBRARY_PATH=/var/vela/sysroot/lib:/var/vela/sysroot/usr/lib
+    CS=/var/vela/sysroot/sbin/cryptsetup; NEW=
+    # install.sh --fresh writes this mark over userdata. Only then is a vault made; anything else there is never touched.
+    if [ "$(head -c 16 $DATA | tr -d '\0')" = ASTRID-NEW-VAULT ]; then
+      $CS luksFormat -q --type luks2 --cipher aes-xts-plain64 --key-size 512 --pbkdf argon2id --pbkdf-memory 262144 --iter-time 1000 --key-file /run/luks.key $DATA 2>/run/luks-format.err && NEW=1
+    fi
+    $CS luksOpen $DATA vault --key-file /run/luks.key 2>/run/luks-open.err
+    [ -n "$NEW" ] && /var/vela/sysroot/sbin/mkfs.ext4 -q -L vault /dev/mapper/vault 2>/run/vault-format.err
+    mount -t ext4 /dev/mapper/vault /var/vault 2>/run/vault-mount.err
+    [ -n "$NEW" ] && mkdir -p /var/vault/Pictures /var/vault/Notes /var/vault/maps /var/vault/img
+    for d in Pictures Notes maps img; do
+      if [ -d /var/vault/$d ] && [ ! -L /var/vela/$d ]; then rm -rf /var/vela/$d; ln -s /var/vault/$d /var/vela/$d; fi
+    done
+  fi
+  rm -f /run/luks.key
+fi
+[ -f /run/astrid-session ] || touch /run/astrid-session
+mount --bind /var/vela/astrid/session-current /run/astrid-session 2>/dev/null
+mount -t configfs none /sys/kernel/config 2>/dev/null
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+hostname astrid
+dmesg > /run/dmesg.txt 2>&1
+# vela-gfx unblanks the panel and takes it from fbcon; do not re-bind vtcon1 here, it would draw over the UI
+[ -e /sys/class/backlight/ae94000.dsi.0/brightness ] && echo 1000 > /sys/class/backlight/ae94000.dsi.0/brightness
+sleep 1
+true
+
+G=/sys/kernel/config/usb_gadget/vela
+mkdir -p $G 2>/dev/null
+echo 0x18d1 > $G/idVendor; echo 0x4ee3 > $G/idProduct
+echo 0x0100 > $G/bcdDevice; echo 0x0200 > $G/bcdUSB
+mkdir -p $G/strings/0x409
+echo "VELA0001" > $G/strings/0x409/serialnumber
+echo "Vela" > $G/strings/0x409/manufacturer
+echo "Pixel 3a bring-up" > $G/strings/0x409/product
+mkdir -p $G/configs/c.1/strings/0x409
+echo "ncm+acm" > $G/configs/c.1/strings/0x409/configuration
+mkdir -p $G/functions/acm.usb0 $G/functions/ncm.usb0
+mkdir -p $G/functions/acm.usb1
+ln -s $G/functions/acm.usb1 $G/configs/c.1/ 2>/dev/null
+ln -s $G/functions/acm.usb0 $G/configs/c.1/ 2>/dev/null
+ln -s $G/functions/ncm.usb0 $G/configs/c.1/ 2>/dev/null
+UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+[ -n "$UDC" ] && echo "$UDC" > $G/UDC
+sleep 2
+stty -F /dev/ttyGS0 115200 raw -echo 2>/dev/null
+( while true; do setsid sh -i <>/dev/ttyGS0 >&0 2>&1; sleep 2; done ) &
+
+
+# --- rmtfs: serve modem EFS storage over QRTR (needs by-partlabel symlinks) ---
+mkdir -p /dev/disk/by-partlabel
+for d in /sys/class/block/mmcblk0p*; do
+  n=$(grep PARTNAME $d/uevent 2>/dev/null | cut -d= -f2)
+  [ -n "$n" ] && ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n
+done
+for n in modemst1 modemst2 fsc fsg; do
+  for sl in _a _b; do ln -sf ../../$(basename $(readlink /dev/disk/by-partlabel/$n 2>/dev/null) 2>/dev/null) /dev/disk/by-partlabel/${n}${sl} 2>/dev/null; done
+done
+/usr/bin/rmtfs -P -v > /run/rmtfs.log 2>&1 &
+sleep 1
+mkdir -p /var/lib/tqftpserv
+( while true; do /usr/bin/tqftpserv >> /run/tqftpserv.log 2>&1; sleep 1; done ) &
+
+# audio routes (mic array + speaker amps) are set by vela-voice setup-mixer (also called per turn)
+# tailscale (userspace networking) + dropbear SSH: the phone as an extension of the workstation
+# the sign-in is kept in the vault, so a one-time key is enough; without a vault it lasts until the next start
+TS=/run/tailscale-state; grep -q ' /var/vault ' /proc/mounts && TS=/var/vault/Tailscale
+mkdir -p $TS && chmod 700 $TS
+( sleep 6; /usr/sbin/tailscaled --statedir=$TS --socket=/run/tailscaled.sock > /run/tailscaled.log 2>&1 & sleep 2; TAILSCALE_AUTHKEY=; [ -f /etc/vela/tailscale.conf ] && . /etc/vela/tailscale.conf
+  [ -e $TS/signed-in ] && TAILSCALE_AUTHKEY=  # the key is for the first time only; without one, /run/tailscale.log holds the address to sign in at
+  /usr/bin/tailscale --socket=/run/tailscaled.sock up ${TAILSCALE_AUTHKEY:+--authkey="$TAILSCALE_AUTHKEY"} --hostname="${TAILSCALE_HOSTNAME:-astrid-phone}" > /run/tailscale.log 2>&1 && touch $TS/signed-in ) &
+mkdir -p /run/ssh
+mount -t tmpfs -o mode=700 tmpfs /root 2>/dev/null
+chmod 700 /root 2>/dev/null
+mkdir -p /root/.ssh
+[ -f /etc/dropbear/authorized_keys ] && cp /etc/dropbear/authorized_keys /root/.ssh/authorized_keys
+chmod 700 /root/.ssh 2>/dev/null; chmod 600 /root/.ssh/authorized_keys 2>/dev/null
+( sleep 12; /usr/bin/vela-agent serve >> /run/vela-arm.log 2>&1 & ) &
+# GNSS via QMI LOC over QRTR (modem): writes /run/vela-location.json
+( sleep 25; while true; do /usr/bin/vela-loc >> /run/vela-loc.out 2>&1; sleep 5; done ) &
+( sleep 8; /usr/bin/dropbearkey -t ed25519 -f /run/ssh/hostkey > /run/dropbear.log 2>&1; /usr/sbin/dropbear -r /run/ssh/hostkey -s -p 22 >> /run/dropbear.log 2>&1 ) &
+( i=0; while [ ! -e /proc/asound/card1 ] && [ $i -lt 30 ]; do i=$((i+1)); sleep 1; done; sleep 1; /usr/bin/vela-voice setup-mixer > /run/mixer.log 2>&1; touch /run/mixer.ready ) &
+mkdir -p /run/ai-runtimed
+# cgroup2 memory cap for the AI arena (~2.2 GB) when the memory controller is available
+mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null
+echo +memory > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null
+mkdir -p /sys/fs/cgroup/ai 2>/dev/null
+echo 3000000000 > /sys/fs/cgroup/ai/memory.max 2>/dev/null
+( while true; do sh -c 'echo $$ > /sys/fs/cgroup/ai/cgroup.procs 2>/dev/null; exec /usr/bin/ai-runtimed daemon' >> /run/ai-runtimed.log 2>&1; sleep 1; done ) &
+# pre-warm the resident T2 model in the background (loads ~27 s once)
+( sleep 2; /usr/bin/ai-runtimed ask 'offline hello' > /run/ai-warm.log 2>&1 ) &
+# push-to-talk daemon: Volume-Up press starts a voice turn
+( while true; do /usr/bin/vela-ptt >> /run/vela-ptt.log 2>&1; sleep 1; done ) &
+# watchdog: restart stuck UI or input daemon if their heartbeat goes stale (>12s)
+( sleep 20; while true; do sleep 4; NOW=$(date +%s); for N in gfx ptt; do H=/run/vela-$N.hb; if [ -f "$H" ]; then T=$(cat "$H" 2>/dev/null); [ -n "$T" ] && [ $((NOW - T)) -gt 12 ] && sleep 1 && [ "$(cat "$H")" = "$T" ] && { echo "watchdog: restart $N (hb $T now $NOW)" >> /run/watchdog.log; killall -9 vela-$N 2>/dev/null; }; fi; done; done ) &
+
+sleep 1
+# hexagonrpcd is not started: it looked for its device before the DSP was up, so it only ever failed
+# and retried every second. Nothing uses it yet (it serves the sensors), and it breaks suspend (G2).
+# Kernel boots with qcom_q6v5_pas.no_auto_boot=1: start ADSP/CDSP/modem from here, AFTER
+# tqftpserv is serving files, so their audio/AFE services initialise properly.
+# ADSP first (audio services), then CDSP; the modem is slow to boot so start it in background
+for target in 62400000.remoteproc 8300000.remoteproc; do
+  for r in /sys/class/remoteproc/remoteproc*; do
+    d=$(basename "$(readlink -f $r/device 2>/dev/null)" 2>/dev/null)
+    if [ "$d" = "$target" ] && [ "$(cat $r/state 2>/dev/null)" = "offline" ]; then
+      echo start > $r/state 2>/dev/null
+    fi
+  done
+done
+( sleep 2; echo start > /sys/class/remoteproc/remoteproc0/state 2>/dev/null ) &
+sleep 2
+
+# ath10k may have probed before the rootfs firmware was visible: bind it now
+[ -e /sys/bus/platform/devices/18800000.wifi ] && echo 18800000.wifi > /sys/bus/platform/drivers/ath10k_snoc/bind 2>/dev/null
+# auto-connect Wi-Fi once wlan0 appears. The writable copy keeps networks joined on the phone.
+WPA=/var/vela/wpa_supplicant.conf
+[ -s $WPA ] || { (umask 077; echo update_config=1; cat /etc/wpa_supplicant.conf) > $WPA; chmod 600 $WPA; }
+# A minute of living screen is a good start. Tell the bootloader, which otherwise gives up on this system after 7 starts.
+# Writes only when the mark is missing (after flashing), see vela-gfx/src/slot.rs.
+( for i in 1 2 3; do sleep 60; T=$(cat /run/vela-gfx.hb 2>/dev/null); [ $(( $(date +%s) - ${T:-0} )) -lt 12 ] && /usr/bin/vela-gfx good >> /run/slot.log 2>&1 && break; done ) &
+
+# joins networks, keeps the address, and wakes the Wi-Fi chip when it is deaf
+( while true; do /usr/bin/vela-wifi; sleep 2; done ) &
+
+{
+  echo ""
+  echo "=== VELA bring-up: $(uname -r) on sargo ==="
+  echo "cpus=$(nproc) mem=$(grep MemTotal /proc/meminfo | awk '{print $2}')kB"
+  echo "drm: $(ls /sys/class/drm/ | tr '\n' ' ')"
+  echo "iio: $(ls /sys/bus/iio/devices/ | tr '\n' ' ')"
+  echo "--- display / probe errors ---"
+  dmesg | grep -iE "remoteproc|adsp|cdsp|ipa|venus|adreno|gpu|ath10k|bluetooth|hci0|mdss|dsi" | head -70
+  echo "=== end, shell follows ==="
+} 2>&1 | while IFS= read -r line; do printf '%s\n' "$line" > /dev/ttyGS0; sleep 0.015; done
+
+ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null
+
+exec sh -c "while true; do sleep 3600; done"

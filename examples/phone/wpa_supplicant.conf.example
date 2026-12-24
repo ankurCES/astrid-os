@@ -1,0 +1,7 @@
+# /etc/wpa_supplicant.conf: the first network. Networks joined on the phone are kept in /var/vela/wpa_supplicant.conf
+ctrl_interface=/run/wpa
+country=US
+network={
+	ssid="Your network"
+	psk="your-wifi-password"
+}

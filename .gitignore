@@ -1,0 +1,75 @@
+# --- keys, passwords and sign-ins -------------------------------------------
+.env
+.env.*
+!.env.example
+.envllm*
+.elevenlabs*
+/secrets/
+*.pem
+*.key
+*.p12
+*.keystore
+*.jks
+id_rsa*
+id_ed25519*
+authorized_keys
+known_hosts
+wifi.conf
+wpa_supplicant.conf
+cloud.conf*
+arm.conf
+tailscale.conf
+tailscale-state
+tailscaled.state
+vault.bin
+backup-repo
+blink.json
+minimax.json
+nebula.json
+youtube*.txt
+youtube*.conf
+!/examples/**/*.example
+
+# --- built or fetched: images, kernel, firmware, models ----------------------
+# Images hold your keys. Firmware belongs to Google and Qualcomm and may not be passed on.
+/build/
+/vela-rs/target/
+*.img
+*.simg
+*.sqsh
+*.sqsh.sha256
+*.gguf
+*.cact
+*.mbn
+*.apk
+!/deck/screen/astrid-screen.apk
+/deck/hands
+/deck/band/*.app/
+
+# --- what the phone has collected -------------------------------------------
+/Drives/
+/Memory/
+/Pictures/
+/Photos/
+/Sound/
+/Words/
+*.jsonl
+
+# --- machine and editor ------------------------------------------------------
+.venv/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.idea/
+.vscode/
+.claude/
+.beads/
+
+# The film about the project: its scripts, recordings and the video itself stay on this computer
+/film/
+*.mp4
+*.mov
+
+# Made-up data for trying the desktop app (deck/demo.py)
+demo-data/

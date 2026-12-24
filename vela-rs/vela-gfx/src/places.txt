@@ -1,0 +1,13 @@
+Airport security|airport;boingo|bag per tray;laptops out;laptop out of;liquids out;take off your shoes;take your shoes off;empty your pockets;step through the scanner
+Airport gate|airport;boingo|now boarding;final boarding call;boarding group;change of gate;gate change;flight to;passengers on flight;pre boarding;pasajeros del vuelo;abordando el vuelo;embarquement immédiat;passagers du vol;passagiere des fluges
+Plane|inflight;in flight;gogo;wifi onboard;united_wi;deltawifi|fasten your seat belt;fasten your seatbelt;seat backs;tray tables;cabin crew;flight attendants;cruising altitude
+Train or station|metra;amtrak;cta;transit;station|doors are closing;doors closing;next stop;next station;mind the gap;arriving on track;now arriving on;tickets please;stand clear;próxima estación;próxima parada;prochain arrêt;prochaine station;nächster halt;nächste station
+Restaurant|guest;grill;kitchen;pizza;restaurant;bistro;diner;taco;burger;cafe|with your order;ready to order;order is ready;order up;table for;how many in your party;take your order;anything to drink;save room for dessert;check please;enjoy your meal;for here or to go;your server;listos para ordenar;lista para ordenar;su orden está;su pedido está;mesa para;algo de tomar;vous avez choisi;votre commande;une table pour;möchten sie bestellen;ihre bestellung;einen tisch für
+Coffee shop|coffee;cafe;starbucks;dunkin;peet;caribou|name for the order;oat milk;room for cream;shot of espresso;iced latte;hot latte;whipped cream
+Shop|store;shop;target;walmart;costco;mall;outlet;market|paper or plastic;need a bag;find everything;receipt in the bag;customer service to;clean up on aisle;cleanup on aisle;store will be closing;next in line;next customer;necesita una bolsa;le interesa una bolsa;vous voulez un sac;brauchen sie eine tüte
+Cinema or theatre|amc;cinema;theater;theatre;regal|silence your phones;silence your cell phones;show is about to begin;enjoy the show;feature presentation
+Museum or gallery|museum;gallery;zoo|do not touch the;guided tour;audio guide;tour begins;exhibit is
+School|school;eduroam;campus;university;college|open your books;turn to page;class dismissed;raise your hand;pencils down
+Sports ground|arena;stadium;field;rink|first down;home run;halftime;end of the period;penalty kick;starting lineup
+Gym|fitness;gym;ymca;crossfit|more reps;last set;ten more seconds;wipe down the;personal trainer
+Hotel|hotel;inn;marriott;hilton;hyatt;resort|check in time;checking in;checking out;room key;front desk;late checkout

@@ -1,0 +1,473 @@
+# Astrid OS
+
+An operating system that turns an old phone into a quiet field instrument. It listens to what is broadcast around it, remembers it with time, place and strength, and a desktop app rebuilds the ground from that in 3D.
+
+![The desktop app walking through collected signals](docs/images/desktop-street.jpg)
+
+*All pictures here come from the real screens with a made-up town and made-up names.*
+
+**Contents:** [What it is](#what-it-is) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
+
+## What it is
+
+| Part | Runs on | Does |
+| --- | --- | --- |
+| **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; private messages; mesh radio; an assistant |
+| **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository. 3D map, search in plain words, patterns, cameras, hand and wristband control |
+| **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
+
+```mermaid
+flowchart LR
+  A[Around you<br>Wi-Fi, Bluetooth, towers,<br>satellites, aircraft, sound] -->|only listens| P[Phone<br>Astrid OS]
+  P -->|USB cable| D[Mac<br>Astrid Deck]
+  P -->|your private GitHub repository| D
+  D -->|adb on your network| T[TV or projector<br>Astrid Screen]
+  P <-->|Tailscale, optional| D
+  P -.->|questions, optional| L[Language model]
+```
+
+### It only listens
+
+This is the rule the project is built on, not a setting.
+
+- **No attacks.** It does not join, jam, imitate, crack or intercept anything, and has no hidden switch for it. Changes that add this are not accepted.
+- **No contents.** It keeps what is broadcast to everyone: names, addresses, strength, time, place. It never reads messages or traffic of others.
+- **No recordings.** The sound map keeps decibels and one word for the kind of sound. The word cloud is off until you start it, keeps single everyday words from a fixed list, and never sentences.
+- **It warns.** It recognises hacking tools, trackers and copied networks near you.
+
+Logging networks, listening for words and taking pictures are regulated differently from place to place. You are responsible for following the law where you are. What you collect shows where you have been: treat it as private.
+
+## Screens
+
+### Phone
+
+| Home | Nearby | One network | Signals |
+| --- | --- | --- | --- |
+| ![Home](docs/images/phone-home.jpg) | ![Nearby](docs/images/phone-nearby.jpg) | ![One network](docs/images/phone-network.jpg) | ![Signals](docs/images/phone-signals.jpg) |
+
+| Sound map | Wardriving | Memory | World | Camera |
+| --- | --- | --- | --- | --- |
+| ![Sound map](docs/images/phone-sound-map.jpg) | ![Wardriving](docs/images/phone-wardriving.jpg) | ![Memory](docs/images/phone-memory.jpg) | ![World](docs/images/phone-world.jpg) | ![Camera](docs/images/phone-camera.jpg) |
+
+### Desktop
+
+| Walk through what was heard | Sound as terrain |
+| --- | --- |
+| ![Walk](docs/images/desktop-world.jpg) | ![Sound](docs/images/desktop-sound.jpg) |
+| **Search in plain words** | **Patterns** |
+| ![Search](docs/images/desktop-search.jpg) | ![Patterns](docs/images/desktop-patterns.jpg) |
+| **Explore** | **Everything from above** |
+| ![Explore](docs/images/desktop-explore.jpg) | ![Above](docs/images/desktop-above.jpg) |
+
+## Supported devices
+
+| Phone | Code name | State |
+| --- | --- | --- |
+| **Google Pixel 3a** | `sargo` | Supported, in daily use |
+
+| Works | Does not |
+| --- | --- |
+| Screen, touch, buttons, both cameras, microphone, speaker, Wi-Fi, Bluetooth, NFC reading, GPS, hearing mobile towers, charging, USB | Calls, texts, mobile data, vibration, fingerprint reader, autofocus |
+
+The installer refuses every other phone: the images would not start there.
+
+### Future devices
+
+None of these work yet. They are the realistic candidates, because Linux already has a device description for them.
+
+| Order | Phone | Chip | What stands in the way |
+| --- | --- | --- | --- |
+| 1 | Pixel 3a XL (`bonito`) | SDM670 | Closest relative: other display driver and size |
+| 2 | OnePlus 6 and 6T, Poco F1, SHIFT6mq | SDM845 | Firmware, camera set-up, partition names, display size |
+| 3 | Fairphone 4, Fairphone 5 | SM7225, QCM6490 | The same, and a newer boot layout |
+| 4 | Pixel 3, Pixel 3 XL, Pixel 4a | SDM845, SM7150 | No device description in the kernel used here |
+
+[CONTRIBUTING.md](CONTRIBUTING.md#bringing-it-to-another-phone) lists what a port has to change.
+
+## What you need
+
+| For | You need |
+| --- | --- |
+| **Phone** | A Pixel 3a whose bootloader can be unlocked (phones sold by Verizon usually cannot), a USB-C data cable |
+| **Building** | macOS or Linux, about 25 GB free, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [Zig](https://ziglang.org/download/), [CMake](https://cmake.org/download/), [fastboot and adb](https://developer.android.com/tools/releases/platform-tools), git, curl, Python 3 |
+| **Desktop app** | macOS, Python 3.12, ffmpeg, adb. Xcode for hand control and the wristband |
+| **TV app** | An Android TV device with developer options on the same network |
+
+On a Mac:
+
+```bash
+brew install --cask docker-desktop android-platform-tools
+```
+
+```bash
+brew install rustup zig cmake ffmpeg python@3.12
+```
+
+Homebrew does not put Rust on the path by itself, so add it (and this line to `~/.zshrc`) before the last step:
+
+```bash
+export PATH="$(brew --prefix rustup)/bin:$PATH"
+```
+
+```bash
+rustup default stable && rustup target add aarch64-unknown-linux-musl
+```
+
+Then start Docker and ask the script what is still missing:
+
+```bash
+./install.sh --check
+```
+
+## Quick start
+
+```bash
+cp .env.example .env && chmod 600 .env
+```
+
+1. Fill in `.env`: Wi-Fi, SSH key and, if you want answers from a large model, its key. Everything else can stay empty. See [Keys and accounts](#keys-and-accounts).
+2. [Unlock the bootloader](#1-unlock-the-bootloader).
+3. Build and install. **This erases the phone.**
+
+```bash
+./install.sh --fresh
+```
+
+4. Start the [desktop app](#desktop-app) and plug the phone in.
+
+## Keys and accounts
+
+Everything goes into `.env`. The script takes the values as they stand and never runs them. `.env`, `secrets/` and `build/` are in `.gitignore`.
+
+> **Never share an image you built.** `rootfs.sqsh` contains your Wi-Fi password and your keys. They are sealed with a key made from the phone's serial number, which keeps them from a casual look but not from someone who has both the image and the serial number.
+
+| What | Needed? | Settings in `.env` |
+| --- | --- | --- |
+| [Wi-Fi](#wi-fi) | Yes | `WIFI_SSID`, `WIFI_PASSWORD`, `WIFI_COUNTRY` |
+| [SSH key](#ssh-key) | Yes | `SSH_PUBLIC_KEY` |
+| [Language model](#language-model) | For good answers | `LLM_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_MODELS` |
+| [Voice](#voice) | Optional | `TTS_PROVIDER`, `ELEVENLABS_KEY` |
+| [Tailscale](#tailscale) | Optional | `TAILSCALE_AUTHKEY`, `TAILSCALE_HOSTNAME` |
+| [Commands from your computer](#commands-from-your-computer) | Optional | `ARM_TOKEN`, `ASTRID_BRIDGE`, `ASTRID_BRIDGE_TOKEN` |
+| [Backup repository](#backup-repository) | Optional | `BACKUP_REPO` |
+| [Blink, MiniMax, wristband](#in-the-desktop-app) | Optional | Entered in the desktop app |
+
+[`examples/`](examples) shows every file these settings end up in, for doing it by hand.
+
+### Wi-Fi
+
+```ini
+WIFI_SSID=Your network
+WIFI_PASSWORD=your-wifi-password
+WIFI_COUNTRY=US
+```
+
+Further networks are added on the phone, under Settings.
+
+### SSH key
+
+The desktop app reads the phone over USB with this key. Use one you have, or make one:
+
+```bash
+ssh-keygen -t ed25519
+```
+
+```ini
+SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub
+```
+
+Only the public half (`.pub`) goes to the phone.
+
+### Language model
+
+The phone carries a small model of its own (Qwen 2.5, 0.5B) for simple things. For more it asks any service that speaks the **Anthropic Messages API**. Give the whole address, up to and with `/messages`.
+
+```ini
+LLM_URL=https://api.minimax.io/anthropic/v1/messages
+LLM_API_KEY=your-llm-api-key
+LLM_MODEL=MiniMax-M3.1-Flash
+LLM_MODELS=MiniMax-M3.1-Flash,MiniMax-M4,MiniMax-M3
+```
+
+- **MiniMax:** make a key at [platform.minimax.io](https://platform.minimax.io). The same key also gives the voice.
+- **Anthropic:** make a key at [platform.claude.com](https://platform.claude.com), set `LLM_URL=https://api.anthropic.com/v1/messages` and the models you want.
+- **None:** leave `LLM_API_KEY` empty.
+
+Your question and what the assistant looks up for it go to that service. Collected data does not, unless you ask about it.
+
+### Voice
+
+`TTS_PROVIDER=minimax` uses the key above. For ElevenLabs make a key at [elevenlabs.io](https://elevenlabs.io/app/settings/api-keys) with access to text to speech only, and set:
+
+```ini
+TTS_PROVIDER=elevenlabs
+ELEVENLABS_KEY=your-elevenlabs-key
+```
+
+Speech recognition runs on the phone and needs no key.
+
+### Tailscale
+
+Reaches the phone from your computer anywhere, without open ports.
+
+1. Make an account at [tailscale.com](https://tailscale.com) and install Tailscale on your computer.
+2. Open [Settings, Keys](https://login.tailscale.com/admin/settings/keys) and choose **Generate auth key**. Leave **Reusable** and **Ephemeral** off. If your network asks for device approval, switch on **Pre-approved**.
+3. Put it in `.env`:
+
+   ```ini
+   TAILSCALE_AUTHKEY=tskey-auth-your-one-time-key
+   TAILSCALE_HOSTNAME=astrid-phone
+   ```
+
+4. The key is used at the first start only. The sign-in is then kept in the phone's encrypted vault, so the key may expire.
+5. Check it from your computer:
+
+   ```bash
+   tailscale ping astrid-phone
+   ```
+
+6. Under [Machines](https://login.tailscale.com/admin/machines) you may choose **Disable key expiry** for the phone. Otherwise it has to sign in again after some months.
+
+**Without an auth key:** leave it empty, start the phone, plug it in and read the address to sign in at:
+
+```bash
+ssh root@172.16.42.1 cat /run/tailscale.log
+```
+
+**Keep the phone in its corner.** By default every device in a tailnet reaches every other. To let your devices reach the phone and the phone reach nothing, make the auth key with the tag `tag:phone` and use this in [Access controls](https://login.tailscale.com/admin/acls) instead of the rule that allows everything:
+
+```json
+{
+  "tagOwners": { "tag:phone": ["autogroup:admin"] },
+  "grants": [
+    { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] },
+    { "src": ["autogroup:member"], "dst": ["tag:phone"], "ip": ["tcp:22", "tcp:7731"] }
+  ]
+}
+```
+
+### Commands from your computer
+
+The phone takes commands on port 7731, protected by a password. Leave `ARM_TOKEN` empty and the script makes one up in `secrets/arm-token`.
+
+```bash
+PHONE_HOST=astrid-phone ARM_TOKEN="$(cat secrets/arm-token)" python3 bin/grid.py status
+```
+
+`task`, `say`, `device` and more: [docs/GRID.md](docs/GRID.md). `ASTRID_BRIDGE` and `ASTRID_BRIDGE_TOKEN` are only for people who run an Astrid server of their own.
+
+### Backup repository
+
+The phone can keep its collected data in a **private** GitHub repository. The desktop app reads it when the phone is not plugged in.
+
+1. Make an empty **private** repository, for example `astrid-phone-data`.
+2. Set `BACKUP_REPO=your-github-name/astrid-phone-data` in `.env` before building.
+3. After the first start, plug the phone in and have it make its own key. This prints the public half:
+
+   ```bash
+   ssh root@172.16.42.1 'mkdir -p /var/vault/Backup && dropbearkey -t ed25519 -f /var/vault/Backup/key | grep ^ssh-'
+   ```
+
+4. In the repository open **Settings, Deploy keys, Add deploy key**. Paste that line and tick **Allow write access**.
+5. On the phone: Memory, "Backup to GitHub", then "Back up now". "Back up by itself" keeps it going.
+
+The key opens this one repository only. The phone asks GitHub first whether strangers can see the repository, and uploads nothing if they can. Pictures, messages, passwords and keys are never uploaded.
+
+### On the phone
+
+| What | How |
+| --- | --- |
+| **Home network** | Open a network's page and press "Make this home". It then carries the home sign everywhere |
+| **Meshtastic radio** | Switch the radio on, open Mesh, choose it, type the six digits its display shows. Only one device can be connected to a radio at a time, so quit the Meshtastic app on other phones |
+| **SimpleX messages** | Open Messages, choose a name. Scan the other person's code or show yours. No account, no number |
+| **Passcode** | Settings. It locks the screen |
+| **YouTube cards** | Optional. A Google OAuth client of the type "TVs and Limited Input devices" in `/var/vela/youtube.conf`, as `client_id=`, `client_secret=` and `api_key=` |
+
+### In the desktop app
+
+| What | Where | Kept in |
+| --- | --- | --- |
+| **MiniMax** for "Ask MiniMax" | Search, "Ask MiniMax", paste the key | `minimax.json`, readable by you only |
+| **Blink cameras** | Cameras, sign in with e-mail, password and the code Blink sends. Clips need a Blink plan or a Sync Module 2 with a USB stick | Only the access key Blink hands out, never the password |
+| **Other cameras** | Cameras, add the address (RTSP) | `cameras/` |
+| **Meta Neural Band** | Explore, "Use my band", "Claim my band". This takes the band away from Meta glasses until it is reset. Steps: [docs/DECK.md](docs/DECK.md#neural-band) | The Mac's keychain |
+| **Webcam hands** | Explore, "Use my hands". macOS asks for the camera once | Nothing is kept |
+
+All of it lives in `~/Library/Application Support/Astrid Deck`, outside the project folder.
+
+## Install the phone
+
+### 1. Unlock the bootloader
+
+**This erases the phone.** Save what you need first.
+
+1. Install all Android updates. The phone has two copies of its start-up software, and updates keep both current.
+2. Settings, About phone: tap **Build number** seven times.
+3. Settings, System, Developer options: switch on **OEM unlocking** and **USB debugging**.
+4. Connect the phone and start its bootloader:
+
+   ```bash
+   adb reboot bootloader
+   ```
+
+5. Unlock, then confirm on the phone with the volume and power buttons:
+
+   ```bash
+   fastboot flashing unlock
+   ```
+
+If "OEM unlocking" is grey, connect the phone to the internet once. If it stays grey, this phone cannot be unlocked.
+
+### 2. Build and install
+
+Put the phone in its bootloader (switch it off, then hold power and volume down) and run:
+
+```bash
+./install.sh --fresh
+```
+
+The script
+
+1. checks this computer, your `.env`, and that the phone is an unlocked Pixel 3a,
+2. fetches the sources, firmware and models and checks each against a fixed checksum,
+3. builds the kernel, the programs and the images (30 to 90 minutes the first time, a few minutes after that),
+4. asks you to type `erase`,
+5. writes the images and restarts the phone.
+
+| Command | Does |
+| --- | --- |
+| `./install.sh --check` | Lists what this computer still needs |
+| `./install.sh --build` | Builds only |
+| `./install.sh --fresh --dry-run` | Builds and shows what would be sent to the phone |
+| `./install.sh` | Updates a phone that already runs Astrid OS; its data stays |
+
+What is written where:
+
+| Partition | Gets |
+| --- | --- |
+| `boot_b` | Kernel and first start |
+| `system_b` | The system, read-only |
+| `vbmeta_b` | "Do not verify", accepted because the bootloader is unlocked |
+| `system_a` | Settings and models. Replaces Android |
+| `userdata` | A mark that asks the phone to make its encrypted vault |
+
+The partitions with the phone's identity and calibration (`persist`, `modemst1`, `modemst2`, `fsg`, `fsc`) and its bootloader are never touched.
+
+> **Keep `secrets/` safe.** It holds the key of the phone's encrypted vault. Without it an update cannot open the data any more.
+
+### 3. First start
+
+The first start takes about a minute longer, while the vault is made. Then set the home network, a passcode, and start the maps you want under Signals. Wardriving and the sound map run with the screen off.
+
+| Buttons | Does |
+| --- | --- |
+| Power | Screen off and on |
+| Hold power | Talk to Astrid |
+| Power and volume up | Power menu |
+
+## Desktop app
+
+```bash
+cd deck && python3.12 -m venv .venv && .venv/bin/pip install PyQt6 numpy scikit-learn blinkpy
+```
+
+```bash
+deck/run.sh
+```
+
+- **Phone on USB:** the app finds it, checks that it is yours and fetches everything new, pictures included.
+- **Phone away:** it reads the backup repository with your computer's own `git` sign-in. It learns the repository's name from the phone the first time, or from `settings.json` ([example](examples/desktop/settings.json.example)).
+- **Projector or second screen:** press `P`, or start with `deck/run.sh --projector`. Names are hidden there.
+- **Buildings:** switch on "Buildings with signals" at the top right. The outlines are fetched from Overture Maps for the squares you walked through.
+
+Keys, hand gestures and everything else: [docs/DECK.md](docs/DECK.md).
+
+## TV app
+
+Built for an Anker Nebula with Google TV. Other Android TV devices should run the home screen; the camera functions are for the Nebula.
+
+1. **On the TV:** Settings, System, About: press OK on **Android TV OS build** seven times. Then Developer options: switch on **USB debugging** (some devices: **Wireless debugging**).
+2. **Find its address:** Settings, Network. Give it a fixed address in your router if you can.
+3. **Connect once** and accept the question on the TV, with "Always allow":
+
+   ```bash
+   adb connect 192.0.2.14:5555
+   ```
+
+4. **In the deck:** Projector, type the address. The deck installs the app by itself and can then
+   - show itself on the wall,
+   - make Astrid the TV's home screen (Google's is switched off, not removed, and one button brings it back),
+   - use the projector's camera to fit the picture and to follow your hand.
+
+Whoever can reach the debugging port controls the TV. Do this only on a network you trust, and switch debugging off if you stop using it.
+
+The finished app is `deck/screen/astrid-screen.apk`. To build it yourself: `deck/screen/build.sh` (Android SDK, NDK and JDK 17).
+
+## Updating and going back to Android
+
+**Update:** fetch the new version of this project, put the phone in its bootloader and run `./install.sh`. Settings and collected data stay.
+
+**If a new version does not start:** the bootloader tries it a few times and then stops at its own screen. Nothing is lost. Hold power and volume down and install the previous version.
+
+**Back to Android:** use Google's [flash tool](https://flash.android.com) or the [factory image for sargo](https://developers.google.com/android/images#sargo) and its `flash-all`. This erases the phone. Lock the bootloader again only after Android has started.
+
+**Before you give the phone away:** go back to Android as above and delete the phone's deploy key on GitHub and its entry in Tailscale.
+
+## Try it without a phone
+
+A made-up town with five walks, hundreds of signals and no one's data:
+
+```bash
+deck/.venv/bin/python deck/demo.py demo-data
+```
+
+```bash
+DECK_HOME="$PWD/demo-data" DECK_NO_USB=1 deck/run.sh --offline
+```
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| The script stops | Its last lines say why. Run the same command again: it goes on from there |
+| "is not the file this script expects" | A download was cut off or its source has changed. Delete the named file and try again |
+| "Connect one phone in its bootloader" | `fastboot devices` must show exactly one. Try another cable; many only charge. On Linux you may need [udev rules](https://developer.android.com/studio/run/device#setting-up) |
+| "secrets/ has no key for this phone's data" | The phone was installed from another computer. Copy that computer's `secrets/` folder here |
+| The phone returns to the bootloader | Give it another seven tries with `fastboot set_active b`, then `fastboot reboot`. If it returns again, install the previous version |
+| No Wi-Fi | Check name, password and country in `.env`, or join on the phone under Settings |
+| The assistant answers only simple things | No key, or the address does not end in `/messages`. Look at Settings, Model |
+| Tailscale does not appear | `ssh root@172.16.42.1 cat /run/tailscale.log`. An auth key works once and only until it expires |
+| SSH warns that the host key changed | Expected: the phone makes a new one at every start. Over the USB cable use `ssh-keygen -R 172.16.42.1` |
+| The backup says the repository is public | It is, or GitHub could not be asked. The phone uploads only to private ones |
+| The radio does not pair | Quit the Meshtastic app on other phones, switch the radio off and on, choose it again |
+| The deck does not find the phone | Use a data cable and give the phone a minute after starting. The SSH key in `.env` must be this computer's |
+| The TV refuses the connection | Switch debugging off and on, run `adb connect` again, accept the question on the TV |
+
+## How it is built
+
+| Folder | Holds |
+| --- | --- |
+| [`install.sh`](install.sh) | Builds everything and installs the phone |
+| [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills |
+| [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display |
+| [`deck/`](deck) | The desktop app, in Python and QML. `screen/` is the TV app, `band/` the wristband reader |
+| [`bin/`](bin) | Small tools for your computer |
+| [`examples/`](examples) | Every settings file with example values |
+| [`docs/`](docs) | [Look and parts of the OS](docs/UI.md), [desktop app](docs/DECK.md), [remote commands](docs/GRID.md), and the notes from getting it to run |
+
+**How the phone starts:** Google's bootloader starts `boot_b`: a mainline Linux 6.11.3 kernel and a small first-start system that shows the animation. That mounts `system_b` (Alpine Linux, squashfs, read-only), then the settings (`system_a`) and the encrypted vault (`userdata`, LUKS2). `vela-gfx` draws the interface without a window system.
+
+**Limits worth knowing**
+
+- The key that seals the vault's key comes from the phone's serial number. It protects a copy of the data, not a phone in the hands of someone who knows how it is made. The Pixel's security chip is not used.
+- The system is checked by checksum when you build it, not by signature when it starts.
+- Places are only as good as GPS. A signal's strength says how near it was, not where it came from.
+- Recognised hacking tools go by what they say about themselves. A tool with a changed name is not recognised.
+
+## Contributing and licence
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): setting up, checks, bringing it to another phone, and what is not accepted.
+- The project's own code is under the [MIT licence](LICENSE); the kernel patches are GPL-2.0.
+- [THIRD_PARTY.md](THIRD_PARTY.md) lists what others made and under which terms. Google's and Qualcomm's firmware is proprietary: the script fetches it for your own phone, and it must not be passed on.
+
+Not connected with Google, Anker, Amazon (Blink), Meta, MiniMax, ElevenLabs, Tailscale, GitHub, SimpleX Chat or Meshtastic. Their names belong to them.

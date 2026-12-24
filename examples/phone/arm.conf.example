@@ -1,0 +1,6 @@
+# /etc/vela/arm.conf: commands to and from your computer over the tailnet (docs/GRID.md)
+token=a-long-random-password
+# where the phone may hand a task to; empty: nowhere
+upstream=
+astrid_bridge=
+astrid_token=

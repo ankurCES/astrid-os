@@ -1,0 +1,38 @@
+--- a/drivers/remoteproc/qcom_q6v5_pas.c	2026-12-23 21:45:48
++++ b/drivers/remoteproc/qcom_q6v5_pas.c	2026-12-23 21:46:11
+@@ -28,6 +28,10 @@
+ 
+ #include "qcom_common.h"
+ #include "qcom_pil_info.h"
++
++static bool no_auto_boot;
++module_param(no_auto_boot, bool, 0);
++MODULE_PARM_DESC(no_auto_boot, "VL: do not auto-boot PAS remoteprocs; let userspace start them");
+ #include "qcom_q6v5.h"
+ #include "remoteproc_internal.h"
+ 
+@@ -723,7 +727,7 @@
+ 		return -ENOMEM;
+ 	}
+ 
+-	rproc->auto_boot = desc->auto_boot;
++	rproc->auto_boot = desc->auto_boot && !no_auto_boot;
+ 	rproc_coredump_set_elf_info(rproc, ELFCLASS32, EM_NONE);
+ 
+ 	adsp = rproc->priv;
+--- a/sound/soc/codecs/msm8916-wcd-digital.c	2026-12-23 21:45:52
++++ b/sound/soc/codecs/msm8916-wcd-digital.c	2026-12-23 21:46:11
+@@ -1200,7 +1200,12 @@
+ 	ret = clk_prepare_enable(priv->mclk);
+ 	if (ret < 0) {
+ 		dev_err(dev, "failed to enable mclk %d\n", ret);
+-		goto err_clk;
++		clk_disable_unprepare(priv->ahbclk);
++		/* VELA: the q6afe clock provider can time out while the ADSP is
++		 * still booting; defer so the probe is retried once it is up. */
++		/* VELA: q6afe can reject the mclk request (-ETIMEDOUT or -EINVAL) while
++		 * the ADSP/AFE is still coming up; always defer and retry. */
++		return -EPROBE_DEFER;
+ 	}
+ 
+ 	dev_set_drvdata(dev, priv);

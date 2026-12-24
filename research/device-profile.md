@@ -1,0 +1,21 @@
+# Connected device profile (measured via adb, 2026-12-13)
+
+- Model: Google Pixel 3a, codename `sargo`, SKU G020G, MP1.0
+- SoC: Qualcomm SDM670 (Snapdragon 670), 8 cores = 2x Kryo 360 Gold (Cortex-A75 @2.0GHz) + 6x Kryo 360 Silver (Cortex-A55 @1.7GHz), ARMv8-A aarch64, no NPU
+- GPU: Adreno 615 (kgsl), Vulkan via vulkan.adreno.so, OpenCL 2.0 capable
+- DSP: Hexagon 685 with HVX (adsprpcd, cdsprpcd daemons running), QNN/HTP possible via libcdsprpc (proprietary)
+- RAM: 4 GB LPDDR4X (Micron), MemTotal 3.68 GB
+- Storage: 64 GB Micron eMMC 5.1 (not UFS), A/B slots (_a active), userdata ~50 GB dm-crypt
+- Display: 5.6" OLED 1080x2220 @60Hz, density 440, HDR10 + HLG (types 2,3), max 500 nits typical / ~420 nits table, rounded corners r=38
+- Touch: internal (Synaptics), plus Pixel Titan M "Active Edge" (Elmyra, MAX11261 sensor)
+- Cameras: rear 12.2 MP (Sony IMX363, dual-pixel PDAF, OIS) + front 8 MP (IMX355), Camera HAL 2.4 provider + camera.sdm710.so (CamX/CHI)
+- Sensors: BMI160 accel+gyro, AK0991X mag, TMD2725 ALS+prox, BMP380 baro, 31 sensors total incl. wake gestures (pickup, double-tap, twist)
+- Audio: Qualcomm WCD9340 codec (audio.primary.sdm710.so), speaker + 3.5mm, no stereo
+- Modem: integrated X12 LTE, baseband g670-00145-220106-B-8048689, DSDS-capable (dsds=0 config), eSIM-capable SKU? (G020G = single SIM + eSIM), QRTR over GLINK
+- WiFi/BT: Qualcomm WCN3990 (wifi@1.5 HIDL, bluetooth@1.0 qti impl), 802.11ac 2x2, BT 5.0
+- GNSS: gnss@1.1-impl-qti
+- Security: Titan M (keystore, StrongBox), TrustZone (tz_a/b), verified boot currently ORANGE = bootloader UNLOCKED, flash.locked=0, dm-verity/vbmeta present
+- Kernel: Linux 4.9.292 (Qualcomm downstream, non-GKI), device tree based
+- Android 12 / SDK 32, Treble enabled, VNDK 32, binderized HALs
+- Power: 3000 mAh (design 4073964 uAh? reported charge_full_design=4073964 => 4074 mAh? actually Pixel 3a is 3000mAh; value in uAh 4073964 seems off), USB-C 18W PD, no wireless charging
+- Tooling present: adb, fastboot, claude, agy, cursor-agent, gemini, opencode

@@ -1,0 +1,10 @@
+food: order table coffee tea water lunch dinner breakfast pizza burger chicken cheese bread salad soup sandwich fries sauce menu dessert cake cookie juice milk egg rice fish fruit apple chocolate hungry delicious spicy plate fork napkin refill takeout drink snack butter pasta steak taco
+travel: flight plane gate airport train station bus ticket luggage bag suitcase passport boarding hotel trip vacation road drive car parking traffic highway bridge taxi map beach mountain platform tray seat delay arrival departure
+shop: price sale store buy size receipt cart checkout discount return cash card gift shoes shirt jacket dress bill cheap expensive aisle register line
+work: meeting email project office computer phone report deadline manager team schedule call desk printer client presentation ready
+school: class teacher homework school student test book library lesson math science history college grade paper pencil
+home: house kitchen lamp garden door window couch bed laundry dog cat furniture roof yard garage paint clean
+play: game movie music song team football basketball baseball soccer weekend party show concert dance video ticket win score guitar friday saturday
+weather: weather rain snow cold hot warm wind storm winter summer spring sunny cloudy ice umbrella freezing
+people: thanks please hello welcome sorry friend family kids baby birthday wedding everybody together happy funny
+city: street park building downtown museum corner bank market bike sidewalk river lake light noise crowd

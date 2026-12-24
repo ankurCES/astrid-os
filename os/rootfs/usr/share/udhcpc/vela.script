@@ -1,0 +1,15 @@
+#!/bin/sh
+# VELA udhcpc hook: works on read-only squashfs rootfs (writes only to /run)
+case "$1" in
+  bound|renew)
+    ip addr flush dev "$interface"
+    ip addr add "$ip/$mask" dev "$interface"
+    ip route replace default via "$router" dev "$interface"
+    : > /run/resolv.conf
+    for s in $dns; do echo "nameserver $s" >> /run/resolv.conf; done
+    echo "dhcp bound $ip/$mask gw $router dns $dns" > /run/udhcpc.out
+    ;;
+  deconfig)
+    ip addr flush dev "$interface"
+    ;;
+esac

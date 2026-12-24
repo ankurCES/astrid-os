@@ -1,0 +1,5 @@
+{
+ "url": "https://api.minimax.io/v1/chat/completions",
+ "key": "your-minimax-api-key",
+ "model": "MiniMax-M4"
+}

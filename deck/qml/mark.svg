@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Astrid">
+  <defs>
+    <linearGradient id="h" gradientUnits="userSpaceOnUse" x1="12" y1="68" x2="48" y2="32"><stop class="ha" offset="0" stop-color="#B9C0CE"/><stop class="hb" offset="1" stop-color="#EEF0F4"/></linearGradient>
+    <linearGradient id="m" gradientUnits="userSpaceOnUse" x1="52" y1="68" x2="92" y2="32"><stop class="ma" offset="0" stop-color="#5F6779"/><stop class="mb" offset="1" stop-color="#99A1B3"/></linearGradient>
+  </defs>
+  <g>
+    <path d="M50 50C50 38.95 41.05 30 30 30C18.95 30 10 38.95 10 50C10 61.05 18.95 70 30 70C41.05 70 50 61.05 50 50" fill="none" stroke="url(#h)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M50 50L61 30.9H83L94 50L83 69.1H61L50 50" fill="none" stroke="url(#m)" stroke-width="7" stroke-linejoin="miter"/>
+    <path class="core" d="M50 41L59 50L50 59L41 50Z" fill="#D8B56A"/>
+  </g>
+</svg>
