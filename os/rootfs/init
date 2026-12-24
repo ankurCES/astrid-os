@@ -17,6 +17,8 @@ mkdir -p /var/vela /var/vela/Pictures /var/vela/Notes /var/vela/astrid/sessions 
 mount -t ext4 $VAR /var/vela 2>/run/var-mount.err && mkdir -p /var/vela/Pictures /var/vela/Notes /var/vela/astrid/sessions
 # local time for every program; the UI's Settings writes the rule
 TZ=$(sed -n 's/^tz=//p' /var/vela/settings 2>/dev/null); export TZ="${TZ:-UTC0}"
+# With a screen lock the phone starts locked. The UI keeps this mark from then on (vela-gfx/src/lock.rs).
+{ [ -s /var/vela/lock ] || grep -q '^pin=.' /var/vela/settings 2>/dev/null; } && : > /run/locked
 # UI first: it needs only fb0, /run and /var/vela, everything below can come up behind it.
 # It also ends the boot animation (initramfs process, plays ~2.5 s). LD_LIBRARY_PATH as further down.
 ( [ -x /var/vela/sysroot/sbin/cryptsetup ] && export LD_LIBRARY_PATH=/var/vela/sysroot/lib:/var/vela/sysroot/usr/lib
@@ -76,15 +78,15 @@ echo "Pixel 3a bring-up" > $G/strings/0x409/product
 mkdir -p $G/configs/c.1/strings/0x409
 echo "ncm+acm" > $G/configs/c.1/strings/0x409/configuration
 mkdir -p $G/functions/acm.usb0 $G/functions/ncm.usb0
-mkdir -p $G/functions/acm.usb1
-ln -s $G/functions/acm.usb1 $G/configs/c.1/ 2>/dev/null
 ln -s $G/functions/acm.usb0 $G/configs/c.1/ 2>/dev/null
 ln -s $G/functions/ncm.usb0 $G/configs/c.1/ 2>/dev/null
 UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
 [ -n "$UDC" ] && echo "$UDC" > $G/UDC
 sleep 2
 stty -F /dev/ttyGS0 115200 raw -echo 2>/dev/null
-( while true; do setsid sh -i <>/dev/ttyGS0 >&0 2>&1; sleep 2; done ) &
+# A root shell on the USB cable, only while the phone is unlocked. When it locks, the UI writes /run/locked first and then ends whatever
+# has the cable open; a shell looks for the mark after opening it. So none can slip through between the two.
+( while true; do [ -e /run/locked ] || ( exec setsid sh -c '[ -e /run/locked ] || exec sh -i' ) <>/dev/ttyGS0 >&0 2>&1; sleep 2; done ) &
 
 
 # --- rmtfs: serve modem EFS storage over QRTR (needs by-partlabel symlinks) ---
@@ -162,17 +164,6 @@ WPA=/var/vela/wpa_supplicant.conf
 
 # joins networks, keeps the address, and wakes the Wi-Fi chip when it is deaf
 ( while true; do /usr/bin/vela-wifi; sleep 2; done ) &
-
-{
-  echo ""
-  echo "=== VELA bring-up: $(uname -r) on sargo ==="
-  echo "cpus=$(nproc) mem=$(grep MemTotal /proc/meminfo | awk '{print $2}')kB"
-  echo "drm: $(ls /sys/class/drm/ | tr '\n' ' ')"
-  echo "iio: $(ls /sys/bus/iio/devices/ | tr '\n' ' ')"
-  echo "--- display / probe errors ---"
-  dmesg | grep -iE "remoteproc|adsp|cdsp|ipa|venus|adreno|gpu|ath10k|bluetooth|hci0|mdss|dsi" | head -70
-  echo "=== end, shell follows ==="
-} 2>&1 | while IFS= read -r line; do printf '%s\n' "$line" > /dev/ttyGS0; sleep 0.015; done
 
 ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null
 

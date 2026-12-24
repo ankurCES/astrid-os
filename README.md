@@ -10,7 +10,7 @@ An operating system that turns an old phone into a quiet field instrument. It li
 
 *All pictures here come from the real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
 
-**Contents:** [What it is](#what-it-is) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Car screen](#car-screen) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
+**Contents:** [What it is](#what-it-is) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
 
 ## What it is
 
@@ -297,7 +297,7 @@ The key opens this one repository only. The phone asks GitHub first whether stra
 | **SimpleX messages** | Open Messages, choose a name. Scan the other person's code or show yours. No account, no number |
 | **Offline map** | Settings, "Offline map": 15, 30 or 60 miles around you. See [Offline maps](#offline-maps) |
 | **Car screen** | Settings, "Car screen". See [Car screen](#car-screen) |
-| **Passcode** | Settings. It locks the screen |
+| **Screen lock** | Settings, "Screen lock": passcode, pattern or cube. See [Screen lock](#screen-lock) |
 | **YouTube cards** | Optional. A Google OAuth client of the type "TVs and Limited Input devices" in `/var/vela/youtube.conf`, as `client_id=`, `client_secret=` and `api_key=` |
 
 ### In the desktop app
@@ -394,6 +394,24 @@ The phone keeps every street, river and park it has been to. It can also keep th
   ```
 
 Steps, sizes and what is kept where: [docs/MAPS.md](docs/MAPS.md).
+
+## Screen lock
+
+Settings, "Screen lock". The first thing you choose is a passcode. It stays your backup: the phone asks for it after a restart, after five wrong tries, and before anything about the lock can be changed.
+
+| Lock | How it opens |
+| --- | --- |
+| **Passcode** | 4 digits or more |
+| **Pattern** | A line through at least 4 dots. Finger marks on the glass can give it away |
+| **Cube** | 27 digits in three layers. Like a sudoku, every layer, row and column slice holds 1 to 9 once, and they change every time |
+
+For the cube you remember 4 to 6 places in order, and a number to add. If your places show 4 9 1 7 and your number is 2, you type 6 2 3 9 (past 9 it starts again at 1). Next time the same places show other digits.
+
+**What the cube is good for:** someone who sees you type, or finds your finger marks, has nothing for next time. Someone who films the whole screen does: in a simulation with five tries they got in after one filmed unlock in 11% of cases with 4 places, 8% with 5 and 4% with 6, and after two in about 80%. No code of this kind can avoid that, because each answer tells something about the secret.
+
+**While the phone is locked,** the root console on the USB cable is closed and Astrid does not answer to the power key. Without a screen lock, anyone with a cable has full control of the phone. Your SSH key works either way.
+
+**This phone cannot make emergency calls.** Carry another one.
 
 ## Car screen
 
@@ -520,6 +538,7 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 
 **Limits worth knowing**
 
+- The screen lock keeps people out who pick up the phone. It does not encrypt anything by itself: the vault opens when the phone starts, and an unlocked bootloader starts any system. Passcode and pattern are kept as slow hashes, but a short code can still be tried out by someone who gets hold of that file.
 - The key that seals the vault's key comes from the phone's serial number. It protects a copy of the data, not a phone in the hands of someone who knows how it is made. The Pixel's security chip is not used.
 - The system is checked by checksum when you build it, not by signature when it starts.
 - Places are only as good as GPS. A signal's strength says how near it was, not where it came from.

@@ -35,13 +35,5 @@ echo "VELA initramfs: mounted $DEV" >&9
 for d in dev proc sys; do mkdir -p /newroot/$d 2>/dev/null; mount --move /$d /newroot/$d 2>/dev/null; done
 echo "VELA initramfs: starting rootfs /init" >&9
 chroot /newroot /bin/sh /init < /newroot/dev/tty0 > /newroot/dev/tty0 2>&1 &
-i=0
-while [ ! -e /newroot/dev/ttyGS0 ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 1; done
-i=0
-while [ ! -e /newroot/dev/ttyGS1 ] && [ $i -lt 40 ]; do i=$((i+1)); sleep 1; done
-if [ -e /newroot/dev/ttyGS1 ]; then
-  echo "VELA initramfs: debug shell on ttyGS1 (2nd ACM)" >&9
-  while true; do setsid sh -i <>/newroot/dev/ttyGS1 >&0 2>&1; sleep 2; done
-fi
-echo "VELA initramfs: no ttyGS1" >&9
-exec sh < /newroot/dev/tty0 > /newroot/dev/tty0 2>&1
+# No shell from here on: the system gives one over USB, and only while the phone is unlocked.
+while true; do sleep 3600; done

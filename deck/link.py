@@ -125,7 +125,7 @@ class Link(threading.Thread):
                 if usb and (was is not True or asked or now > usb_at + 60):
                     ok, new = from_phone(lambda s: self.told('usb', s)); usb_at = time.time()
                     if ok: self.told('usb', 'On USB, up to date'); git_at = usb_at
-                    else: self.told('usb', 'On USB, but the phone does not answer yet'); usb_at -= 50; usb = None
+                    else: self.told('usb', 'On USB. If the phone is locked, unlock it once'); usb_at -= 50; usb = None
                     if new: self.fresh()
                 elif not usb and (was is not False or asked or now > git_at + 600):
                     ok, new = from_github(lambda s: self.told('git', s)); git_at = time.time()
@@ -137,7 +137,7 @@ class Link(threading.Thread):
 
 if __name__ == '__main__' and sys.argv[1:]:  # one command on the phone, over the cable: python3 deck/link.py 'uptime'
     HOME.mkdir(parents=True, exist_ok=True); at = address()
-    if not at or not identity(): sys.exit('The phone does not answer. Connect it by USB, and quit the desktop app if it is copying.')
+    if not at or not identity(): sys.exit('The phone does not answer. Connect it by USB, unlock it, and quit the desktop app if it is copying.')
     r = ssh(at, ' '.join(sys.argv[1:])); sys.stdout.buffer.write(r.stdout); sys.stderr.buffer.write(r.stderr); sys.exit(r.returncode)
 if __name__ == '__main__':  # self-check, then one real pass
     assert wanted('Drives/drive-2026.csv') and wanted('maps/streets/830_-1763.map') and not any(map(wanted, ('../x.csv', 'Drives/../../x.csv', 'Mesh/keys', 'Drives/x.sh', '/etc/x.csv')))

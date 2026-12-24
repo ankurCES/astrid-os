@@ -128,7 +128,8 @@ fn main() {
             if let Some(t0) = g.0 {
                 if !g.1 && !g.2 && !menu_open() && t0.elapsed() >= Duration::from_millis(700) {
                     g.1 = true;
-                    if !busy.swap(true, Ordering::SeqCst) {
+                    // Astrid acts as root, so she does not listen to someone who cannot open the phone
+                    if fs::metadata("/run/locked").is_err() && !busy.swap(true, Ordering::SeqCst) {
                         let busy2 = busy.clone();
                         std::thread::spawn(move || {
                             let t = Instant::now();

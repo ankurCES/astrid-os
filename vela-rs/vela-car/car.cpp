@@ -198,8 +198,8 @@ static bool set(const char* f, const string& v) { int d = open(f, O_WRONLY | O_T
 static string udc() { string n; if (FILE* p = popen("ls /sys/class/udc", "r")) { char b[80] = ""; if (fgets(b, sizeof b, p)) n = b; pclose(p); } while (!n.empty() && n.back() == '\n') n.pop_back(); return n; }
 /// What the phone is on its USB port: 0 as always, 1 as always and ready for a car, 2 only an accessory. The cable is let go of for a moment, as if it was pulled.
 static bool become(int what) {
-    Lock l(port); static const string u = udc(); set(G "UDC", "\n"); for (const char* f : {"acm.usb1", "acm.usb0", "ncm.usb0", "ffs.car"}) unlink((string(G "configs/c.1/") + f).c_str());
-    set(G "idProduct", what == 2 ? "0x2d00" : "0x4ee3"); bool ok = true; auto add = [&](string f) { ok &= !symlink((G "functions/" + f).c_str(), (G "configs/c.1/" + f).c_str()); }; if (what < 2) { add("acm.usb1"); add("acm.usb0"); add("ncm.usb0"); } if (what > 0) add("ffs.car");
+    Lock l(port); static const string u = udc(); set(G "UDC", "\n"); for (const char* f : {"acm.usb0", "ncm.usb0", "ffs.car"}) unlink((string(G "configs/c.1/") + f).c_str());
+    set(G "idProduct", what == 2 ? "0x2d00" : "0x4ee3"); bool ok = true; auto add = [&](string f) { ok &= !symlink((G "functions/" + f).c_str(), (G "configs/c.1/" + f).c_str()); }; if (what < 2) { add("acm.usb0"); add("ncm.usb0"); } if (what > 0) add("ffs.car");
     turned = what == 2; usleep(200000); ok &= set(G "UDC", u); note("the port is %s%s", what == 2 ? "an accessory" : what ? "ready for a car" : "as it was", ok ? "" : ", with an error"); return ok;
 }
 #pragma pack(push, 1)

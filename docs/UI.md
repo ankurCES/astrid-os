@@ -70,6 +70,17 @@ from the IEEE list; only makers whose products are nearly all of one kind). It i
 - Left aligned, sentence case, no decoration text. An empty screen says what to do next.
 - Asking for approval never accepts a stray tap; restart, power off and delete ask once more.
 
+## The screen lock (`vela-gfx/src/lock.rs`)
+- Passcode, pattern or cube. The passcode always exists as well and is the only way in after a restart and after five wrong tries. Every fifth
+  wrong try means a wait: 30 seconds, then twice as long each time, up to an hour. The count survives a restart.
+- `/run/locked` exists while the phone is locked. `rootfs/init` starts the console on the cable only without it, and `vela-ptt` starts no
+  voice turn. The UI writes the mark first and then ends what has the cable open. Without a lock the console is open.
+- Astrid has no tool that changes the lock, and takes no spoken request while the phone is locked. With "Run commands" on she has root, so on the
+  open phone she could still remove it if asked to.
+- A car that was allowed before keeps its map while the phone is locked. A new car has to be allowed on the open phone.
+- The cube is dealt evenly from all 14,515,200 possible ones, anew whenever the screen wakes and after each try.
+- The screen says "No emergency calls", because there are none.
+
 ## What it may and may not do with radio
 - It listens. It never captures traffic, disconnects, spoofs, jams, cracks or joins what is not yours.
 - No hardware address is written to memory. Personal devices without a name are only counted by kind.
@@ -96,6 +107,8 @@ from the IEEE list; only makers whose products are nearly all of one kind). It i
 | Photos | `/var/vault/Pictures/` |
 | When and where each photo was taken, and what the camera recognised | `/var/vault/Photos/photos.csv` |
 | Settings | `/var/vela/settings` |
+| The lock in use, passcode and pattern as slow hashes, wrong tries | `/var/vela/lock` |
+| The cube's places and number. Not in the backup, not on the USB drive | `/var/vault/Lock/cube` |
 
 "Move to a computer" shares Memory, Pictures, Drives and Sound as a USB drive. The drive is a copy in RAM; when it is
 ejected, what you moved off it can be deleted from the phone.
@@ -161,9 +174,9 @@ the ground where the grid of the Home map wakes. Then the mark glides to where H
 position and the camera are copied from `scene.rs` (`block`): move Astrid there, and `HOME` and `ground` must follow (a test
 checks the sums). `killall boot-splash` means "finish and hand over"; the rootfs `init` sends it and waits at most 3 s.
 
-Installed on 2026-12-24: `build/vela-slot-b-2026-12-23.img` on `boot_b`, `build/rootfs-2026-12-24a.sqsh` on `system_b` (the one before: `build/rootfs-2026-12-23f.sqsh`).
+Installed on 2026-12-24: `build/vela-slot-b-2026-12-24.img` on `boot_b`, `build/rootfs-2026-12-24c.sqsh` on `system_b`.
 The phone makes a new SSH key at every start; compare it over USB (`dropbearkey -y -f /run/ssh/hostkey`) before trusting it.
-The way back is `build/backup-2026-12-23-boot/boot_b-from-phone.img` and `build/rootfs-2026-12-23f.sqsh`, with `fastboot flash`.
+The way back is `build/vela-slot-b-2026-12-23.img` and `build/rootfs-2026-12-24a.sqsh`, with `fastboot flash`. Always both: they agree on who gives a console over USB.
 The bootloader takes one try away with every start and gives up on a slot at none, unless it is marked good. `init` runs
 `vela-gfx good` (`slot.rs`) after a minute of living screen: one bit in the partition table, written to the backup copy first.
 Flashing clears the mark and gives 3 tries; `fastboot set_active b` gives 7.
@@ -176,7 +189,7 @@ made from it, so deleting that file ends every pairing. A radio that turns down 
 of state. `main.rs` loop, touch, actions. `sys.rs` phone state and Wi-Fi. `radio.rs` Bluetooth, NFC, towers,
 suspicious devices. `kinds.rs` what a thing is and how it looks. `mesh.rs` the Meshtastic link: Bluetooth, pairing, protocol, QR invites. `world.rs` feeds.
 `memory.rs` the record and the orb. `detail.rs` and `facts.rs` the page about one thing. `drive.rs` wardriving. `streets.rs` street maps from OpenStreetMap.
-`sound.rs` and `ear.rs` the sound map. `words.rs` the word cloud. `simplex.rs` and `simplexui.rs` private messages. `backup.rs` and `backup.sh` the backup. `car.rs` the car screen. `usb.sh` the USB drive. `card.rs` cards.
+`sound.rs` and `ear.rs` the sound map. `words.rs` the word cloud. `simplex.rs` and `simplexui.rs` private messages. `backup.rs` and `backup.sh` the backup. `car.rs` the car screen. `lock.rs` the screen lock. `usb.sh` the USB drive. `card.rs` cards.
 `cargo test -p vela-gfx --target aarch64-apple-darwin` draws every screen on the Mac into `$VELA_SHOTS`, and
 runs the mesh link against a made-up radio, and reads back codes that were turned, blurred and shaded. The camera is its own program, `vela-camview`. Fonts are rebuilt with `vela-gfx/fonts.py`.
 

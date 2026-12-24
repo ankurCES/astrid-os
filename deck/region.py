@@ -136,7 +136,7 @@ def send(squares, to='/var/vault/maps/area'):
     """Copies what the phone does not have yet, in small helpings: its USB port sometimes stops for some seconds under load. Run it again to carry on."""
     import link
     at = link.address()
-    if not at or not link.KNOWN.exists() and not link.identity(): sys.exit('The phone does not answer. Connect it by USB and try again.')
+    if not at or not link.KNOWN.exists() and not link.identity(): sys.exit('The phone does not answer. Connect it by USB, unlock it and try again.')
     for wait in (0, 2, 5, 10, 20, 30):
         time.sleep(wait); r = link.ssh(at, f'grep -q " /var/vault " /proc/mounts && mkdir -p {to} && ls {to}'); there = set(r.stdout.decode().split()); left = [k for k in sorted(squares) if f'{k[0]}_{k[1]}.map' not in there]
         if r.returncode: continue
