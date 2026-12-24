@@ -2,17 +2,21 @@
 
 An operating system that turns an old phone into a quiet field instrument. It listens to what is broadcast around it, remembers it with time, place and strength, and a desktop app rebuilds the ground from that in 3D.
 
+[![Watch the film: This Old Phone Maps Every Signal Around You](https://img.youtube.com/vi/C_CkUOuInqU/maxresdefault.jpg)](https://www.youtube.com/watch?v=C_CkUOuInqU)
+
+**[Watch the film on YouTube](https://www.youtube.com/watch?v=C_CkUOuInqU)**
+
 ![The desktop app walking through collected signals](docs/images/desktop-street.jpg)
 
-*All pictures here come from the real screens with a made-up town and made-up names.*
+*All pictures here come from the real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
 
-**Contents:** [What it is](#what-it-is) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
+**Contents:** [What it is](#what-it-is) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Car screen](#car-screen) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
 
 ## What it is
 
 | Part | Runs on | Does |
 | --- | --- | --- |
-| **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; private messages; mesh radio; an assistant |
+| **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
 | **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository. 3D map, search in plain words, patterns, cameras, hand and wristband control |
 | **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
 
@@ -22,6 +26,7 @@ flowchart LR
   P -->|USB cable| D[Mac<br>Astrid Deck]
   P -->|your private GitHub repository| D
   D -->|adb on your network| T[TV or projector<br>Astrid Screen]
+  P -.->|USB cable, experimental| C[Car<br>its own screen]
   P <-->|Tailscale, optional| D
   P -.->|questions, optional| L[Language model]
 ```
@@ -45,9 +50,9 @@ Logging networks, listening for words and taking pictures are regulated differen
 | --- | --- | --- | --- |
 | ![Home](docs/images/phone-home.jpg) | ![Nearby](docs/images/phone-nearby.jpg) | ![One network](docs/images/phone-network.jpg) | ![Signals](docs/images/phone-signals.jpg) |
 
-| Sound map | Wardriving | Memory | World | Camera |
-| --- | --- | --- | --- | --- |
-| ![Sound map](docs/images/phone-sound-map.jpg) | ![Wardriving](docs/images/phone-wardriving.jpg) | ![Memory](docs/images/phone-memory.jpg) | ![World](docs/images/phone-world.jpg) | ![Camera](docs/images/phone-camera.jpg) |
+| Sound map | Wardriving | Offline map | Memory | World | Camera |
+| --- | --- | --- | --- | --- | --- |
+| ![Sound map](docs/images/phone-sound-map.jpg) | ![Wardriving](docs/images/phone-wardriving.jpg) | ![Offline map](docs/images/phone-maps.jpg) | ![Memory](docs/images/phone-memory.jpg) | ![World](docs/images/phone-world.jpg) | ![Camera](docs/images/phone-camera.jpg) |
 
 ### Desktop
 
@@ -58,6 +63,14 @@ Logging networks, listening for words and taking pictures are regulated differen
 | ![Search](docs/images/desktop-search.jpg) | ![Patterns](docs/images/desktop-patterns.jpg) |
 | **Explore** | **Everything from above** |
 | ![Explore](docs/images/desktop-explore.jpg) | ![Above](docs/images/desktop-above.jpg) |
+
+### Car
+
+| Road | Nearby |
+| --- | --- |
+| ![The road ahead with collected signals](docs/images/car-road.jpg) | ![What is sending nearby](docs/images/car-nearby.jpg) |
+| **Aircraft** | **Sound** |
+| ![Aircraft](docs/images/car-sky.jpg) | ![Sound level](docs/images/car-sound.jpg) |
 
 ## Supported devices
 
@@ -231,8 +244,10 @@ Reaches the phone from your computer anywhere, without open ports.
 **Without an auth key:** leave it empty, start the phone, plug it in and read the address to sign in at:
 
 ```bash
-ssh root@172.16.42.1 cat /run/tailscale.log
+python3 deck/link.py 'cat /run/tailscale.log'
 ```
+
+`deck/link.py` runs one command on the phone over the USB cable, on a Mac. On Linux give the phone's network port the address `172.16.42.2/24` and use `ssh root@172.16.42.1` in its place.
 
 **Keep the phone in its corner.** By default every device in a tailnet reaches every other. To let your devices reach the phone and the phone reach nothing, make the auth key with the tag `tag:phone` and use this in [Access controls](https://login.tailscale.com/admin/acls) instead of the rule that allows everything:
 
@@ -265,7 +280,7 @@ The phone can keep its collected data in a **private** GitHub repository. The de
 3. After the first start, plug the phone in and have it make its own key. This prints the public half:
 
    ```bash
-   ssh root@172.16.42.1 'mkdir -p /var/vault/Backup && dropbearkey -t ed25519 -f /var/vault/Backup/key | grep ^ssh-'
+   python3 deck/link.py 'mkdir -p /var/vault/Backup && dropbearkey -t ed25519 -f /var/vault/Backup/key | grep ^ssh-'
    ```
 
 4. In the repository open **Settings, Deploy keys, Add deploy key**. Paste that line and tick **Allow write access**.
@@ -280,6 +295,8 @@ The key opens this one repository only. The phone asks GitHub first whether stra
 | **Home network** | Open a network's page and press "Make this home". It then carries the home sign everywhere |
 | **Meshtastic radio** | Switch the radio on, open Mesh, choose it, type the six digits its display shows. Only one device can be connected to a radio at a time, so quit the Meshtastic app on other phones |
 | **SimpleX messages** | Open Messages, choose a name. Scan the other person's code or show yours. No account, no number |
+| **Offline map** | Settings, "Offline map": 15, 30 or 60 miles around you. See [Offline maps](#offline-maps) |
+| **Car screen** | Settings, "Car screen". See [Car screen](#car-screen) |
 | **Passcode** | Settings. It locks the screen |
 | **YouTube cards** | Optional. A Google OAuth client of the type "TVs and Limited Input devices" in `/var/vela/youtube.conf`, as `client_id=`, `client_secret=` and `api_key=` |
 
@@ -365,6 +382,36 @@ The first start takes about a minute longer, while the vault is made. Then set t
 | Hold power | Talk to Astrid |
 | Power and volume up | Power menu |
 
+## Offline maps
+
+The phone keeps every street, river and park it has been to. It can also keep the area around you ready before you need it.
+
+- **On the phone:** Settings, "Offline map", then 15, 30 or 60 miles. It fetches one square after another from OpenStreetMap's public server while it is on Wi-Fi, and the area moves with you. 60 miles take about 40 MB, and a day or more to arrive when that server is busy.
+- **A whole state or country, the quicker way:** a computer turns a free OpenStreetMap file into squares and copies them over the USB cable:
+
+  ```bash
+  deck/.venv/bin/python deck/region.py colorado-latest.osm.pbf --phone
+  ```
+
+Steps, sizes and what is kept where: [docs/MAPS.md](docs/MAPS.md).
+
+## Car screen
+
+**Experimental.** Astrid draws its own screens on a car's display, over the USB cable you would use for Android Auto: the road ahead with the signals you collected, what is sending nearby, aircraft, and sound. The car's touch screen and knob work, and it dims at night when the car says so.
+
+1. On the phone: Settings, "Car screen", switch on "Use a car's screen".
+2. Parked, connect the phone to the car's USB port for Android Auto.
+3. A car the phone does not know gets an empty screen until you allow it on the phone. Do that once for each car.
+
+| Know before you try | |
+| --- | --- |
+| **Many cars will refuse it** | They accept only phones with a certificate from Google. Astrid has its own and does not copy Google's. The page on the phone says when a car refused |
+| **What was tested** | A simulated car on a computer, over a real USB cable: about 29 pictures a second at 800 × 480. **No real car yet.** If you try one, please [report](CONTRIBUTING.md#reporting-a-problem) make, year and what happened |
+| **What it is not** | It is not Android Auto. It has no calls, music, voice or directions, and works by cable only |
+| **The USB port** | While a car uses it, the desktop app cannot reach the phone over USB. Afterwards the port returns to normal by itself |
+
+Set it up while parked and keep your eyes on the road.
+
 ## Desktop app
 
 ```bash
@@ -436,10 +483,12 @@ DECK_HOME="$PWD/demo-data" DECK_NO_USB=1 deck/run.sh --offline
 | The phone returns to the bootloader | Give it another seven tries with `fastboot set_active b`, then `fastboot reboot`. If it returns again, install the previous version |
 | No Wi-Fi | Check name, password and country in `.env`, or join on the phone under Settings |
 | The assistant answers only simple things | No key, or the address does not end in `/messages`. Look at Settings, Model |
-| Tailscale does not appear | `ssh root@172.16.42.1 cat /run/tailscale.log`. An auth key works once and only until it expires |
-| SSH warns that the host key changed | Expected: the phone makes a new one at every start. Over the USB cable use `ssh-keygen -R 172.16.42.1` |
+| Tailscale does not appear | `python3 deck/link.py 'cat /run/tailscale.log'`. An auth key works once and only until it expires |
+| SSH warns that the host key changed | Expected: the phone makes a new one at every start. `deck/link.py` asks for it over the cable each time. For an address you use with `ssh`, remove the old one with `ssh-keygen -R` and that address |
 | The backup says the repository is public | It is, or GitHub could not be asked. The phone uploads only to private ones |
 | The radio does not pair | Quit the Meshtastic app on other phones, switch the radio off and on, choose it again |
+| The car shows nothing | It must have Android Auto by cable, and "Car screen" must be on before you connect. Look at that page on the phone: it says what happened, or that the car wants Google's certificate |
+| The offline map stands still | It fetches on Wi-Fi only, and only while charging or above 30% battery. The public server is sometimes busy; the phone waits and asks again |
 | The deck does not find the phone | Use a data cable and give the phone a minute after starting. The SSH key in `.env` must be this computer's |
 | The TV refuses the connection | Switch debugging off and on, run `adb connect` again, accept the question on the TV |
 
@@ -448,12 +497,12 @@ DECK_HOME="$PWD/demo-data" DECK_NO_USB=1 deck/run.sh --offline
 | Folder | Holds |
 | --- | --- |
 | [`install.sh`](install.sh) | Builds everything and installs the phone |
-| [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills |
-| [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display |
+| [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills, a simulated car for tests |
+| [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display, `vela-car` sends pictures to a car |
 | [`deck/`](deck) | The desktop app, in Python and QML. `screen/` is the TV app, `band/` the wristband reader |
 | [`bin/`](bin) | Small tools for your computer |
 | [`examples/`](examples) | Every settings file with example values |
-| [`docs/`](docs) | [Look and parts of the OS](docs/UI.md), [desktop app](docs/DECK.md), [remote commands](docs/GRID.md), and the notes from getting it to run |
+| [`docs/`](docs) | [Look and parts of the OS](docs/UI.md), [desktop app](docs/DECK.md), [offline maps](docs/MAPS.md), [remote commands](docs/GRID.md), and the notes from getting it to run |
 
 **How the phone starts:** Google's bootloader starts `boot_b`: a mainline Linux 6.11.3 kernel and a small first-start system that shows the animation. That mounts `system_b` (Alpine Linux, squashfs, read-only), then the settings (`system_a`) and the encrypted vault (`userdata`, LUKS2). `vela-gfx` draws the interface without a window system.
 
@@ -470,4 +519,4 @@ DECK_HOME="$PWD/demo-data" DECK_NO_USB=1 deck/run.sh --offline
 - The project's own code is under the [MIT licence](LICENSE); the kernel patches are GPL-2.0.
 - [THIRD_PARTY.md](THIRD_PARTY.md) lists what others made and under which terms. Google's and Qualcomm's firmware is proprietary: the script fetches it for your own phone, and it must not be passed on.
 
-Not connected with Google, Anker, Amazon (Blink), Meta, MiniMax, ElevenLabs, Tailscale, GitHub, SimpleX Chat or Meshtastic. Their names belong to them.
+Not connected with Google, Anker, Amazon (Blink), Meta, MiniMax, ElevenLabs, Tailscale, GitHub, SimpleX Chat or Meshtastic. Their names belong to them. Android Auto is a trademark of Google LLC; the car screen is not made, tested or approved by Google or any car maker.

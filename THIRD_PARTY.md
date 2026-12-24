@@ -17,7 +17,7 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 | YAMNet, sound recognition | `vela-rs/vela-gfx/ear.bin`, `ear.txt` | Google | Apache-2.0 |
 | Outlines of the continents | `vela-rs/vela-gfx` | [Natural Earth](https://www.naturalearthdata.com) | Public domain |
 
-The hand control was built after reading [air-gestures](https://github.com/896kb/air-gestures).
+The hand control was built after reading [air-gestures](https://github.com/896kb/air-gestures). How a phone and a car talk was learned from [aasdk](https://github.com/f1xpl/aasdk) and other public descriptions of the protocol. No code, keys or certificates were taken from them.
 
 ## Fetched when you build
 
@@ -29,6 +29,8 @@ The hand control was built after reading [air-gestures](https://github.com/896kb
 | [Alpine Linux](https://alpinelinux.org) packages, among them BusyBox, Dropbear, Tailscale, wpa_supplicant, cryptsetup, git | Each its own |
 | [FFmpeg](https://ffmpeg.org) 6.1.2 | LGPL-2.1-or-later as built here |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT |
+| [OpenH264](https://github.com/cisco/openh264) 2.6.0 (Cisco), makes the video for a car's screen | BSD-2-Clause. H.264 is covered by patents in some countries. Cisco pays those fees only for the files it builds itself, not for one built from source as here |
+| [OpenSSL](https://www.openssl.org) 3, from Alpine Linux, encrypts the link to a car | Apache-2.0 |
 | Whisper "tiny" speech model | MIT |
 | [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | Apache-2.0 |
 | [SmolVLM-256M-Instruct](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct) | Apache-2.0 |
@@ -50,7 +52,7 @@ The hand control was built after reading [air-gestures](https://github.com/896kb
 
 | Data | From | Terms |
 | --- | --- | --- |
-| Streets, water, parks | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through the Overpass API | ODbL 1.0 |
+| Streets, water, parks | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through the Overpass API, or from files you fetch at [Geofabrik](https://download.geofabrik.de) | ODbL 1.0 |
 | Buildings | [Overture Maps Foundation](https://overturemaps.org), © OpenStreetMap contributors and others | ODbL 1.0 |
 | Aircraft | [adsb.lol](https://www.adsb.lol) | ODbL 1.0 |
 | Ships | [Fintraffic / Digitraffic](https://www.digitraffic.fi/en/) | CC BY 4.0 |

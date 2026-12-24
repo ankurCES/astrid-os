@@ -37,7 +37,8 @@ Run those for the part you changed. There is no server that does it for you.
 | --- | --- |
 | Phone screens and logic | `cd vela-rs && cargo test -p vela-gfx --target aarch64-apple-darwin` (on Linux: your own target) |
 | Pictures of every screen | The same with `VELA_SHOTS=/some/folder` in front |
-| Desktop app | Each of `intel.py`, `brain.py`, `eyes.py`, `ask.py`, `nebula.py`, `touch.py`, `live.py`, `town.py`, `explore.py` and `band.py` in `deck/` checks itself: `cd deck && .venv/bin/python intel.py` |
+| Desktop app | Each of `intel.py`, `brain.py`, `eyes.py`, `ask.py`, `nebula.py`, `touch.py`, `live.py`, `town.py`, `explore.py`, `band.py` and `region.py` in `deck/` checks itself: `cd deck && .venv/bin/python intel.py` |
+| Car screen | `python3 os/test/headunit.py usb` plays the car for a phone on this computer's USB port. Switch "Car screen" on first and allow "Bench Car" on the phone. Needs ffmpeg and libusb. Without a phone: `serve_a_car` in `vela-rs/vela-gfx/src/shots.rs` |
 | TV app | `deck/screen/build.sh` checks the home screen while it builds |
 | Sealing of keys | `python3 os/seal.py TEST < /dev/null > /dev/null` checks the cipher against RFC 8439 |
 | Install script | `bash -n install.sh`, then `./install.sh --fresh --dry-run` |
@@ -101,8 +102,10 @@ A phone moves to "supported" when its images start from a clean install, an upda
 Say what you did, what you expected and what happened, and which phone and version. Useful logs, with the phone on USB:
 
 ```bash
-ssh root@172.16.42.1 'dmesg | tail -100'
+python3 deck/link.py 'dmesg | tail -100'
 ```
+
+For the car screen add `cat /run/vela-car.log`, and the car's make, model and year.
 
 Read them before you post them: they can contain the names of networks near you.
 

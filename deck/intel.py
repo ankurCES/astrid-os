@@ -177,7 +177,7 @@ class World:
                 if i + 2 > len(b): break
                 n, = struct.unpack_from('<H', b, i); i += 2; q = np.frombuffer(b, '<u2', min(n * 2, (len(b) - i) // 2), i).reshape(-1, 2) if n else np.zeros((0, 2)); i += n * 4; x, z = self.flat(la0 + q[:, 0] / 65535 * .15, lo0 + q[:, 1] / 65535 * .15)
                 if not len(x): continue
-                if kind == 8: self.places.append((name, float(x[0]), float(z[0]))); continue
+                if kind in (8, 9): self.places.append((name, float(x[0]), float(z[0]))); continue
                 if len(x) < 2 or x.max() < x0 or x.min() > x1 or z.max() < z0 or z.min() > z1: continue
                 w, c = look.get(kind, look[3]); m.ribbon(np.stack([x, z], -1), w, rgb(c), ALWAYS, .05 + .02 * (8 - kind))
                 if name and kind < 4:

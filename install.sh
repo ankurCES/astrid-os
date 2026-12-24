@@ -148,6 +148,14 @@ base() { # Alpine Linux with what the programs call; and a small one with crypts
     for i in "b base" "s sysroot" "r ram"; do set -- $i; tar -C /$1 -cf /w/$2.tar.new .; mv /w/$2.tar.new /w/$2.tar; done'
 }
 
+car() { # the link to a car's screen. It uses the base system's own OpenSSL, so it comes after that
+  [ -f "$WORK/bin/vela-car" ] && [ "$WORK/bin/vela-car" -nt vela-rs/vela-car/car.cpp ] && return
+  get https://codeload.github.com/cisco/openh264/tar.gz/refs/tags/v2.6.0 openh264-2.6.0.tar.gz 558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69
+  say "Building the link to the car"; rm -rf "$WORK/openh264"; mkdir -p "$WORK/openh264" "$WORK/lib"; tar xzf "$CACHE/openh264-2.6.0.tar.gz" -C "$WORK/openh264" --strip-components=1
+  local l; for l in $(tar tf "$WORK/base.tar" | grep -E '/lib(ssl|crypto)\.so\.3$'); do tar xOf "$WORK/base.tar" "$l" > "$WORK/lib/${l##*/}"; done
+  vela-rs/vela-car/build.sh "$WORK/openh264" "$WORK/car" "$WORK/lib" "$WORK/bin/vela-car"
+}
+
 boot() {
   say "Packing the boot image"
   box $TOOLS sh -ec 'mkdir /r; tar xf /w/ram.tar -C /r; cp /os/initramfs/init /w/bin/boot-splash /r/; chmod 755 /r/init /r/boot-splash; mkdir -p /r/lib/firmware/qcom/sdm670/sargo /r/lib/firmware/qca
@@ -229,7 +237,7 @@ flash() {
 [ $MODE = build ] || [ -n "$DRY" ] || phone # first of all: no long build for a phone that cannot take it
 [ -z "$DRY" ] || ! attached || phone
 serial; [ -n "$SERIAL" ] || die "Which phone is this for? Connect it in its bootloader, or put its serial number in DEVICE_SERIAL in .env."
-tools; kernel; firmware; models; programs; base; boot; private; system; [ $MODE = update ] || data
+tools; kernel; firmware; models; programs; base; car; boot; private; system; [ $MODE = update ] || data
 say "Built: $(cd "$OUT"; ls -1 boot.img rootfs.sqsh | tr '\n' ' ')in $OUT"
 [ $MODE != build ] || exit 0
 [ -z "$DRY" ] || say "Would now run:"

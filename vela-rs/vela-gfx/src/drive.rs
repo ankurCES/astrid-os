@@ -22,7 +22,7 @@ fn unstamp(s: &str) -> u64 { let v: Vec<i64> = s.split(|c: char| !c.is_ascii_dig
 fn row(f: &Found) -> String { format!("{},{},{},{},{},{},{:.6},{:.6},{:.0},{:.0},{}\n", f.id, quoted(&f.name), if f.cell { "LTE" } else { SECS.iter().find(|s| s.0 == f.sec).map(|s| s.1).unwrap_or("[ESS]") }, stamp(f.t), f.chan, f.dbm, f.at.lat, f.at.lon, f.at.alt, f.at.acc, if f.cell { "LTE" } else { "WIFI" }) }
 /// Networks that move with people, or that asked not to be mapped.
 fn left_out(name: &str) -> bool { let n = name.to_lowercase(); n.ends_with("_nomap") || n.contains("_optout") || ["iphone", "ipad", "androidap", "direct-", "galaxy ", "'s galaxy", "\u{2019}s galaxy", "pixel ", "mifi", "jetpack"].iter().any(|w| n.contains(w)) }
-fn metres(a: (f64, f64), b: (f64, f64)) -> f64 { let r = |v: f64| v.to_radians(); let h = (r(b.0 - a.0) / 2.0).sin().powi(2) + r(a.0).cos() * r(b.0).cos() * (r(b.1 - a.1) / 2.0).sin().powi(2); 12_742_000.0 * h.min(1.0).sqrt().asin() }
+pub fn metres(a: (f64, f64), b: (f64, f64)) -> f64 { let r = |v: f64| v.to_radians(); let h = (r(b.0 - a.0) / 2.0).sin().powi(2) + r(a.0).cos() * r(b.0).cos() * (r(b.1 - a.1) / 2.0).sin().powi(2); 12_742_000.0 * h.min(1.0).sqrt().asin() }
 
 impl Drive {
     pub fn begin(now: u64) -> Drive { Drive { on: true, file: format!("drive-{}.csv", stamp(now).replace([':', ' '], "-")), since: now, last: now, ..Drive::default() } }
@@ -49,7 +49,7 @@ pub fn past(not: &str) -> Vec<(String, String)> { let mut v: Vec<String> = fs::r
 pub fn named(file: &str) -> String { let t = unstamp(file); if t == 0 { "Drive".into() } else { when(t) } }
 pub fn far(m: f64) -> String { if m < 160.0 { format!("{:.0} ft", m * 3.281) } else { format!("{:.1} miles", m / 1609.34) } }
 const DOTS: [(&str, &[&str], u32); 4] = [("No password", &["Open"], 0xFF9C8A), ("Old protection", &["WEP", "WPA"], 0xF6E37E), ("WPA2", &["WPA2", "Enterprise"], 0x82A9F2), ("WPA3", &["WPA3"], 0x5FD3C9)];
-fn tone(f: &Found) -> u32 { DOTS.iter().find(|d| d.1.contains(&f.sec)).map(|d| d.2).unwrap_or(PAPER) }
+pub fn tone(f: &Found) -> u32 { DOTS.iter().find(|d| d.1.contains(&f.sec)).map(|d| d.2).unwrap_or(PAPER) }
 impl Ui {
     fn trail(&mut self, d: &Drive, y: i32, h: i32) {
         let mut all: Vec<(f64, f64)> = d.found.values().map(|f| (f.at.lat, f.at.lon)).chain(d.path.iter().copied()).collect(); let me = if d.on { d.fix.map(|f| (f.lat, f.lon)) } else { None }; all.extend(me); let Some(v) = self.street(&all, y, h) else { return }; let old = (self.cv.y0, self.cv.y1); self.cv.y0 = old.0.max(y); self.cv.y1 = old.1.min(y + h); self.lay(d, &v);

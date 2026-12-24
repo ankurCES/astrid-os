@@ -1,6 +1,6 @@
 """Gets what the phone has collected: over its USB cable when it is plugged in, otherwise from the private GitHub repository.
 It only ever reads from both. Everything lands in one folder on this Mac that only you can open."""
-import glob, io, json, os, re, select, subprocess, tarfile, termios, threading, time
+import glob, io, json, os, re, select, subprocess, sys, tarfile, termios, threading, time
 from pathlib import Path
 
 HOME = Path(os.environ.get('DECK_HOME') or Path.home() / 'Library/Application Support/Astrid Deck')
@@ -135,6 +135,10 @@ class Link(threading.Thread):
             was = usb; self.poke.wait(3)
 
 
+if __name__ == '__main__' and sys.argv[1:]:  # one command on the phone, over the cable: python3 deck/link.py 'uptime'
+    HOME.mkdir(parents=True, exist_ok=True); at = address()
+    if not at or not identity(): sys.exit('The phone does not answer. Connect it by USB, and quit the desktop app if it is copying.')
+    r = ssh(at, ' '.join(sys.argv[1:])); sys.stdout.buffer.write(r.stdout); sys.stderr.buffer.write(r.stderr); sys.exit(r.returncode)
 if __name__ == '__main__':  # self-check, then one real pass
     assert wanted('Drives/drive-2026.csv') and wanted('maps/streets/830_-1763.map') and not any(map(wanted, ('../x.csv', 'Drives/../../x.csv', 'Mesh/keys', 'Drives/x.sh', '/etc/x.csv')))
     assert join(b'h\na\nb\n', b'h\nb\nc\n', 'x.csv') == b'h\na\nb\nc\n' and join(b'old', b'new', 'x.map') == b'new' and join(b'', b'h\n', 'x.csv') == b'h\n'

@@ -7,6 +7,7 @@ const LOOKS: [(&str, &str, u32); 26] = [(TOOL, "Hacking tools", 0xFF5560), ("sel
     ("thermostat", "Climate sensors", 0x5FD3C9), ("sensors", "Sensors", 0x5FD3C9), ("power", "Smart home", 0xB7D870), ("lock", "Smart locks", 0xB7D870), ("kitchen", "Appliances", 0xB7D870), ("directions_car", "Cars", 0xD5DCE8), ("print", "Printers", 0xD5DCE8), ("wifi", "Wi-Fi networks", 0x82A9F2), ("router", "Wi-Fi networks", 0x82A9F2), ("cell_tower", "Mobile towers", 0x9FB0CC)];
 /// Several icons mean the same thing; this is the one we draw.
 pub fn face(icon: &'static str) -> &'static str { match icon { "phone_iphone" | "phone_android" => "smartphone", "cast" => "tv", "home" => "power", i => i } }
+pub fn plural(icon: &str) -> &'static str { LOOKS.iter().find(|l| l.0 == icon).map_or("Others", |l| l.1) }
 pub fn known(icon: &str) -> bool { LOOKS.iter().any(|l| l.0 == icon) }
 pub fn tint(icon: &str) -> u32 { match icon { "phone_iphone" | "phone_android" => 0x79D5F3, "cast" => 0xF48FCB, "flight" => 0xF2F2F3, i => LOOKS.iter().find(|l| l.0 == i).map(|l| l.2).unwrap_or(0x77808F) } }
 

@@ -87,7 +87,9 @@ from the IEEE list; only makers whose products are nearly all of one kind). It i
 | Sound map: time, place, level, kind of sound; never audio | `/var/vault/Sound/sound-map.csv` |
 | Words: time, place, one word or kind of place, how often; never sound or sentences | `/var/vault/Words/words-*.csv` |
 | Wardriving logs (WiGLE CSV), with access points' addresses | `/var/vault/Drives/drive-*.csv` |
-| Streets, one square of 0.05 degrees a file, fetched once | `/var/vault/maps/streets/` |
+| Streets, one square of 0.05 degrees a file, fetched once: where the phone has been | `/var/vault/maps/streets/` |
+| The same for the area kept ahead of time, and the view of both from far away. Not in the backup | `/var/vault/maps/area/`, `/var/vault/maps/far/` |
+| The certificate shown to cars, made on the phone | `/var/vela/car/` |
 | SimpleX profile and messages | `/var/vault/SimpleX/` |
 | The backup's key, its log and its git folder | `/var/vault/Backup/` |
 | Where home is, from a satellite fix only | `/var/vault/home-at` |
@@ -104,6 +106,20 @@ YAMNet (Google, Apache 2.0) runs in `ear.rs`; `ear.py` makes `ear.bin` and `ear.
 of about 20 m. A later visit moves the old value, which never weighs more than two minutes. The microphone runs only after
 Start mapping, and rests when the phone stays put; the gold microphone in the status bar shows when it is on.
 The scale is not calibrated: `offset()` in `sound.rs` assumes a silent room is about 29 dB. "Match a sound meter" corrects it.
+
+## Offline maps
+`streets.rs`. `keep` fetches one square a second at most around the last known place, nearest first, and waits twice as long after every failure in a row, from 10 seconds to 20 minutes. From far away the map
+reads `far/`, one small file for 10 by 10 squares with main roads, large water and towns only, so 60 miles draw in about 5 ms. `deck/region.py` makes the same squares from
+an OpenStreetMap file. `the_server_and_the_file_agree` compares both ways. For people: [MAPS.md](MAPS.md).
+
+## The car screen
+`vela-car` (C++, `vela-rs/vela-car/car.cpp`) speaks the protocol; `car.rs` draws. They share one socket: words go up (`touch 0 45 240`, `night 1`, `gone ...`), one picture of
+800 x 480 goes down for each `next`. The port gets an extra USB function that answers when a car asks for an accessory, then shows itself as one (18d1:2d00), and returns when the car is gone.
+- **Nothing before you allow it.** Until a car is allowed on the phone it gets an empty screen. It is known by the make, model and number it gives. That can be imitated, so it keeps out strangers' cars and rentals, not someone who copies yours.
+- **Our own certificate**, made on the phone at the first start. Never add Google's key or one taken from an app: a car that wants it (status -3) is told apart and named.
+- **For a glance:** four pages, large buttons, no lists to scroll, no typing, the red warning only for hacking tools.
+- **Speed on the phone:** 6 ms to draw, 2 ms to change colours, 6 ms to encode. Larger car screens get the same picture enlarged.
+- `python3 os/test/headunit.py usb` plays the car and checks every step.
 
 ## Words
 `words.rs`, `words.txt`, `tongues.txt`, `places.txt`, and the program `vela-words` (whisper.cpp with the "tiny" speech model).
@@ -145,9 +161,9 @@ the ground where the grid of the Home map wakes. Then the mark glides to where H
 position and the camera are copied from `scene.rs` (`block`): move Astrid there, and `HOME` and `ground` must follow (a test
 checks the sums). `killall boot-splash` means "finish and hand over"; the rootfs `init` sends it and waits at most 3 s.
 
-Installed on 2026-12-23: `build/vela-slot-b-2026-12-23.img` on `boot_b`, `build/rootfs-2026-12-23e.sqsh` on `system_b` (the one before: `build/rootfs-2026-12-23d.sqsh`).
+Installed on 2026-12-24: `build/vela-slot-b-2026-12-23.img` on `boot_b`, `build/rootfs-2026-12-24a.sqsh` on `system_b` (the one before: `build/rootfs-2026-12-23f.sqsh`).
 The phone makes a new SSH key at every start; compare it over USB (`dropbearkey -y -f /run/ssh/hostkey`) before trusting it.
-The way back is `build/backup-2026-12-23-boot/boot_b-from-phone.img` and `build/rootfs.sqsh`, with `fastboot flash`.
+The way back is `build/backup-2026-12-23-boot/boot_b-from-phone.img` and `build/rootfs-2026-12-23f.sqsh`, with `fastboot flash`.
 The bootloader takes one try away with every start and gives up on a slot at none, unless it is marked good. `init` runs
 `vela-gfx good` (`slot.rs`) after a minute of living screen: one bit in the partition table, written to the backup copy first.
 Flashing clears the mark and gives 3 tries; `fastboot set_active b` gives 7.
@@ -160,7 +176,7 @@ made from it, so deleting that file ends every pairing. A radio that turns down 
 of state. `main.rs` loop, touch, actions. `sys.rs` phone state and Wi-Fi. `radio.rs` Bluetooth, NFC, towers,
 suspicious devices. `kinds.rs` what a thing is and how it looks. `mesh.rs` the Meshtastic link: Bluetooth, pairing, protocol, QR invites. `world.rs` feeds.
 `memory.rs` the record and the orb. `detail.rs` and `facts.rs` the page about one thing. `drive.rs` wardriving. `streets.rs` street maps from OpenStreetMap.
-`sound.rs` and `ear.rs` the sound map. `words.rs` the word cloud. `simplex.rs` and `simplexui.rs` private messages. `backup.rs` and `backup.sh` the backup. `usb.sh` the USB drive. `card.rs` cards.
+`sound.rs` and `ear.rs` the sound map. `words.rs` the word cloud. `simplex.rs` and `simplexui.rs` private messages. `backup.rs` and `backup.sh` the backup. `car.rs` the car screen. `usb.sh` the USB drive. `card.rs` cards.
 `cargo test -p vela-gfx --target aarch64-apple-darwin` draws every screen on the Mac into `$VELA_SHOTS`, and
 runs the mesh link against a made-up radio, and reads back codes that were turned, blurred and shaded. The camera is its own program, `vela-camview`. Fonts are rebuilt with `vela-gfx/fonts.py`.
 
