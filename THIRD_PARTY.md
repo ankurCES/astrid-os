@@ -9,6 +9,7 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 | Kernel patches | `os/kernel/*.patch` | Astrid contributors, changes to Linux | GPL-2.0-only |
 | Kernel settings | `os/kernel/config-6.11.3-sargo` | From the [sdm670-mainline](https://gitlab.com/sdm670-mainline/linux) project, adapted | GPL-2.0-only |
 | pil-squasher | `os/src/pil-squasher.c` | Linaro | BSD-3-Clause |
+| Root certificate of the mobile industry for eSIM servers | `vela-rs/vela-cell/gsma-ci.crt` | GSM Association | Public certificate |
 | stb_image | `os/src/stb_image.h` | Sean Barrett and others | Public domain or MIT |
 | Kinesis | `deck/band/kinesis/` | [callbacked](https://github.com/callbacked/kinesis) and contributors | MIT, `deck/band/kinesis/LICENSE` |
 | Schibsted Grotesk | `deck/fonts`, `vela-rs/vela-gfx/fontsrc` | Schibsted | SIL Open Font License 1.1 |
@@ -36,6 +37,9 @@ The hand control was built after reading [air-gestures](https://github.com/896kb
 | [SmolVLM-256M-Instruct](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct) | Apache-2.0 |
 | [Cactus](https://github.com/cactus-compute/cactus) runtime and [Mirage](https://huggingface.co/Cactus-Compute/mirage) model | Apache-2.0 |
 | [SimpleX Chat](https://github.com/simplex-chat/simplex-chat) 7.1.10, run as a separate program | AGPL-3.0 |
+| [Chromium](https://www.chromium.org) (windowless build) and the libraries it needs, from Alpine Linux, run as a separate program for the browser | BSD-3-Clause; its parts and the libraries each their own, among them LGPL-2.1 and MPL-2.0 |
+| [Open Sans](https://github.com/googlefonts/opensans), the browser's font | OFL-1.1 |
+| [lpac](https://github.com/estkme-group/lpac) 2.3.0, loads eSIMs, run as a separate program. Changes: `os/src/lpac.patch` | AGPL-3.0, its library LGPL-2.1 |
 | **Firmware of the Pixel 3a** (Google, Qualcomm and others) | **Proprietary.** For your own phone only |
 
 **Do not pass on built images.** They contain the proprietary firmware, and your own keys.

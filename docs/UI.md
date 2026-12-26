@@ -107,6 +107,7 @@ from the IEEE list; only makers whose products are nearly all of one kind). It i
 | Photos | `/var/vault/Pictures/` |
 | When and where each photo was taken, and what the camera recognised | `/var/vault/Photos/photos.csv` |
 | Settings | `/var/vela/settings` |
+| Pages and cookies of the browser, the last 12 sites. Not in the backup | `/var/vault/Web/`, `/var/vault/web-recent` |
 | The lock in use, passcode and pattern as slow hashes, wrong tries | `/var/vela/lock` |
 | The cube's places and number. Not in the backup, not on the USB drive | `/var/vault/Lock/cube` |
 
@@ -151,6 +152,10 @@ need. It adds six folders and nothing else: Sound, Drives, Memory, Photos (the l
 of that one repository. It uploads only while GitHub answers "not found" to a stranger, and only to GitHub's pinned server keys.
 A phone whose vault was wiped needs a new key: `dropbearkey -t ed25519 -f /var/vault/Backup/key`, then add its public half as a deploy key.
 
+A crash can leave git's own files empty, and then every try fails. `backup.sh` puts such a copy aside as `Backup/repo.git.damaged`
+and carries on from GitHub, so no history is lost. If GitHub cannot be read at that moment it waits. Git writes each file through
+to storage (`core.fsync committed`).
+
 ## Messages (SimpleX Chat)
 `simplex.rs` starts the project's own `simplex-chat` (package 7.1.10, AGPL-3.0, github.com/simplex-chat/simplex-chat) from `/usr/lib/simplex` and talks to it on
 127.0.0.1:5225. That port has no password: every program on the phone can use it. It starts only once a name was chosen,
@@ -158,13 +163,66 @@ ends with the interface, and costs about 93 MB of memory and 1% of one core. `VE
 Someone who asks to connect through the address arrives as a contact without a connection (`state: "ask"`); it stays on the home screen until answered.
 `someone_asks_to_connect` tests that way for real. Letters the fonts lack (emoji, other scripts) show as a grey block.
 
+## Camera: light and focus
+The kernel has no driver for the rear lens, so `vela-camview/src/focus.rs` talks to its chip itself (LC898219XI, address 0x72 on `/dev/i2c-3`; power from
+pin 2 of the PM660L, held through `/dev/gpiochip*`). The position is 12 bits with a sign in 0x84 and 0x85, **high byte first**, useful from about -500 to +770.
+The public driver sends the two bytes the other way round, and the lens jumps. The chip has power only while the sensor runs.
+First the light is set, then the lens looks through its whole way (11 stops, then 5 around the best), about 3 seconds. It looks again when the picture is no longer
+sharp or shows something else, and waits longer after each look in vain (darkness, a bare wall). What it last saw is in `/run/vela-view-focus.log`.
+Exposure goes up to 1/18 s, then up to ISO 400, then up to 1/9 s, then up to ISO 800. A finger on the picture measures light and focuses there; - and + are half stops.
+The front camera has no lens to move: a finger sets only the light. `/run/vela-view-cmd` takes `shoot`, `stop`, `focus X Y` and `bright 1`.
+
 ## Scanning a code
-"Scan a code" on Messages and on "Add a channel" opens the rear camera as `vela-camview scan`. It searches each picture for a QR code
+"Scan a code" on Messages and on "Add a channel", and "Add an eSIM", open the rear camera as `vela-camview scan`. It searches each picture for a QR code
 (`vela-camview/src/code.rs`: every size and level, any turn), by turns the whole picture and its middle in full detail, and leaves the text in
 `/run/vela-view-code`. The screen (`coded` in `main.rs`) accepts only what was asked for: `simplex::coded` a SimpleX link, `mesh::coded` a
-Meshtastic channel link. It shows what it read and asks; only "Connect" or "Add" hands it on. Any other code is named as the wrong kind,
+Meshtastic channel link, `cell::coded` an eSIM code (`LPA:1$server$code`). It shows what it read and asks; only "Connect" or "Add" hands it on. Any other code is named as the wrong kind,
 and its content is neither shown nor opened. While scanning, exposure follows the brightest parts, so a code on a glowing screen is not burnt out.
-The lens cannot be moved, so the focus is fixed. Not read: mirrored codes, Kanji, texts split over several codes, and very long links (over about 1000 letters) at a steep tilt.
+The lens focuses by itself here too. Not read: mirrored codes, Kanji, texts split over several codes, and very long links (over about 1000 letters) at a steep tilt.
+
+## Browser and Wi-Fi sign-in
+`web.rs` is the screen, `vela-rs/vela-web` starts the engine: Chromium's own windowless build from Alpine Linux, one file (`/var/vela/web.sqsh`, 179 MB, made by
+`install.sh`, on the data partition and so not part of an image). The two speak Chromium's DevTools protocol over a pipe; no port is opened. The engine draws a page and sends JPEG
+pictures, `jpeg.rs` unpacks them, touches and keys go back. It starts with the first page and ends 3 minutes after the browser was left.
+- **Locked in.** `vela-web` gives the engine its own file system (its file, an empty `/tmp`, `/var/vault/Web`), its own user (1500), process and mount space, at most 1400 MB, no
+  privileges, and Chromium's own sandbox inside that. Routing rules for user 1500 keep it off every address of the phone itself, so no web page reaches the services there (SSH, the
+  desktop's port, SimpleX). `vela-web` tries the door before it starts the engine, and does not start if it is open.
+  The phone boots inside a chroot, in which the kernel refuses user namespaces; so `vela-web` moves its root over `/` instead of a second chroot, or Chromium finds "no usable sandbox".
+- **Sharpness against speed.** The engine draws at 2.0 of 2.7 and `stretch` fills the width: about 21 pictures a second while scrolling instead of 12, measured with a finger that moves
+  120 times a second. The graphics chip is not used.
+- **Typing.** A script in a space of its own (pages cannot see it) tells when a text field or a list was touched, and only after a real touch. It needs `Runtime.enable`; without it the
+  line back is missing on every page after the first. Lists open as a page of this phone, questions of a page as its sheet, named by the site that asks.
+- **Certificates.** A site that cannot prove who it is shows a warning; "Open anyway" holds for that one site until the page is closed. The engine reports the refusal only as "aborted",
+  so the reason is taken from `Security.certificateError`. A site without encryption is opened only by its own button, never silently.
+- **Sign-in on open Wi-Fi.** While Wi-Fi is up the phone asks `http://detectportal.firefox.com/success.txt` (Mozilla's, made for this): any other answer means the network wants its own page. Only if
+  there is no answer at all it asks `captive.apple.com`. Then "Sign in" shows on Home and on the Wi-Fi page, and opens by itself if you have just joined there. That page runs with an empty,
+  throwaway memory: no cookies in, none kept.
+- **What it keeps:** pages and cookies in `/var/vault/Web` (encrypted, not in the GitHub backup), the last 12 sites in `/var/vault/web-recent`. "Delete what the browser remembers" removes both.
+- **Not there yet:** sound, saving files, uploads, several tabs side by side, and letters outside Latin, Greek and Cyrillic (the only font is Open Sans).
+
+## Mobile data and eSIM
+`vela-rs/vela-cell` does the work, Settings > Mobile data (`cell.rs`) shows it. `init` runs `vela-cell run`: it reads what you chose from `/var/vela/cell`
+(`on`, `sim` 1 tray or 2 eSIM, `apn`, `name`) and writes what happens to `/run/cell`. The modem is asked over QRTR (`qmi.rs`), the packets go through
+the IPA: `rmnet_ipa0` is the hardware, `rmnet0` on it is channel 1 (raw IP, QMAPv4). `init` attaches the IPA before the modem starts; its driver counts on that.
+- **Wi-Fi first.** The mobile route has metric 900, and the kernel skips Wi-Fi's while Wi-Fi is down. The DNS servers are changed with it, and `/run/metered` is there
+  while mobile data is in use. Backups and map squares ask for a Wi-Fi name, so they wait.
+- **Closed doors.** SSH (22) and the desktop's port (7731) listen everywhere. Two routing rules drop whatever arrives on `rmnet0` for a port below 32768. If they
+  cannot be set, there is no mobile data. IPv6 is off on `rmnet0`; an operator that gives only IPv6 does not work yet.
+- **eSIM.** `lpac` 2.3.0 (AGPL, its own program, `os/src/lpac.patch` mends its text interface) speaks to the chip through `vela-cell` and to the server through BusyBox. The
+  server has to prove itself with the mobile industry's own root certificate (`gsma-ci.crt`). Before the code is used, a rehearsal without it checks chip, network and server.
+  The code is passed in a file only root can read, deleted at once, and never shown or logged. The modem falls back to the tray at every start; `vela-cell` changes it again.
+- **Several eSIMs.** One is in use at a time. `vela-cell use N` changes to another; the page lists them from `/var/vela/esims` (names only), so looking does not wake the chip.
+- **Not every eSIM fits.** Tello (on T-Mobile) loads and works without an APN: 39 Mbit/s measured, and it takes over 2 to 8 seconds after Wi-Fi is gone. Truphone's public Speedtest profile installs (`euicc-manual.osmocom.org`, known test profiles: free, as often as you like, good for testing the loader). The chip (G+D, profile package 2.0) refused a Nomad profile twice with the same answer: "PE processing error", SIMalliance status 10
+  (feature not supported) at element 10. `lpac notification dump N` holds that report. The same code may be tried again on the same phone as long as the server
+  hears neither a cancellation nor the failure report, so neither is sent. `lpac.patch` also sends the real model (first 8 digits of the IMEI) and radio releases.
+- **The ends of the data path** are named as the modem sees them: it receives at the IPA's `tx_endpoint_id` and sends to `rx_endpoint_id`. The wrong way round everything
+  connects, but no packet comes back, and the kernel says "unexpected tagged packet from endpoint 2". The modem takes this once per start.
+- **Turned away.** A network that refused the SIM (LTE cause 15, for example) is asked again only after the radio was off: at once, then after 2, 4, 8 up to 32 minutes.
+  BetterRoaming is refused by Verizon and T-Mobile where this was tested, and works on AT&T. An access point (APN) belongs to one SIM and is dropped with it.
+- **Connected, but no page loads:** names resolve and connections open, yet the piece that completes a request is never confirmed. Then the operator is holding the traffic,
+  probably because no data is left on the plan. The phone still shows the network as connected, and Tailscale tries all its relays, about 0.8 MB in half a minute.
+- **Testing without losing the phone:** stop `vela-wifi` and `wpa_supplicant` with `kill -STOP`, take `wlan0` down, and have a background job undo both.
+- By hand: `vela-cell` (state), `slots`, `esims`, `lpac chip info`, `raw <service> <message> <number=hex>` for one question to the modem.
 
 ## Starting up
 
@@ -174,18 +232,25 @@ the ground where the grid of the Home map wakes. Then the mark glides to where H
 position and the camera are copied from `scene.rs` (`block`): move Astrid there, and `HOME` and `ground` must follow (a test
 checks the sums). `killall boot-splash` means "finish and hand over"; the rootfs `init` sends it and waits at most 3 s.
 
-Installed on 2026-12-24: `build/vela-slot-b-2026-12-24.img` on `boot_b`, `build/rootfs-2026-12-24c.sqsh` on `system_b`.
+Installed: `build/boot_b-2026-12-25.img` on `boot_b`, since 2026-12-26 `build/rootfs-2026-12-26a.sqsh` on `system_b` (both read back from the phone).
 The phone makes a new SSH key at every start; compare it over USB (`dropbearkey -y -f /run/ssh/hostkey`) before trusting it.
-The way back is `build/vela-slot-b-2026-12-23.img` and `build/rootfs-2026-12-24a.sqsh`, with `fastboot flash`. Always both: they agree on who gives a console over USB.
+The way back is `build/rootfs-2026-12-25d.sqsh` on `system_b`, with `fastboot flash`; it has no browser and no choice between eSIMs, the rest is the same. The image's own `init` is older than the one in `os/rootfs`: add changes to it, never copy the file over it.
+What is installed can be read back from the running phone: `system_b` is a squashfs whose length is the 8 bytes at offset 40, rounded up to 4096.
 The bootloader takes one try away with every start and gives up on a slot at none, unless it is marked good. `init` runs
 `vela-gfx good` (`slot.rs`) after a minute of living screen: one bit in the partition table, written to the backup copy first.
 Flashing clears the mark and gives 3 tries; `fastboot set_active b` gives 7.
 
 The Wi-Fi chip has no address of its own. `init` keeps the first random one in `/var/vela/wlan-mac`; the Bluetooth address is
 made from it, so deleting that file ends every pairing. A radio that turns down its saved key twice is asked for a new code.
+Its firmware can crash. The link then still looks connected, but nothing goes through and no network is heard, and the kernel does not notice. `vela-wifi`
+asks for a scan when the router stays silent; answers -19, -100 or -108 mean a crash. Only a new start of the modem
+helps (the Wi-Fi runs on it), and **stopping the modem on a running phone freezes the whole phone about every second time** (4 of 9 tries on 2026-12-26; the kernel
+says "port failed halt" just before). So the phone itself starts anew, about 50 seconds, once the screen is off and at most once an hour. `/run/wifi-reset.log`
+and `/run/wifi-crash.log` say what happened. After a test that may freeze the phone, `echo b > /proc/sysrq-trigger` from a program started before often still works.
+Never read `/sys/kernel/debug/gpio`: it touches protected pins and one core hangs for good.
 
 ## Code (`vela-rs/vela-gfx/src`)
-`gfx.rs` canvas, fonts, logo. `scene.rs` the map and the globe. `ui.rs` and `meshui.rs` screens, pure functions
+`web.rs` browser and Wi-Fi sign-in, `jpeg.rs` its pictures. `gfx.rs` canvas, fonts, logo. `scene.rs` the map and the globe. `ui.rs` and `meshui.rs` screens, pure functions
 of state. `main.rs` loop, touch, actions. `sys.rs` phone state and Wi-Fi. `radio.rs` Bluetooth, NFC, towers,
 suspicious devices. `kinds.rs` what a thing is and how it looks. `mesh.rs` the Meshtastic link: Bluetooth, pairing, protocol, QR invites. `world.rs` feeds.
 `memory.rs` the record and the orb. `detail.rs` and `facts.rs` the page about one thing. `drive.rs` wardriving. `streets.rs` street maps from OpenStreetMap.

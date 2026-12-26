@@ -1,0 +1,185 @@
+--- a/driver/apdu/stdio.c
++++ b/driver/apdu/stdio.c
+@@ -11,42 +11,17 @@
+ #include <euicc/interface.h>
+ #include <lpac/utils.h>
+ 
+-// getline is a GNU extension, Mingw32 macOS and FreeBSD don't have (a working) one
+ static int afgets(char **obuf, FILE *fp) {
+-    uint32_t len = 0;
+-    char buffer[2];
+-    char *obuf_new = NULL;
++    size_t size = 0;
+ 
+-    *obuf = malloc(1);
+-    if ((*obuf) == NULL) {
+-        goto err;
++    *obuf = NULL;
++    if (getline(obuf, &size, fp) < 0) {
++        free(*obuf);
++        *obuf = NULL;
++        return -1;
+     }
+-    (*obuf)[0] = '\0';
+-
+-    while (fgets(buffer, sizeof(buffer), fp) != NULL) {
+-        uint32_t fgets_len = strlen(buffer);
+-
+-        len += fgets_len + 1;
+-        obuf_new = realloc(*obuf, len);
+-        if (obuf_new == NULL) {
+-            goto err;
+-        }
+-        *obuf = obuf_new;
+-        strcat(*obuf, buffer);
+-
+-        if (buffer[fgets_len - 1] == '\n') {
+-            break;
+-        }
+-    }
+-
+     (*obuf)[strcspn(*obuf, "\n")] = 0;
+-
+     return 0;
+-
+-err:
+-    free(*obuf);
+-    *obuf = NULL;
+-    return -1;
+ }
+ 
+ static bool json_request(const char *func, const uint8_t *param, unsigned param_len) {
+@@ -144,8 +119,8 @@
+ 
+ err:
+     fret = -1;
+-    free(*data);
+     if (data) {
++        free(*data);
+         *data = NULL;
+     }
+     if (data_len) {
+@@ -160,7 +135,7 @@
+ static int apdu_interface_connect(struct euicc_ctx *ctx) {
+     int ecode;
+ 
+-    if (json_request("connect", NULL, 0)) {
++    if (!json_request("connect", NULL, 0)) {
+         return -1;
+     }
+ 
+@@ -183,7 +158,7 @@
+ static int apdu_interface_logic_channel_open(struct euicc_ctx *ctx, const uint8_t *aid, uint8_t aid_len) {
+     int ecode;
+ 
+-    if (json_request("logic_channel_open", aid, aid_len)) {
++    if (!json_request("logic_channel_open", aid, aid_len)) {
+         return -1;
+     }
+ 
+@@ -209,7 +184,7 @@
+                                    uint32_t tx_len) {
+     int ecode;
+ 
+-    if (json_request("transmit", tx, tx_len)) {
++    if (!json_request("transmit", tx, tx_len)) {
+         return -1;
+     }
+ 
+--- a/driver/http/stdio.c
++++ b/driver/http/stdio.c
+@@ -11,42 +11,17 @@
+ #include <string.h>
+ #include <unistd.h>
+ 
+-// getline is a GNU extension, Mingw32 macOS and FreeBSD don't have (a working) one
+ static int afgets(char **obuf, FILE *fp) {
+-    uint32_t len = 0;
+-    char buffer[2];
+-    char *obuf_new = NULL;
++    size_t size = 0;
+ 
+-    *obuf = malloc(1);
+-    if ((*obuf) == NULL) {
+-        goto err;
++    *obuf = NULL;
++    if (getline(obuf, &size, fp) < 0) {
++        free(*obuf);
++        *obuf = NULL;
++        return -1;
+     }
+-    (*obuf)[0] = '\0';
+-
+-    while (fgets(buffer, sizeof(buffer), fp) != NULL) {
+-        uint32_t fgets_len = strlen(buffer);
+-
+-        len += fgets_len + 1;
+-        obuf_new = realloc(*obuf, len);
+-        if (obuf_new == NULL) {
+-            goto err;
+-        }
+-        *obuf = obuf_new;
+-        strcat(*obuf, buffer);
+-
+-        if (buffer[fgets_len - 1] == '\n') {
+-            break;
+-        }
+-    }
+-
+     (*obuf)[strcspn(*obuf, "\n")] = 0;
+-
+     return 0;
+-
+-err:
+-    free(*obuf);
+-    *obuf = NULL;
+-    return -1;
+ }
+ 
+ static bool json_request(const char *url, const uint8_t *tx, uint32_t tx_len, const char **headers) {
+--- a/euicc/es10b.c
++++ b/euicc/es10b.c
+@@ -613,8 +613,22 @@
+         n_imei.value = imei;
+         n_imei.length = imei_len;
+     } else {
+-        memcpy(imei, (uint8_t[]){0x35, 0x29, 0x06, 0x11}, 4);
++        const char *tac = getenv("TAC"); // the first 8 digits of the IMEI: which model this is, not which phone
++        if (tac == NULL || strlen(tac) != 8 || euicc_hexutil_gsmbcd2bin(imei, 4, tac, 0) != 4) {
++            goto err;
++        }
++    }
++    // SGP.22 4.2: "The device SHALL set all the capabilities it supports". GSM, UMTS and LTE, release 11
++    static const uint8_t release[] = {11, 0, 0};
++    struct euicc_derutil_node n_releases[3];
++    memset(n_releases, 0, sizeof(n_releases));
++    for (int i = 0; i < 3; i++) {
++        n_releases[i].tag = (const uint8_t[]){0x80, 0x81, 0x85}[i];
++        n_releases[i].value = release;
++        n_releases[i].length = sizeof(release);
++        n_releases[i].pack.next = i < 2 ? &n_releases[i + 1] : NULL;
+     }
++    n_deviceCapabilities.pack.child = n_releases;
+ 
+     if (param_user->matchingId) {
+         n_CtxParams1.pack.child = &n_matchingId;
+--- a/src/applet/profile/download.c
++++ b/src/applet/profile/download.c
+@@ -291,10 +291,13 @@
+ 
+ err:
+     fret = -1;
+-    jprint_progress("es10b_cancel_session", smdp);
+-    es10b_cancel_session(&euicc_ctx, ES10B_CANCEL_SESSION_REASON_ENDUSERREJECTION);
+-    jprint_progress("es9p_cancel_session", smdp);
+-    es9p_cancel_session(&euicc_ctx);
++    // Not after an error: the server would take the code for refused by its owner, and it could never be used again.
++    if (cancelled) {
++        jprint_progress("es10b_cancel_session", smdp);
++        es10b_cancel_session(&euicc_ctx, ES10B_CANCEL_SESSION_REASON_ENDUSERREJECTION);
++        jprint_progress("es9p_cancel_session", smdp);
++        es9p_cancel_session(&euicc_ctx);
++    }
+     if (!cancelled) {
+         jprint_error(error_function_name, error_detail);
+     } else {

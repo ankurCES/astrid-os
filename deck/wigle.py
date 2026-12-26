@@ -10,7 +10,6 @@ import link
 HEAD = ['MAC', 'SSID', 'AuthMode', 'FirstSeen', 'Channel', 'RSSI', 'CurrentLatitude', 'CurrentLongitude', 'AltitudeMeters', 'AccuracyMeters', 'Type']  # 1.4, as the phone writes it
 CELLS = {'GSM', 'CDMA', 'WCDMA', 'LTE', 'NR'}; MOST = 2_000_000  # ponytail: rows read at most, all of it is held in memory; split larger surveys
 MOBILE = ['iphone', 'ipad', 'androidap', 'direct-', 'galaxy ', "'s galaxy", '\u2019s galaxy', 'pixel ', 'mifi', 'jetpack']  # the same words as in vela-gfx/src/drive.rs
-AREA = Path(__file__).resolve().parent.parent / 'build/maps/area'  # where region.py puts a state or country
 
 
 def number(s):
@@ -57,7 +56,7 @@ class Survey:
                 n += 1; squares.add((math.floor(la / .05), math.floor(lo / .05))); (nets if kind == 'WIFI' else towers).add(who)
                 out.writerow([who, name, r['AuthMode'][:200], t.isoformat(' ', 'seconds'), ch, round(dbm) if dbm is not None and -150 < dbm < 0 else -95, f'{la:.6f}', f'{lo:.6f}', 0, 0, 'WIFI' if kind == 'WIFI' else 'LTE'])  # LTE: how the deck calls any mobile tower
         for a, b in squares:  # streets, where the phone or region.py has them
-            f = next((f for f in (link.DATA / f'maps/streets/{a}_{b}.map', AREA / f'{a}_{b}.map') if f.exists()), None)
+            f = next((f for f in (link.DATA / f'maps/streets/{a}_{b}.map', link.AREA / f'{a}_{b}.map') if f.exists()), None)
             if f: (self.data / f'maps/streets/{f.name}').symlink_to(f.resolve())
         some = lambda n, one, more: f'{n:,} {one if n == 1 else more}'; name = files[0].name if len(files) == 1 else some(len(files), 'file', 'files'); self.ok = n > 1
         self.text = f'{name}: {some(len(nets), "network", "networks")}' + (f', {some(len(towers), "tower", "towers")}' if towers else '') + (f' (first {MOST:,} lines)' if hasattr(self, 'cut') else '') if self.ok else f'{name}: nothing found that has a place and a time. Is it a WiGLE file?'

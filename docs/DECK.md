@@ -230,4 +230,5 @@ Switching the setup helper off removes Wi-Fi networks it had added. This happene
 | `touch.py`, `hands.swift` | Hands on the wall and in front of the webcam |
 | `screen/` | The Android app: `Main.java` projection and link, `Home.java` what there is and what is chosen, `Space.java` the drawing. `build.sh` builds it |
 
+`build-app.sh` makes `build/deck-app/dist/Astrid Deck.app`, which has all of this inside and needs nothing else on the Mac (`link.PACKED` tells the two apart).
 Start with `run.sh`; `run.sh --projector` starts on the wall. It needs PyQt6, numpy, scikit-learn and blinkpy in `.venv`, and `ffmpeg` and `adb` on the Mac. Each of `wigle.py`, `intel.py`, `brain.py`, `eyes.py`, `ask.py`, `nebula.py`, `touch.py`, `live.py`, `town.py`, `explore.py` and `band.py` checks itself when run on its own; `screen/build.sh` checks the home screen.

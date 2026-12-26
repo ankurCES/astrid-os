@@ -1,5 +1,5 @@
 [workspace]
-members = ["ai-runtimed", "vela-voice", "vela-ptt", "vela-shell", "vela-gfx", "boot-splash", "vela-agent", "vela-loc", "vela-play", "vela-cam", "vela-camview"]
+members = ["ai-runtimed", "vela-voice", "vela-ptt", "vela-shell", "vela-gfx", "boot-splash", "vela-agent", "vela-loc", "vela-play", "vela-cam", "vela-camview", "vela-cell", "vela-web"]
 resolver = "2"
 
 [profile.release]

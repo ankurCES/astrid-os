@@ -7,9 +7,11 @@ g() { git --git-dir=$G --work-tree=$V "$@"; }
 [ -n "$R" ] && [ -f $B/key ] && command -v git >/dev/null || { echo off; exit; }
 if [ -z "$REMOTE" ]; then REMOTE=git@github.com:$R.git # never to a repository that anyone can read: only "not found" to a stranger will do
   a=$(busybox wget -q -T 20 -S -O /dev/null --header "user-agent: AstridOS/1.0" https://api.github.com/repos/$R 2>&1); case "$a" in *" 404"*) ;; *" 200"*) echo public; exit ;; *) echo offline; exit ;; esac; fi
-[ -d $G ] || { git init -q --template= --bare -b main $G && g config core.bare false && g config user.name "Astrid phone" && g config user.email phone@astrid.invalid && g config core.quotepath false && g config gc.autoDetach false || { echo failed; exit; }; }
+# a crash can leave git's own files empty, and then every try fails: such a copy is put aside, and a new one carries on from the backup
+if [ -d $G ] && { [ -n "$(find $G/objects $G/refs $G/index -type f -size 0 2>/dev/null)" ] || { g rev-parse -q --verify HEAD && ! g cat-file -e 'HEAD^{tree}'; } >/dev/null 2>&1; }; then rm -rf $G.damaged; mv $G $G.damaged; fi
+[ -d $G ] || { git init -q --template= --bare -b main $G && g config core.bare false && g config user.name "Astrid phone" && g config user.email phone@astrid.invalid && g config core.quotepath false && g config gc.autoDetach false && g config core.fsync committed || { echo failed; exit; }; }
 mkdir -p $G/info; printf '/*\n!/Sound/\n!/Drives/\n!/Memory/\n!/Photos/\n!/Words/\n!/maps/\n/maps/*\n!/maps/streets/\n*.new\n' > $G/info/exclude
-g fetch -q $REMOTE main:refs/remotes/origin/main 2>$B/log; g rev-parse -q --verify HEAD >/dev/null || { g rev-parse -q --verify origin/main >/dev/null && g reset -q origin/main; } # a new or emptied phone carries on from the backup
+g fetch -q $REMOTE main:refs/remotes/origin/main 2>$B/log; g rev-parse -q --verify HEAD >/dev/null || if g rev-parse -q --verify origin/main >/dev/null; then g reset -q origin/main; else grep -q "find remote ref" $B/log || { echo offline; exit; }; fi # a new or emptied phone carries on from the backup; only an empty repository gets a first commit
 case "$1" in
 now)
   cd $V; for d in $WHAT; do [ -d $d ] && g add --ignore-removal -- $d; done 2>>$B/log # what was deleted here stays in the backup

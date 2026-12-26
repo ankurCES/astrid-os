@@ -16,7 +16,7 @@ from PyQt6.QtNetwork import QLocalServer
 import link
 
 HERE = pathlib.Path(__file__).parent
-APP = HERE / 'band/Astrid Band.app'
+APP = HERE.parent / 'Helpers/Astrid Band.app' if link.PACKED else HERE / 'band/Astrid Band.app'
 PAGES = ('world', 'search', 'patterns', 'cameras', 'explore')
 KEYS = dict(up=19, down=20, left=21, right=22, ok=23, back=4, home=3, louder=24, quieter=25, wake=224)
 DECK = [('Point with the forearm', 'Moves the ring'), ('Thumb and index finger', 'Tap opens. Hold and move drags'), ('Thumb and middle finger', 'Tap goes back. Hold returns to the world'), ('The same, held, and turn the wrist', 'Closer, or through a list'), ('Thumb along the index finger', 'Left and right change the screen, up and down scroll'), ('Middle finger twice', 'Over to the TV')]
@@ -101,7 +101,7 @@ class Band(QObject):
             self.let(); self.wait.stop(); self.clock.stop(); s, w, self.server, self.wire = self.server, self.wire, None, None; w and w.disconnectFromServer(); s.close(); self.state, self.text, self.target = 'off', '', 'deck'
         self.changed.emit(); self.moved.emit()
     def launch(self):
-        if not APP.exists() or APP.stat().st_mtime < (HERE / 'band/main.swift').stat().st_mtime: subprocess.run([str(HERE / 'band/build.sh')], capture_output=True)
+        if not link.PACKED and (not APP.exists() or APP.stat().st_mtime < (HERE / 'band/main.swift').stat().st_mtime): subprocess.run([str(HERE / 'band/build.sh')], capture_output=True)
         if self.server: subprocess.run(['open', '-n', '-g', '-a', str(APP), '--args', self.path], capture_output=True)  # an app of its own, so that macOS asks for Bluetooth in its name
     def met(self):
         w = self.server.nextPendingConnection()

@@ -150,6 +150,9 @@ for target in 62400000.remoteproc 8300000.remoteproc; do
     fi
   done
 done
+# The hardware that moves mobile data (IPA) could not read its program before this system was there. Its driver expects to be
+# there before the modem starts, so do not move this. (Never stop the modem on a running phone either: see vela-wifi.)
+[ -e /sys/bus/platform/devices/1e40000.ipa ] && echo 1e40000.ipa > /sys/bus/platform/drivers/ipa/bind 2>/dev/null
 ( sleep 2; echo start > /sys/class/remoteproc/remoteproc0/state 2>/dev/null ) &
 sleep 2
 
@@ -164,6 +167,9 @@ WPA=/var/vela/wpa_supplicant.conf
 
 # joins networks, keeps the address, and wakes the Wi-Fi chip when it is deaf
 ( while true; do /usr/bin/vela-wifi; sleep 2; done ) &
+
+# mobile data as the owner wants it, over the SIM in the tray or the eSIM; Wi-Fi goes first
+( sleep 20; while true; do /usr/bin/vela-cell run >> /run/vela-cell.log 2>&1; sleep 5; done ) &
 
 ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up 2>/dev/null
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The app's icon: the mark from qml/mark.svg in Astrid's gold, on the shape macOS expects. build-app.sh makes the .icns from it. -->
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D1D22"/><stop offset="1" stop-color="#08080A"/></linearGradient>
+    <linearGradient id="h" gradientUnits="userSpaceOnUse" x1="12" y1="68" x2="48" y2="32"><stop offset="0" stop-color="#C29F55"/><stop offset="1" stop-color="#E6C77F"/></linearGradient>
+    <linearGradient id="m" gradientUnits="userSpaceOnUse" x1="52" y1="68" x2="92" y2="32"><stop offset="0" stop-color="#7C6432"/><stop offset="1" stop-color="#B08F4B"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#b)"/>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#FFFFFF" stroke-opacity=".09" stroke-width="4"/>
+  <g transform="translate(150.4 162) scale(7)">
+    <path d="M50 50C50 38.95 41.05 30 30 30C18.95 30 10 38.95 10 50C10 61.05 18.95 70 30 70C41.05 70 50 61.05 50 50" fill="none" stroke="url(#h)" stroke-width="8" stroke-linecap="round"/>
+    <path d="M50 50L61 30.9H83L94 50L83 69.1H61L50 50" fill="none" stroke="url(#m)" stroke-width="8" stroke-linejoin="miter"/>
+    <path d="M50 40L60 50L50 60L40 50Z" fill="#F4E3B8"/>
+  </g>
+</svg>

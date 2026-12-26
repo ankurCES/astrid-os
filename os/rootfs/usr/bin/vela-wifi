@@ -16,25 +16,35 @@ near() {
 address() { [ -s /var/vela/wlan-mac ] || cat /sys/class/net/wlan0/address > /var/vela/wlan-mac; ip link set wlan0 down; ip link set wlan0 address "$(cat /var/vela/wlan-mac)"; ip link set wlan0 up; }
 lease() { udhcpc -i wlan0 -n -q -t 5 -T 2 -s /usr/share/udhcpc/vela.script > /run/udhcpc.out 2>&1 && /bin/busybox ntpd -q -n -p 162.159.200.123 > /run/ntp.log 2>&1; }
 router() { G=$(ip route | sed -n 's/^default via \([0-9.]*\).*/\1/p'); [ -n "$G" ] && arping -q -f -c 3 -w 3 -I wlan0 "$G"; }
+# The chip's program can crash without the driver bringing it back (seen 2026-12-26): the connection still counts as up, but every
+# request is refused. The program runs inside the modem, so only a new start of the modem helps. Stopping the modem alone freezes the whole
+# phone about every second time (4 of 9 tries, 2026-12-26, with and without mobile data), so the phone itself starts anew, 50 s, once nobody looks at it.
+dead() { iw dev wlan0 scan trigger 2>&1 | grep -qE '\(-(19|100|108)\)'; }
+anew() { M=/var/vela/wifi-anew; [ -n "$(find $M -mmin -60 2>/dev/null)" ] && return # at most once an hour: a chip that stays dead must not restart the phone for ever
+  while [ "$(cat /run/screen.state 2>/dev/null)" = on ]; do sleep 5; dead || return; done; note "the phone starts anew"; : > $M; sync; reboot -f; }
 note() { echo "$(cut -d. -f1 /proc/uptime) s: $1" >> /run/wifi-reset.log; }
 
 while [ ! -e /sys/class/net/wlan0 ]; do sleep 0.1; done
 address; n=0; mute=0
 while true; do
   pidof wpa_supplicant > /dev/null || { wpa_supplicant -B -Dnl80211 -iwlan0 -c $WPA > /run/wpa-start.log 2>&1; sleep 1; }
+  bad=
   if up; then
+    router && { n=0; mute=0; sleep 15; continue; }
     # Between two networks of one name (home and a hotspot) the phone moves without a gap, and keeps an address that is worth nothing there.
-    router || { [ -n "$G" ] && note "the router does not answer, asking for a new address"; lease; }
-    n=0; mute=0; sleep 15; continue
+    dead || { [ -n "$G" ] && note "the router does not answer, asking for a new address"; lease; n=0; mute=0; sleep 15; continue; }
+    bad="the chip has crashed"
+  else
+    n=$((n+1)); [ $((n % 4)) = 0 ] && { if dead; then bad="the chip has crashed"; elif near; then bad="a known network is near but does not answer"; fi; }
   fi
   # After a real boot the chip can hear every access point while nothing it sends gets out (seen 2026-12-23, cause unknown),
-  # and restarting it cures that. Only then: out of reach of any known network nothing is wrong with it, and Bluetooth lives
-  # on the same chip. Restarting it every two minutes on a walk hung Bluetooth for good (field test, 2026-12-23).
-  n=$((n+1)); [ $((n % 4)) = 0 ] && near && { mute=$((mute+1)); case $mute in 1|4|16|64)
-    note "a known network is near but does not answer, chip restarted"
+  # and restarting it cures that, as it does a crash. Only then: out of reach of any known network nothing is wrong with it, and Bluetooth
+  # lives on the same chip. Restarting it every two minutes on a walk hung Bluetooth for good (field test, 2026-12-23).
+  [ -n "$bad" ] && { mute=$((mute+1)); case $mute in 1|4|16|64)
+    note "$bad, restarted"; dmesg | tail -n 300 > /run/wifi-crash.log # the kernel's own account is soon gone
     A=/sys/bus/platform/drivers/ath10k_snoc; killall wpa_supplicant 2>/dev/null
-    echo 18800000.wifi > $A/unbind; sleep 1; echo 18800000.wifi > $A/bind
+    if dead; then anew; else echo 18800000.wifi > $A/unbind; sleep 1; echo 18800000.wifi > $A/bind; fi
     for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /sys/class/net/wlan0 ] && break; sleep 1; done
-    address ;; esac; }
+    address ;; esac; sleep 9; }
   sleep 3
 done

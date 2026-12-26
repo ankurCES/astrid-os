@@ -7,6 +7,7 @@ case "$1" in
     ip route replace default via "$router" dev "$interface"
     : > /run/resolv.conf
     for s in $dns; do echo "nameserver $s" >> /run/resolv.conf; done
+    cp /run/resolv.conf /run/resolv.wifi # vela-cell puts this back after using mobile data
     echo "dhcp bound $ip/$mask gw $router dns $dns" > /run/udhcpc.out
     ;;
   deconfig)

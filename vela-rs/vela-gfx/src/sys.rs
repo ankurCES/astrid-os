@@ -105,7 +105,8 @@ pub fn parse_air(t: &str) -> Vec<Ap> {
     all.retain(|a| a.mhz > 2400 && a.dbm > -100); all.sort_by(|a, b| b.dbm.cmp(&a.dbm)); all
 }
 pub fn channel(mhz: i32) -> i32 { if mhz == 2484 { 14 } else if mhz < 2500 { (mhz - 2407) / 5 } else { (mhz - 5000) / 5 } }
-pub fn scan() -> (Vec<Net>, Vec<Ap>, Vec<crate::facts::Spot>) { let t = run("/usr/sbin/iw", &["dev", "wlan0", "scan"]); (parse_scan(&t), parse_air(&t), crate::facts::spots(&t)) }
+/// While the phone looks for a known network by itself, a second search is refused. That is not "no networks": what the other search heard is taken instead.
+pub fn scan() -> (Vec<Net>, Vec<Ap>, Vec<crate::facts::Spot>) { let iw = |a: &[&str]| run("/usr/sbin/iw", &[&["dev", "wlan0", "scan"], a].concat()); let mut t = iw(&[]); if !t.contains("BSS ") { std::thread::sleep(std::time::Duration::from_secs(3)); t = iw(&["dump"]); } (parse_scan(&t), parse_air(&t), crate::facts::spots(&t)) }
 pub fn strength(dbm: i32) -> &'static str { if dbm >= -55 { "Strong signal" } else if dbm >= -70 { "Good signal" } else if dbm >= -82 { "Weak signal" } else { "Very weak signal" } }
 fn wpa(args: &[&str]) -> String { let mut a = vec!["-p", "/run/wpa", "-i", "wlan0"]; a.extend(args); run("/sbin/wpa_cli", &a).trim().to_string() }
 /// Joins a network through the running supplicant, so the known ones stay. Goes back to them if it fails.

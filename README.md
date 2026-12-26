@@ -80,7 +80,7 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | Works | Does not |
 | --- | --- |
-| Screen, touch, buttons, both cameras, microphone, speaker, Wi-Fi, Bluetooth, NFC reading, GPS, hearing mobile towers, charging, USB | Calls, texts, mobile data, vibration, fingerprint reader, autofocus |
+| Screen, touch, buttons, both cameras (autofocus on the rear one), microphone, speaker, Wi-Fi, Bluetooth, NFC reading, GPS, hearing mobile towers, a web browser, sign-in pages of open Wi-Fi, mobile data over an eSIM (tested with Tello and BetterRoaming; the chip refuses some others) or a SIM card (untested), charging, USB | Calls, texts, vibration, fingerprint reader |
 
 The installer refuses every other phone: the images would not start there.
 
@@ -395,6 +395,14 @@ The phone keeps every street, river and park it has been to. It can also keep th
 
 Steps, sizes and what is kept where: [docs/MAPS.md](docs/MAPS.md).
 
+## Browser
+
+Tap "Browser" on Home, then type an address or words to search for (DuckDuckGo). Pages scroll, zoom with two fingers and take text, passwords and lists. The left arrow goes back, the cross closes the page.
+
+**Open Wi-Fi with a sign-in page:** join the network under Wi-Fi. If it wants a page of its own first, that page opens by itself; Home also shows "Sign in". When the network lets you through, the page says "You are online".
+
+It is Chromium underneath, locked away from the rest of the phone. No sound, no downloads and one page at a time for now, and letters outside Latin, Greek and Cyrillic stay blank. Chromium gets security fixes every few weeks: delete `build/out/web.sqsh` and run `./install.sh --build` now and then, then copy the engine again as the installer shows. How it works: [docs/UI.md](docs/UI.md#browser-and-wi-fi-sign-in).
+
 ## Screen lock
 
 Settings, "Screen lock". The first thing you choose is a passcode. It stays your backup: the phone asks for it after a restart, after five wrong tries, and before anything about the lock can be changed.
@@ -424,7 +432,7 @@ For the cube you remember 4 to 6 places in order, and a number to add. If your p
 | Know before you try | |
 | --- | --- |
 | **Many cars will refuse it** | They accept only phones with a certificate from Google. Astrid has its own and does not copy Google's. The page on the phone says when a car refused |
-| **What was tested** | A simulated car on a computer, over a real USB cable: about 29 pictures a second at 800 × 480. **No real car yet.** If you try one, please [report](CONTRIBUTING.md#reporting-a-problem) make, year and what happened |
+| **What was tested** | A simulated car on a computer, over a real USB cable: about 29 pictures a second at 800 × 480. The first real car **refused it** because of the certificate. If you try another, please [report](CONTRIBUTING.md#reporting-a-problem) make, year and what happened |
 | **What it is not** | It is not Android Auto. It has no calls, music, voice or directions, and works by cable only |
 | **The USB port** | While a car uses it, the desktop app cannot reach the phone over USB. Afterwards the port returns to normal by itself |
 
@@ -446,6 +454,21 @@ deck/run.sh
 - **Buildings:** switch on "Buildings with signals" at the top right. The outlines are fetched from Overture Maps for the squares you walked through.
 
 Keys, hand gestures and everything else: [docs/DECK.md](docs/DECK.md).
+
+### As a Mac app of its own
+
+```bash
+deck/build-app.sh
+```
+
+This makes `build/deck-app/dist/Astrid Deck.app`. Python, Qt, ffmpeg and adb are inside it, so it runs without this folder, Homebrew or Xcode: drag it into Applications. Only building needs the tools listed under "What you need", Xcode included. The first time, the script fetches the Python packages from PyPI (more than 100 MB).
+
+- **Your data** stays in `~/Library/Application Support/Astrid Deck`, the same folder `deck/run.sh` uses. Both show the same, and a new version of the app does not touch it. The app itself contains no keys and nothing you collected.
+- **First start:** the app is signed for the Mac it was built on, but not notarised by Apple. There it simply opens. On another Mac, try to open it once, then press "Open Anyway" under System Settings > Privacy & Security. That Mac needs the same kind of processor and at least the macOS version the app was built on.
+- **Permissions:** macOS asks for the local network, and for the camera or Bluetooth when you switch on hand control or the wristband. It asks again after every rebuild; build with `SIGN="your signing identity"` to avoid that.
+- **Backup repository:** reading it still uses macOS's own `git`, which needs Apple's command line tools (`xcode-select --install`). The phone on USB works without.
+- **Offline maps from `deck/region.py`:** the app looks for them in `~/Library/Application Support/Astrid Deck/area`. Copy `build/maps/area` there if you made some.
+- **Passing it on:** ffmpeg and PyQt6 are under the GPL, so whoever gets the app from you must also be able to get the source.
 
 ### Wi-Fi surveys from any phone
 

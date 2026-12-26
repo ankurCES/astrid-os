@@ -6,6 +6,9 @@ from pathlib import Path
 HOME = Path(os.environ.get('DECK_HOME') or Path.home() / 'Library/Application Support/Astrid Deck')
 DATA, PHOTOS, CLONE, KNOWN = HOME / 'data', HOME / 'photos', HOME / 'github', HOME / 'known_hosts'
 WHAT = ('Drives', 'Memory', 'Sound', 'Photos', 'Words', 'maps/streets')
+PACKED = getattr(sys, 'frozen', False)  # running as Astrid Deck.app, see build-app.sh: the tools are inside it, and nothing is built or kept there
+AREA = HOME / 'area' if PACKED else Path(__file__).resolve().parent.parent / 'build/maps/area'  # where region.py puts a state or country
+if PACKED: os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')  # the Python inside would look for its certificates where it was installed when the app was built
 PORT = 'Pixel 3a bring-up'  # what the phone calls its network port
 
 

@@ -13,7 +13,7 @@ from PyQt6.QtQuick import QQuickImageProvider
 import link, touch
 
 W, H, FINE, COLS, ROWS = 1920, 1080, 8, 97, 55; HERE = Path(__file__).parent; FILE, APK = link.HOME / 'nebula.json', HERE / 'screen/astrid-screen.apk'
-tool = lambda n, *more: shutil.which(n) or next((str(p) for p in map(Path, more) if p.exists()), None)
+tool = lambda n, *more: shutil.which(n, path=str(HERE / 'bin')) or shutil.which(n) or next((str(p) for p in map(Path, more) if p.exists()), None)
 ADB, FFMPEG = tool('adb', Path.home() / 'Library/Android/sdk/platform-tools/adb', '/opt/homebrew/bin/adb'), tool('ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg')
 BITS = [(a, b) for a, n in ((1, W // FINE), (2, H // FINE)) for b in range(n.bit_length() - (n & (n - 1) == 0))]; SHOTS = [(a, b, i) for a, b in BITS for i in (0, 1)]
 
@@ -104,7 +104,7 @@ def drawing(f):
 def hands_tool():
     """The hand reader, built from hands.swift the first time."""
     t = HERE / 'hands'
-    if not t.exists() or t.stat().st_mtime < (HERE / 'hands.swift').stat().st_mtime: subprocess.run(['xcrun', 'swiftc', '-O', str(HERE / 'hands.swift'), '-o', str(t)], check=False, capture_output=True)
+    if not link.PACKED and (not t.exists() or t.stat().st_mtime < (HERE / 'hands.swift').stat().st_mtime): subprocess.run(['xcrun', 'swiftc', '-O', str(HERE / 'hands.swift'), '-o', str(t)], check=False, capture_output=True)
     if not t.exists(): raise RuntimeError('The hand reader could not be built. It needs Xcode on this Mac.')
     return t
 

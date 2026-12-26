@@ -107,7 +107,7 @@ models() {
 }
 
 programs() {
-  local bin=$WORK/bin z=$WORK/words r="ai-runtimed vela-voice vela-ptt vela-gfx boot-splash vela-agent vela-loc vela-play vela-cam vela-camview" p; mkdir -p "$bin" "$WORK/lib"
+  local bin=$WORK/bin z=$WORK/words r="ai-runtimed vela-voice vela-ptt vela-gfx boot-splash vela-agent vela-loc vela-play vela-cam vela-camview vela-cell vela-web" p; mkdir -p "$bin" "$WORK/lib"
   python3 -c 'import sys, zipfile; open(sys.argv[2], "wb").write(zipfile.ZipFile(sys.argv[1]).read("cactus/libcactus.so"))' "$CACHE/cactus.whl" "$WORK/lib/libcactus.so"
   say "Building the phone's programs"
   (cd vela-rs; RUSTFLAGS=-Awarnings cargo build -q --release --locked --target $TARGET --target-dir "$WORK/rust" $(printf -- '-p %s ' $r); vela-mirage/build.sh "$bin/vela-mirage" "$WORK/lib")
@@ -124,6 +124,11 @@ programs() {
       -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_TOOLS=ON > llama.log 2>&1
      cmake --build l -j 8 --target llama-mtmd-cli >> llama.log 2>&1 || { tail -20 llama.log; exit 1; }
      cp l/bin/llama-mtmd-cli "$bin/"; ./zc++ -O3 -std=c++17 -static -s -I"$WORK/llama.cpp/include" -I"$WORK/llama.cpp/ggml/include" "$HERE/os/src/llama_served.cpp" -o "$bin/llama-served" $(archives l libllama.a))
+  }
+  [ -f "$bin/lpac" ] || { # loads eSIMs. Only its text interface is built in: the modem and the web are reached through vela-cell
+    get https://codeload.github.com/estkme-group/lpac/tar.gz/c2fcf5e4b21c712d54e35a11da2ad9ad134fb821 lpac-2.3.0.tar.gz f3e92f08d10121cf3633cce66853ba1260eb5daa35c594f903cc2720fc11f9ee
+    rm -rf "$WORK/lpac"; mkdir -p "$WORK/lpac"; tar xzf "$CACHE/lpac-2.3.0.tar.gz" -C "$WORK/lpac" --strip-components=1; patch -s -d "$WORK/lpac" -p1 < os/src/lpac.patch
+    (cd "$WORK/lpac"; sed 's/@LPAC_VERSION@/v2.3.0/' src/version.h.in > src/version.h; zig cc -target aarch64-linux-musl -D_GNU_SOURCE -std=gnu99 -Os -static -s -Icjson -Ieuicc -Iutils -Idriver -Isrc -I. $(find cjson euicc utils src -name '*.c') driver/driver.c driver/apdu/stdio.c driver/http/stdio.c -o "$bin/lpac")
   }
   zig cc -target aarch64-linux-musl -O2 -static -s os/src/img2ascii.c -o "$bin/img2ascii" -lm
   zig cc -target aarch64-linux-musl -O2 -static -s os/src/tilemap.c -o "$bin/vela-tilemap" -lm
@@ -146,6 +151,16 @@ base() { # Alpine Linux with what the programs call; and a small one with crypts
     d=$(dirname "$(find /f -path "*WCN3990/hw1.0/board-2.bin*")"); mkdir -p /b/lib/firmware/ath10k/WCN3990/hw1.0; for f in board-2.bin firmware-5.bin; do if [ -f $d/$f.zst ]; then zstd -qdc $d/$f.zst; else cat $d/$f; fi > /b/lib/firmware/ath10k/WCN3990/hw1.0/$f; done
     ln -sf /run/resolv.conf /b/etc/resolv.conf; mkdir -p /b/models /b/var/vela /b/var/vault /b/var/lib/tqftpserv /b/usr/share/vela /b/etc/dropbear
     for i in "b base" "s sysroot" "r ram"; do set -- $i; tar -C /$1 -cf /w/$2.tar.new .; mv /w/$2.tar.new /w/$2.tar; done'
+}
+
+web() { # the browser's engine: Chromium without a window, one file on the data partition. vela-web locks it in when it starts it
+  [ -f "$OUT/web.sqsh" ] && return
+  say "Fetching the browser's engine"
+  box $ALPINE sh -ec 'mkdir -p /r/etc/apk; cp /etc/apk/repositories /r/etc/apk/; apk add -q --root /r --initdb --no-cache --no-scripts --keys-dir /etc/apk/keys chromium-headless-shell font-opensans icu-data-full ca-certificates-bundle
+    cd /r; rm -rf bin sbin usr/bin usr/sbin data dev etc/apk etc/pulse lib/apk proc run tmp usr/libexec var usr/lib/apk usr/lib/pipewire-0.3 usr/lib/spa-0.2 usr/lib/pkgconfig usr/lib/systemd usr/share/X11/locale usr/share/bash-completion usr/share/doc usr/share/gettext usr/share/glib-2.0 usr/share/locale usr/share/man usr/share/pipewire
+    find usr/lib/chromium/locales -type f ! -name "en-US*" -delete; mkdir -p data dev etc proc run tmp var/cache/fontconfig; rm -f etc/resolv.conf; ln -s /run/net/resolv.conf etc/resolv.conf; printf "127.0.0.1 localhost\n::1 localhost\n" > etc/hosts
+    printf "root:x:0:0::/:/bin/false\nweb:x:1500:1500::/data:/bin/false\n" > etc/passwd; printf "root:x:0:\nweb:x:1500:\n" > etc/group; chown -R 0:0 .; chmod 755 .; [ -x usr/lib/chromium/chromium-headless-shell ]; tar -cf /w/web.tar .'
+  box $TOOLS sh -ec 'mkdir /r; tar xf /w/web.tar -C /r; rm -f /out/web.new; mksquashfs /r /out/web.new -comp lz4 -Xhc -b 131072 -noappend -quiet -no-progress; mv /out/web.new /out/web.sqsh; rm /w/web.tar'
 }
 
 car() { # the link to a car's screen. It uses the base system's own OpenSSL, so it comes after that
@@ -180,11 +195,16 @@ private() { # what is yours: Wi-Fi, keys, addresses. Sealed for this one phone w
   [ -z "$(conf BACKUP_REPO)" ] || conf BACKUP_REPO > "$v/backup-repo"
 }
 
+engine() { # an update leaves the data partition alone, so the browser's engine is copied to the running phone
+  echo "For the browser, copy its engine once the phone is up (and again after a newer Chromium):"
+  echo "  ssh root@PHONE 'cat > /var/vela/web.new && mv /var/vela/web.new /var/vela/web.sqsh' < $OUT/web.sqsh"
+}
+
 system() {
   say "Packing the system"
   box $TOOLS sh -ec 'mkdir /r /o /x; tar xf /w/base.tar -C /r; dpkg-deb -x /cache/simplex-chat.deb /x; L=/usr/lib/aarch64-linux-gnu
     mkdir -p /o/usr/bin /o/usr/lib/simplex /o/usr/lib/glibc /o/usr/share/vela /o/models /o/lib/firmware; cp -r /os/rootfs/. /o/
-    cd /w/bin; cp ai-runtimed vela-* img2ascii whisper-mini llama-served llama-mtmd-cli ffmpeg /o/usr/bin/; cp /w/lib/libcactus.so /o/usr/lib/; cp -r /w/firmware/qcom /w/firmware/qca /o/lib/firmware/
+    cd /w/bin; cp ai-runtimed vela-* lpac img2ascii whisper-mini llama-served llama-mtmd-cli ffmpeg /o/usr/bin/; cp /w/lib/libcactus.so /o/usr/lib/; cp -r /w/firmware/qcom /w/firmware/qca /o/lib/firmware/
     cp /x/usr/bin/simplex-chat $L/libcrypto.so.3 $L/libz.so.1 $L/libgmp.so.10 $L/libm.so.6 /o/usr/lib/simplex/; cp $L/libc.so.6 $L/ld-linux-aarch64.so.1 /o/usr/lib/glibc/
     cp /cache/ggml-tiny.en-q5_1.bin /cache/qwen0.5b-q4km.gguf /o/models/; cp /cache/ggml-tiny-q5_1.bin /o/usr/share/vela/words.bin
     chmod -R u=rwX,go=rX /o; chmod 755 /o/init /o/usr/bin/* /o/usr/lib/simplex/simplex-chat /o/usr/lib/glibc/ld-linux-aarch64.so.1; cp -r /w/private/. /o/
@@ -194,7 +214,7 @@ system() {
 
 data() { # only for a first installation: the partition for settings and models, and the mark that asks the phone to make its encrypted vault
   say "Making the data partition"
-  box $TOOLS sh -ec 'mkdir -p /v/sysroot /v/models; tar xf /w/sysroot.tar -C /v/sysroot; cp /cache/mirage.cact /cache/smolvlm.gguf /cache/smolvlm-mmproj.gguf /v/models/; chown -R 0:0 /v; chmod -R go=rX /v/models
+  box $TOOLS sh -ec 'mkdir -p /v/sysroot /v/models; tar xf /w/sysroot.tar -C /v/sysroot; cp /cache/mirage.cact /cache/smolvlm.gguf /cache/smolvlm-mmproj.gguf /v/models/; cp /out/web.sqsh /v/; chown -R 0:0 /v; chmod -R go=rX /v/models
     mke2fs -q -t ext4 -L vela -d /v /var.img 3000M; img2simg /var.img /out/var.simg'
   python3 - "$OUT" <<'END'
 import struct, sys
@@ -237,9 +257,10 @@ flash() {
 [ $MODE = build ] || [ -n "$DRY" ] || phone # first of all: no long build for a phone that cannot take it
 [ -z "$DRY" ] || ! attached || phone
 serial; [ -n "$SERIAL" ] || die "Which phone is this for? Connect it in its bootloader, or put its serial number in DEVICE_SERIAL in .env."
-tools; kernel; firmware; models; programs; base; car; boot; private; system; [ $MODE = update ] || data
+tools; kernel; firmware; models; programs; base; web; car; boot; private; system; [ $MODE = update ] || data
 say "Built: $(cd "$OUT"; ls -1 boot.img rootfs.sqsh | tr '\n' ' ')in $OUT"
-[ $MODE != build ] || exit 0
+[ $MODE != build ] || { engine; exit 0; }
 [ -z "$DRY" ] || say "Would now run:"
 flash
 [ -n "$DRY" ] || say "Done. The first start takes about a minute longer. Keep secrets/ safe: it holds the key to the phone's data."
+[ $MODE != update ] || engine
