@@ -33,7 +33,7 @@ impl Ui {
         if c.esim && c.esims.len() > 1 { for (i, (on, n)) in c.esims.iter().enumerate() { y = self.row(y, if *on { "check" } else { "memory" }, n, if *on { "In use" } else { "On this phone. Tap to change to it" }, "", &if *on || !c.step.is_empty() { String::new() } else { format!("esimuse:{}", i + 1) }); } }
         y = self.row(y, "center_focus_strong", "Add an eSIM", "Point the camera at the code from your provider", "", "go:scan:esim");
         y = self.row(y, "tune", "Access point (APN)", "Only if your provider names one", if c.apn.is_empty() { "Automatic" } else { &c.apn }, "apn");
-        y = self.para(MX, y + 40, CW, &f().small, "Wi-Fi is used whenever it is there. Backups and map squares wait for Wi-Fi. The phone cannot make calls or send texts, emergency calls included.", FOG); self.end(y + 30)
+        y = self.para(MX, y + 40, CW, &f().small, "Wi-Fi is used whenever it is there. Backups and map squares wait for Wi-Fi. Texts are in Messages. The phone cannot make calls, emergency calls included.", FOG); self.end(y + 30)
     }
     fn row_info(&mut self, y: &mut i32, a: &str, b: &str, c: &str) { *y = self.row(*y, "sensors", if a.is_empty() { "Network" } else { a }, b, c, ""); }
 }

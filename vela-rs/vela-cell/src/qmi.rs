@@ -21,6 +21,8 @@ impl Qmi {
     }
     /// The next message, a sign the modem gives by itself included: (kind, number, values). Kind 2 is an answer, 4 a sign.
     pub fn hear(&self) -> Option<(u8, u16, u16, Tlvs)> { let mut b = vec![0u8; 16384]; let mut a = Addr::default(); let mut l = 12u32; let n = unsafe { recvfrom(self.s.as_raw_fd(), b.as_mut_ptr(), b.len(), 0, &mut a, &mut l) }; if n < 7 || a.port != self.to.port { return None; } let r = &b[..n as usize]; Some((r[0], u16le(r, 1), u16le(r, 3), parse(r))) }
+    /// How long `hear` waits.
+    pub fn patience(&self, sec: i64) { let tv = Timeval { sec, usec: 0 }; unsafe { setsockopt(self.s.as_raw_fd(), 1, 20, &tv, 16) }; }
     pub fn say(&mut self, msg: u16, body: &[u8]) -> bool { self.tx += 1; let mut m = vec![0]; m.extend(self.tx.to_le_bytes()); m.extend(msg.to_le_bytes()); m.extend((body.len() as u16).to_le_bytes()); m.extend(body); unsafe { sendto(self.s.as_raw_fd(), m.as_ptr(), m.len(), 0, &self.to, 12) >= 0 } }
     /// Asks and waits. An error is the modem's own number (value 2 of every answer), 0xffff for silence.
     pub fn ask(&mut self, msg: u16, body: &[u8], secs: u64) -> Result<Tlvs, (u16, Tlvs)> {

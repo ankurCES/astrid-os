@@ -1,12 +1,15 @@
-//! The phone's mobile side: `run` keeps mobile data as the owner wants it, `add` loads an eSIM, `use` changes to one that is there. The rest is for looking.
+//! The phone's mobile side: `run` keeps mobile data as the owner wants it, `add` loads an eSIM, `use` changes to one that is there, `text` sends a text message. The rest is for looking.
 mod data;
 mod esim;
 mod qmi;
+mod sms;
+mod texts;
 use qmi::*;
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let a: Vec<&str> = a.iter().map(|s| s.as_str()).collect(); let say = |r: Result<String, String>| match r { Ok(l) => println!("{}", l), Err(e) => { eprintln!("{}", e); std::process::exit(1); } };
     match a[..] {
-        ["run"] => data::run(),
+        ["run"] => { std::thread::spawn(|| sms::listen()); data::run() }
+        ["text", to] => { let mut t = String::new(); let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut t); say(sms::send(to, &t).map(|_| "sent".into())) }
         ["add"] | ["use", _] => { let _ = std::fs::write("/run/cell-busy", ""); std::thread::sleep(std::time::Duration::from_secs(3)); let r = if a[0] == "add" { esim::add() } else { esim::take(a[1].parse().unwrap_or(0)) }; if let Err(e) = &r { let _ = std::fs::write("/run/esim", format!("error={}\n", e)); } let _ = std::fs::remove_file("/run/cell-busy"); say(r) }
         ["set", kv] => if let Some((k, v)) = kv.split_once('=') { if ["on", "sim", "apn"].contains(&k) && !v.contains('\n') { data::choose(&[(k, v)]); } },
         ["esims"] => say(esim::profiles().map(|v| v.iter().map(|p| format!("{} {}", p.1, if p.2 { "in use" } else { "off" })).collect::<Vec<_>>().join("\n"))),

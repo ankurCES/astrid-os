@@ -3,7 +3,7 @@ use crate::{gfx::*, simplex::Chat, sys::*, ui::*};
 impl Ui {
     pub fn sx(&mut self, st: &St, key: &str) {
         let m = &st.sx; if let Some(c) = m.chats.iter().find(|c| !key.is_empty() && c.key == key) { return self.sxtalk(st, c); }
-        let y = self.page("Messages"); if m.me.is_empty() { // nobody yet, or on its way
+        let mut y = self.page("Messages"); let top = y; y = self.sms(st, y); if y > top { y = self.heading("SimpleX", y); } if m.me.is_empty() { // nobody yet, or on its way
             let mut y = self.para(MX, y, CW, &f().body, match m.link { "missing" => "SimpleX Chat is not on this phone.", "shut" => "The encrypted storage is not open, so messages cannot be read.", "new" => "Private messages with SimpleX Chat. There is no account and no phone number: people connect by scanning a code, and only the two of you can read what you write.\n\nChoose the name they will see. It can be anything.", _ => "One moment." }, FOG) + 30;
             if !m.why.is_empty() { y = self.note(y, "warning", "Not ready", &m.why) + 10; } if m.link == "new" { self.button(MX, y, CW, "Choose a name", "sxname", SIGNAL); y += 150; } else if m.link == "starting" || m.link.is_empty() { self.anim = true; self.busy_line(TOP); } return self.end(y); }
         let mut y = self.para(MX, y, CW, &f().body, &format!("You are {}", m.me), FOG) + 24; if m.link != "on" { self.anim = true; self.busy_line(TOP); } if !m.why.is_empty() { y = self.note(y, "warning", "Not done", &m.why) + 10; }
@@ -13,7 +13,7 @@ impl Ui {
             if c.new > 0 { self.tone = SIGNAL; } y = self.row(y, icon, name, &sub, &if c.new > 0 { format!("{} new", c.new) } else { when_short(c.t) }, &if c.state == "link" { format!("go:sxcode:{}", c.key) } else { format!("go:sx:{}", c.key) }); }
         if m.chats.is_empty() && m.link == "on" { y = self.para(MX, y + 10, CW, &f().body, "Nobody yet. Show your code to someone who has SimpleX Chat, scan theirs, or use a link they sent you.", FOG) + 20; }
         y = self.heading("More", y); y = self.row(y, "group", "New group", "", "", "sxgroup"); y = self.row(y, "link", "My permanent address", if m.address.is_empty() { "Off. With it, people can ask to connect at any time" } else { "Anyone who has it can ask to connect" }, if m.address.is_empty() { "" } else { "On" }, "sxaddr"); y = self.row(y, "delete", "Remove SimpleX from this phone", "Deletes your profile and every message here", "", "sxforget");
-        y = self.para(MX, y + 24, CW, &f().small, "Messages go through SimpleX's servers, which cannot read them. They are kept in this phone's encrypted storage. Astrid does not read them, and they are never backed up.", FOG); self.end(y + 20)
+        y = self.para(MX, y + 24, CW, &f().small, "SimpleX messages go through its servers, which cannot read them. They are kept in this phone's encrypted storage. Astrid does not read them, and they are never backed up.", FOG); self.end(y + 20)
     }
     /// Someone who wants to connect: who, what they wrote with it, and the two answers.
     fn sxask(&mut self, y: i32, c: &Chat) -> i32 { let y = self.note(y, "person_add", &c.name, &if c.last.is_empty() { "Would like to connect with you".into() } else { format!("Would like to connect with you, and writes: {}", f().small.seen(&c.last)) }); self.button(MX, y, 476, "Accept", &format!("sxaccept:{}", c.key), SIGNAL); self.button(MX + 492, y, 476, "Decline", &format!("sxreject:{}", c.key), SLAB); y + 160 }

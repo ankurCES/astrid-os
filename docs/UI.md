@@ -102,6 +102,7 @@ from the IEEE list; only makers whose products are nearly all of one kind). It i
 | The same for the area kept ahead of time, and the view of both from far away. Not in the backup | `/var/vault/maps/area/`, `/var/vault/maps/far/` |
 | The certificate shown to cars, made on the phone | `/var/vela/car/` |
 | SimpleX profile and messages | `/var/vault/SimpleX/` |
+| Texts, one file for each number (its name is the number in hex), and until when each was read. Not in the backup | `/var/vault/Texts/` |
 | The backup's key, its log and its git folder | `/var/vault/Backup/` |
 | Where home is, from a satellite fix only | `/var/vault/home-at` |
 | Photos | `/var/vault/Pictures/` |
@@ -224,6 +225,18 @@ the IPA: `rmnet_ipa0` is the hardware, `rmnet0` on it is channel 1 (raw IP, QMAP
 - **Testing without losing the phone:** stop `vela-wifi` and `wpa_supplicant` with `kill -STOP`, take `wlan0` down, and have a background job undo both.
 - By hand: `vela-cell` (state), `slots`, `esims`, `lpac chip info`, `raw <service> <message> <number=hex>` for one question to the modem.
 
+## Texts (SMS)
+They sit at the top of Messages (`sms.rs`) once mobile data is on or a text is there. `vela-cell run` also listens for them, awake or with the screen off.
+- **Coming in.** As it starts, the modem hands texts to whoever listens and keeps none. `vela-cell/src/sms.rs` tells it to keep them in its memory and to say so (service 5,
+  message 0x32). Each is fetched, its pieces are joined, and it is written through to `/var/vault/Texts`. Only then is the modem's copy deleted. While the encrypted storage is
+  shut, texts wait in the modem. One that lacks a piece is shown after an hour with "…" in the gap. `/run/texts` changes whenever there is something new to show.
+- **Going out.** `vela-cell text <number>` takes the words from stdin, where no list of programs shows them. It says "sent" once the network took the text, not when it arrived.
+- **The format** (3GPP 23.040) is in `vela-cell/src/texts.rs`, which `vela-gfx` uses too. 160 letters fit into one text, 70 when one of them is outside the network's alphabet (a "`" or an emoji does
+  it). Ten digits are taken for a North American number.
+- **Links** are only opened from a row that names the site. The browser opens them.
+- **Not yet:** pictures and group messages (MMS) arrive only as a line that says so. There are no names for numbers. Mobile data has to be on, because the modem falls back to the tray at every start.
+- **Measured** with Tello: "BALANCE" to 800 was taken in about 1 second, the answer was on the screen after 5. Texts to 911 were never tested. With no network the text is marked "not sent" at once.
+
 ## Starting up
 
 The boot animation ("first light", `vela-rs/boot-splash`) runs in the initramfs from 1.7 s after the kernel starts. A gold
@@ -232,9 +245,9 @@ the ground where the grid of the Home map wakes. Then the mark glides to where H
 position and the camera are copied from `scene.rs` (`block`): move Astrid there, and `HOME` and `ground` must follow (a test
 checks the sums). `killall boot-splash` means "finish and hand over"; the rootfs `init` sends it and waits at most 3 s.
 
-Installed: `build/boot_b-2026-12-25.img` on `boot_b`, since 2026-12-26 `build/rootfs-2026-12-26a.sqsh` on `system_b` (both read back from the phone).
+Installed: `build/boot_b-2026-12-25.img` on `boot_b`, since 2026-12-26 `build/rootfs-2026-12-26b.sqsh` on `system_b` (both read back from the phone).
 The phone makes a new SSH key at every start; compare it over USB (`dropbearkey -y -f /run/ssh/hostkey`) before trusting it.
-The way back is `build/rootfs-2026-12-25d.sqsh` on `system_b`, with `fastboot flash`; it has no browser and no choice between eSIMs, the rest is the same. The image's own `init` is older than the one in `os/rootfs`: add changes to it, never copy the file over it.
+The way back is `build/rootfs-2026-12-26a.sqsh` on `system_b`, with `fastboot flash`; it does not show texts, the rest is the same. The image's own `init` is older than the one in `os/rootfs`: add changes to it, never copy the file over it.
 What is installed can be read back from the running phone: `system_b` is a squashfs whose length is the 8 bytes at offset 40, rounded up to 4096.
 The bootloader takes one try away with every start and gives up on a slot at none, unless it is marked good. `init` runs
 `vela-gfx good` (`slot.rs`) after a minute of living screen: one bit in the partition table, written to the backup copy first.
@@ -254,7 +267,7 @@ Never read `/sys/kernel/debug/gpio`: it touches protected pins and one core hang
 of state. `main.rs` loop, touch, actions. `sys.rs` phone state and Wi-Fi. `radio.rs` Bluetooth, NFC, towers,
 suspicious devices. `kinds.rs` what a thing is and how it looks. `mesh.rs` the Meshtastic link: Bluetooth, pairing, protocol, QR invites. `world.rs` feeds.
 `memory.rs` the record and the orb. `detail.rs` and `facts.rs` the page about one thing. `drive.rs` wardriving. `streets.rs` street maps from OpenStreetMap.
-`sound.rs` and `ear.rs` the sound map. `words.rs` the word cloud. `simplex.rs` and `simplexui.rs` private messages. `backup.rs` and `backup.sh` the backup. `car.rs` the car screen. `lock.rs` the screen lock. `usb.sh` the USB drive. `card.rs` cards.
+`sound.rs` and `ear.rs` the sound map. `words.rs` the word cloud. `simplex.rs` and `simplexui.rs` private messages. `sms.rs` texts. `backup.rs` and `backup.sh` the backup. `car.rs` the car screen. `lock.rs` the screen lock. `usb.sh` the USB drive. `card.rs` cards.
 `cargo test -p vela-gfx --target aarch64-apple-darwin` draws every screen on the Mac into `$VELA_SHOTS`, and
 runs the mesh link against a made-up radio, and reads back codes that were turned, blurred and shaded. The camera is its own program, `vela-camview`. Fonts are rebuilt with `vela-gfx/fonts.py`.
 

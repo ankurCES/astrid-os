@@ -16,7 +16,7 @@ An operating system that turns an old phone into a quiet field instrument. It li
 
 | Part | Runs on | Does |
 | --- | --- | --- |
-| **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
+| **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; a web browser and sign-in pages of open Wi-Fi; mobile data over eSIM or SIM and text messages; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
 | **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map, search in plain words, patterns, cameras, hand and wristband control |
 | **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
 
@@ -80,7 +80,7 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | Works | Does not |
 | --- | --- |
-| Screen, touch, buttons, both cameras (autofocus on the rear one), microphone, speaker, Wi-Fi, Bluetooth, NFC reading, GPS, hearing mobile towers, a web browser, sign-in pages of open Wi-Fi, mobile data over an eSIM (tested with Tello and BetterRoaming; the chip refuses some others) or a SIM card (untested), charging, USB | Calls, texts, vibration, fingerprint reader |
+| Screen, touch, buttons, both cameras (autofocus on the rear one), microphone, speaker, Wi-Fi, Bluetooth, NFC reading, GPS, hearing mobile towers, a web browser, sign-in pages of open Wi-Fi, mobile data over an eSIM (tested with Tello and BetterRoaming; the chip refuses some others) or a SIM card (untested), text messages (no pictures or group messages), charging, USB | Calls, picture and group messages, vibration, fingerprint reader |
 
 The installer refuses every other phone: the images would not start there.
 
@@ -294,6 +294,8 @@ The key opens this one repository only. The phone asks GitHub first whether stra
 | --- | --- |
 | **Home network** | Open a network's page and press "Make this home". It then carries the home sign everywhere |
 | **Meshtastic radio** | Switch the radio on, open Mesh, choose it, type the six digits its display shows. Only one device can be connected to a radio at a time, so quit the Meshtastic app on other phones |
+| **Text messages** | Needs mobile data. Open Messages, tap "New text", type the number, then the text. New ones show on Home |
+|  | Texts are kept only in the phone's encrypted vault, one file per number, and are never sent to Astrid, into Memory or into your backup. No pictures or group texts |
 | **SimpleX messages** | Open Messages, choose a name. Scan the other person's code or show yours. No account, no number |
 | **Offline map** | Settings, "Offline map": 15, 30 or 60 miles around you. See [Offline maps](#offline-maps) |
 | **Car screen** | Settings, "Car screen". See [Car screen](#car-screen) |
