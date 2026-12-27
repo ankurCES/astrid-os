@@ -214,6 +214,12 @@ Window {
         id: leave; property bool wanted: false; visible: root.projecting && wanted; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 * root.u } text: "Leave projector mode"; onPressed: root.projecting = false
         Timer { id: rest; interval: 3000; onTriggered: leave.wanted = false }
     }
+    Column { // devices on USB besides the phone, and what they hear
+        z: 6; visible: !root.projecting && !root.touching && root.page === "world"; anchors { right: parent.right; rightMargin: 30; bottom: parent.bottom; bottomMargin: 136 } spacing: 6
+        Repeater { model: deck.gear; Row { required property var modelData; anchors.right: parent.right; spacing: 9
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: modelData.alert ? "#f0686c" : "#62e08c"; SequentialAnimation on opacity { running: modelData.busy; loops: Animation.Infinite; alwaysRunToEnd: true; NumberAnimation { to: 0.2; duration: 400 } NumberAnimation { to: 1; duration: 400 } } }
+            Label { text: modelData.name; color: root.paper } Label { text: modelData.text; color: modelData.alert ? "#f0686c" : root.fog } Label { visible: modelData.battery >= 0; text: modelData.battery + "%"; color: root.mist } } }
+    }
     Item { // what you can do
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; leftMargin: 30; rightMargin: 30 } height: 34; visible: !root.projecting && !root.touching && root.page === "world"
         Row { id: moves; spacing: 8

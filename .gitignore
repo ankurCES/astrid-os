@@ -45,6 +45,7 @@ youtube*.conf
 !/deck/screen/astrid-screen.apk
 /deck/hands
 /deck/band/*.app/
+/cardputer/.pio/
 
 # --- what the phone has collected -------------------------------------------
 /Drives/

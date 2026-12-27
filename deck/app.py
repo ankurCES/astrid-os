@@ -7,7 +7,7 @@ from PyQt6.QtGui import QFont, QFontDatabase, QGuiApplication, QMouseEvent, QVec
 from PyQt6.QtQml import QQmlApplicationEngine
 from PyQt6.QtQuick import QQuickWindow  # noqa: F401  so that the window is known as one
 from PyQt6.QtQuick3D import QQuick3D, QQuick3DGeometry
-import band, explore, eyes, intel, link, live, mind, nebula, town, wigle
+import band, explore, eyes, gear, intel, link, live, mind, nebula, town, wigle
 
 HERE = Path(__file__).parent
 LAYERS = [('town', 'Buildings with signals', 0x8C94A8), ('wifi', 'Wi-Fi networks', 0x82A9F2), ('cell', 'Mobile towers', 0x9FB0CC), ('device', 'Bluetooth devices', 0xF6E37E), ('sound', 'Sound', 0xE0508C), ('moment', 'Moments', 0xF2F2F3), ('photo', 'Photos', 0xF2F2F3), ('words', 'Words', 0xFF7DB4), ('sky', 'Satellites and aircraft', 0xC9D3E6)]
@@ -26,15 +26,15 @@ class Geo(QQuick3DGeometry):
 
 
 class Deck(QObject):
-    frame, told, changed, made, news, read = pyqtSignal(), pyqtSignal(), pyqtSignal(), pyqtSignal(object), pyqtSignal(str, str), pyqtSignal(object)
+    frame, told, changed, made, news, read = pyqtSignal(), pyqtSignal(), pyqtSignal(), pyqtSignal(object), pyqtSignal(str, str), pyqtSignal(object); there = pyqtSignal(list)
 
     def __init__(self, start=0.0, online=True, files=()):
         super().__init__(); self.geo = {k: Geo() for k in ('streets', 'town', 'wifi', 'cell', 'sound', 'bars', 'moment', 'device', 'track', 'sky')}; self.world = None
         self.s, self.playing, self.speed, self.mode, self.all, self.hidden, self.projector = start, True, 1.0, 'walk', False, False, False
         self.eye_, self.look_, self.yaw, self.pitch, self.high, self.heading, self.keys = np.array([0, 90, 200.0]), np.zeros(3), 0.0, 0.0, 74.0, None, set(); self.size = (1440, 900); self.fly_yaw, self.fly_pitch = 0.0, -0.3
         self.t, self.pace_, self.hud_, self.labels_, self.chosen_, self.way, self.state, self.on, self.sky_i, self.sky_names, self.beat = 0.0, 40.0, {}, [], {}, '', 'Starting' if online else 'Offline', {k: True for k, *_ in LAYERS}, -1, [], 0.0
-        self.on['town'] = link.settings().get('buildings', False); self.online = online; self.made.connect(self.take); self.news.connect(self.heard); self.read.connect(self.unfold); self.survey, self.note = None, ''; self.open(files) if files else self.build(); self.link = link.Link(self.news.emit, lambda: self.survey or self.build())
-        if online: self.link.start()
+        self.on['town'] = link.settings().get('buildings', False); self.online = online; self.made.connect(self.take); self.news.connect(self.heard); self.read.connect(self.unfold); self.survey, self.note = None, ''; self.open(files) if files else self.build(); self.link = link.Link(self.news.emit, lambda: self.survey or self.build()); self.gear_, self.watch = [], gear.Gear(self.there.emit, lambda: self.survey or self.build()); self.there.connect(self.met)
+        if online: self.link.start(); self.watch.start()
 
     # --- data
     def build(self): threading.Thread(target=self.make, daemon=True).start()
@@ -46,6 +46,7 @@ class Deck(QObject):
         try: self.on['town'] and town.fetch(homes, w.squares) and self.made.emit(new())  # somewhere new: its buildings are fetched once and kept
         except Exception as e: print(f'No new buildings: {type(e).__name__} {e}', file=sys.stderr)  # without internet the rest works all the same; the next sync tries again
     def heard(self, way, text): self.way, self.state = way, text; self.told.emit()
+    def met(self, there): self.gear_ = there; self.told.emit()
     @pyqtSlot(list)
     def open(self, files):
         """WiGLE files, from the button, dropped on the window or named at the start. They are shown instead of your own data, never together with it."""
@@ -211,6 +212,7 @@ class Deck(QObject):
     status = pyqtProperty('QVariantMap', lambda s: dict(way='file' if s.survey else s.way, text=s.note or (s.survey.text if s.survey else s.state), survey=bool(s.survey), playing=s.playing, speed=s.speed, mode=s.mode, all=s.all, hidden=s.hidden, projector=s.projector, on=s.on), notify=told)
     layers = pyqtProperty('QVariantList', lambda s: [dict(key=k, name=n, tint=tint(c)) for k, n, c in LAYERS], constant=True)
     credit = pyqtProperty(str, lambda s: town.CREDIT, constant=True)
+    gear = pyqtProperty('QVariantList', lambda s: s.gear_, notify=told)  # devices on USB besides the phone
     empty = pyqtProperty(bool, lambda s: s.world is None or s.world.empty, notify=changed)
     loading = pyqtProperty(bool, lambda s: s.world is None, notify=changed)
     def line_(self):

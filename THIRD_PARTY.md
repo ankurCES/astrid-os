@@ -12,7 +12,7 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 | Root certificate of the mobile industry for eSIM servers | `vela-rs/vela-cell/gsma-ci.crt` | GSM Association | Public certificate |
 | stb_image | `os/src/stb_image.h` | Sean Barrett and others | Public domain or MIT |
 | Kinesis | `deck/band/kinesis/` | [callbacked](https://github.com/callbacked/kinesis) and contributors | MIT, `deck/band/kinesis/LICENSE` |
-| Schibsted Grotesk | `deck/fonts`, `vela-rs/vela-gfx/fontsrc` | Schibsted | SIL Open Font License 1.1 |
+| Schibsted Grotesk | `deck/fonts`, `vela-rs/vela-gfx/fontsrc`, `cardputer/assets` | Schibsted | SIL Open Font License 1.1 |
 | JetBrains Mono | `deck/fonts`, `vela-rs/vela-gfx` | JetBrains | SIL Open Font License 1.1 |
 | Material Icons | Drawn into the phone's icon font | Google | Apache-2.0 |
 | YAMNet, sound recognition | `vela-rs/vela-gfx/ear.bin`, `ear.txt` | Google | Apache-2.0 |
@@ -51,6 +51,19 @@ The hand control was built after reading [air-gestures](https://github.com/896kb
 | [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) | GPL-3.0 or commercial. Whoever passes on the app together with PyQt6 has to follow the GPL for the whole, or buy a licence |
 | [NumPy](https://numpy.org), [scikit-learn](https://scikit-learn.org) | BSD-3-Clause |
 | [blinkpy](https://github.com/fronzbot/blinkpy) | MIT. Not made or supported by Blink |
+
+## Cardputer
+
+PlatformIO fetches these when you build `cardputer/`.
+
+| Part | Licence |
+| --- | --- |
+| [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 2.0.17 | LGPL-2.1, its ESP-IDF parts Apache-2.0 |
+| [M5Cardputer](https://github.com/m5stack/M5Cardputer), [M5Unified](https://github.com/m5stack/M5Unified), [M5GFX](https://github.com/m5stack/M5GFX) | MIT, M5GFX also FreeBSD |
+| [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) | Apache-2.0 |
+| [RadioLib](https://github.com/jgromes/RadioLib) | MIT |
+
+How a mesh packet begins was learned from the public documentation of [Meshtastic](https://meshtastic.org). None of its code is used. Meshtastic is a trademark of Meshtastic LLC, which has no part in this project.
 
 ## Data from the network
 

@@ -10,13 +10,14 @@ An operating system that turns an old phone into a quiet field instrument. It li
 
 *All pictures here come from the real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
 
-**Contents:** [What it is](#what-it-is) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
+**Contents:** [What it is](#what-it-is) · [Latest updates](#latest-updates) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Cardputer](#cardputer) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
 
 ## What it is
 
 | Part | Runs on | Does |
 | --- | --- | --- |
 | **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; a web browser and sign-in pages of open Wi-Fi; mobile data over eSIM or SIM and text messages; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
+| **Astrid Cardputer** | M5Stack Cardputer-Adv with the Cap LoRa-1262 | A pocket companion with keys: maps Wi-Fi as you travel, hears Bluetooth, mesh radios and the 902 to 928 MHz band, finds its place by satellite, measures loudness. The deck collects it all over USB |
 | **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map, search in plain words, patterns, cameras, hand and wristband control |
 | **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
 
@@ -24,6 +25,8 @@ An operating system that turns an old phone into a quiet field instrument. It li
 flowchart LR
   A[Around you<br>Wi-Fi, Bluetooth, towers,<br>satellites, aircraft, sound] -->|only listens| P[Phone<br>Astrid OS]
   P -->|USB cable| D[Mac<br>Astrid Deck]
+  A -->|only listens| K[Cardputer]
+  K -->|USB cable| D
   P -->|your private GitHub repository| D
   D -->|adb on your network| T[TV or projector<br>Astrid Screen]
   P -.->|USB cable, experimental| C[Car<br>its own screen]
@@ -41,6 +44,15 @@ This is the rule the project is built on, not a setting.
 - **It warns.** It recognises hacking tools, trackers and copied networks near you.
 
 Logging networks, listening for words and taking pictures are regulated differently from place to place. You are responsible for following the law where you are. What you collect shows where you have been: treat it as private.
+
+## Latest updates
+
+| When | What is new |
+| --- | --- |
+| 2026-12-26 | **Astrid Cardputer**: a second device — M5Stack Cardputer-Adv with the Cap LoRa-1262 (Wi-Fi, Bluetooth, mesh, satellites, sound), handing its data to the deck over USB. Firmware ready to flash: [cardputer/firmware-2026-12-26.bin](cardputer/firmware-2026-12-26.bin) |
+| 2026-12-25 | Text messages over the modem (kept only in the phone's vault); a web browser and sign-in pages of open Wi-Fi; mobile data and eSIM; rear-camera autofocus; the deck as a Mac app of its own |
+| 2026-12-24 | Offline street maps (visited for good, area around you, whole states); Astrid on a car's screen; WiGLE surveys in the deck; screen lock with passcode, pattern or cube; USB shell only while unlocked |
+| 2026-12-23 | The HUD redesign, perception layer (radio, sound, words, world, mesh), the reproducible installer with sealed keys, the deck, TV app and band |
 
 ## Screens
 
@@ -72,7 +84,26 @@ Logging networks, listening for words and taking pictures are regulated differen
 | **Aircraft** | **Sound** |
 | ![Aircraft](docs/images/car-sky.jpg) | ![Sound level](docs/images/car-sound.jpg) |
 
+### Cardputer
+
+| Home | Drive | Networks |
+| --- | --- | --- |
+| ![Everything it hears around you](docs/images/cardputer-home.jpg) | ![A drive with its way](docs/images/cardputer-drive.jpg) | ![Wi-Fi networks nearby](docs/images/cardputer-networks.jpg) |
+| **Mesh** | **Sky** | **Sound** |
+| ![Mesh radios heard](docs/images/cardputer-mesh.jpg) | ![Satellites overhead](docs/images/cardputer-sky.jpg) | ![How loud it is](docs/images/cardputer-sound.jpg) |
+
 ## Supported devices
+
+| Device | State |
+| --- | --- |
+| **Google Pixel 3a** (`sargo`) | Runs Astrid OS. In daily use |
+| **M5Stack Cardputer-Adv** with the **Cap LoRa-1262** (LoRa and satellites) | Runs [Astrid Cardputer](#cardputer). New |
+| Android TV or an Anker Nebula projector | Runs the [TV app](#tv-app) |
+| Meshtastic radio with Bluetooth (tested: Heltec V3) | Connects to the phone |
+
+Other small devices can join over the same cable and the same few lines of text: [docs/DEVICES.md](docs/DEVICES.md).
+
+### The phone
 
 | Phone | Code name | State |
 | --- | --- | --- |
@@ -440,6 +471,49 @@ For the cube you remember 4 to 6 places in order, and a number to add. If your p
 
 Set it up while parked and keep your eyes on the road.
 
+## Cardputer
+
+For the M5Stack **Cardputer-Adv** with the **Cap LoRa-1262** on its back. Without the cap it still hears Wi-Fi and Bluetooth and measures sound, but has no place to put them.
+
+**Install it.** You need [PlatformIO](https://platformio.org/install/cli) (`pio`) and about 600 MB of Espressif's build tools (2.5 GB unpacked), which it fetches the first time. This replaces what is on the Cardputer. Copy that first if you want it back:
+
+1. Switch the Cardputer off, hold **G0**, connect it by USB, let go. It now waits for a program, its screen stays dark.
+2. Keep what is on it, 8 MB, about two minutes. The file can hold your keys and passwords:
+
+   ```bash
+   mkdir -p build && pio pkg exec -p platformio/tool-esptoolpy -- esptool.py --chip esp32s3 --baud 921600 --after no_reset read_flash 0 0x800000 build/cardputer-before.bin
+   ```
+
+3. Install. Later versions go on with the same command without `--first`, with nothing to hold, and what it has collected stays:
+
+   ```bash
+   cardputer/install.sh --first
+   ```
+
+To go back: step 1, then the same line with `write_flash 0 build/cardputer-before.bin` in place of `read_flash` and what follows.
+
+**Use it.** The arrow keys <kbd>,</kbd> <kbd>/</kbd> change the page and <kbd>;</kbd> <kbd>.</kbd> scroll, <kbd>1</kbd> to <kbd>9</kbd> jump, <kbd>`</kbd> goes home.
+
+| Page | Shows |
+| --- | --- |
+| 1 Home | Everything heard, near the mark when it is strong |
+| 2 Drive | <kbd>Enter</kbd> starts and stops mapping Wi-Fi. It begins once satellites are found, and goes on after a restart |
+| 3 Wi-Fi, 4 Bluetooth | What is near, strongest first. Hacking tools in red |
+| 5 Mesh | Meshtastic radios heard on LongFast, with the name they announce. It never reads messages |
+| 6 Airwaves | How busy 902 to 928 MHz is, now and over the last seconds |
+| 7 Sky | Satellites, position quality, height, speed |
+| 8 Sound | Loudness. <kbd>Enter</kbd> adds it to the sound map; <kbd>[</kbd> and <kbd>]</kbd> correct the scale |
+| 9 This device | Battery, space, level |
+
+**Sync it.** Plug it into the Mac while the deck runs. The deck says what it hears, sets its clock and fetches everything new into the same map as the phone's data. It keeps its data on a microSD card in a folder `Astrid`, or in 5 MB inside, enough for some tens of thousands of networks. Files the deck has are only removed when space runs low.
+
+- The deck draws one way through time for everything it gets. Carry the phone and the Cardputer together, or map with one of them.
+- It hears 2.4 GHz only, as its chip does. The phone also maps 5 GHz.
+- The first position can take some minutes under open sky, and rarely comes indoors.
+- In Europe set `MESH_HZ=869525000` in `cardputer/platformio.ini`.
+- It sends nothing: Wi-Fi and Bluetooth scan passively, the LoRa radio never leaves receive, the infrared lamp is unused, and it joins no network.
+- Its files are not encrypted. Whoever holds the Cardputer or its card can read where you have been.
+
 ## Desktop app
 
 ```bash
@@ -451,6 +525,7 @@ deck/run.sh
 ```
 
 - **Phone on USB:** the app finds it, checks that it is yours and fetches everything new, pictures included.
+- **Cardputer on USB:** the same, and it shows live what the [Cardputer](#cardputer) hears. This works beside the phone.
 - **Phone away:** it reads the backup repository with your computer's own `git` sign-in. It learns the repository's name from the phone the first time, or from `settings.json` ([example](examples/desktop/settings.json.example)).
 - **Projector or second screen:** press `P`, or start with `deck/run.sh --projector`. Names are hidden there.
 - **Buildings:** switch on "Buildings with signals" at the top right. The outlines are fetched from Overture Maps for the squares you walked through.
@@ -545,6 +620,8 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 | The car shows nothing | It must have Android Auto by cable, and "Car screen" must be on before you connect. Look at that page on the phone: it says what happened, or that the car wants Google's certificate |
 | The offline map stands still | It fetches on Wi-Fi only, and only while charging or above 30% battery. The public server is sometimes busy; the phone waits and asks again |
 | The deck does not find the phone | Use a data cable and give the phone a minute after starting. The SSH key in `.env` must be this computer's |
+| The deck does not find the Cardputer | Use a data cable and switch it on. Page 9 says "Deck: Connected" when they talk. A Cardputer with other software needs [installing](#cardputer) first |
+| The Cardputer finds no satellites | Under open sky, cap up, for some minutes. Page 9 counts packets and page 7 satellites; "No receiver" means the cap is not seated: switch off, then press it on |
 | The TV refuses the connection | Switch debugging off and on, run `adb connect` again, accept the question on the TV |
 
 ## How it is built
@@ -554,10 +631,11 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 | [`install.sh`](install.sh) | Builds everything and installs the phone |
 | [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills, a simulated car for tests |
 | [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display, `vela-car` sends pictures to a car |
+| [`cardputer/`](cardputer) | The Cardputer's program, in C++. `test.sh` checks its logic without the device |
 | [`deck/`](deck) | The desktop app, in Python and QML. `screen/` is the TV app, `band/` the wristband reader |
 | [`bin/`](bin) | Small tools for your computer |
 | [`examples/`](examples) | Every settings file with example values |
-| [`docs/`](docs) | [Look and parts of the OS](docs/UI.md), [desktop app](docs/DECK.md), [offline maps](docs/MAPS.md), [remote commands](docs/GRID.md), and the notes from getting it to run |
+| [`docs/`](docs) | [Look and parts of the OS](docs/UI.md), [desktop app](docs/DECK.md), [offline maps](docs/MAPS.md), [other devices](docs/DEVICES.md), [remote commands](docs/GRID.md), and the notes from getting it to run |
 
 **How the phone starts:** Google's bootloader starts `boot_b`: a mainline Linux 6.11.3 kernel and a small first-start system that shows the animation. That mounts `system_b` (Alpine Linux, squashfs, read-only), then the settings (`system_a`) and the encrypted vault (`userdata`, LUKS2). `vela-gfx` draws the interface without a window system.
 

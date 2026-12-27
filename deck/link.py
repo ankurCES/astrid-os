@@ -23,11 +23,15 @@ def join(old, new, name):
     return b'\n'.join(dict.fromkeys(old.splitlines() + new.splitlines())) + b'\n'
 
 
+LOCK = threading.RLock()  # the phone and other devices (gear.py) are read at the same time, and may bring lines for the same file
+
+
 def keep(name, new):
     """Stores one file and says whether that changed anything."""
-    p = DATA / name; old = p.read_bytes() if p.exists() else b''; both = join(old, new, name)
-    if both == old: return False
-    p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(p.name + '.new'); t.write_bytes(both); t.replace(p); return True
+    with LOCK:
+        p = DATA / name; old = p.read_bytes() if p.exists() else b''; both = join(old, new, name)
+        if both == old: return False
+        p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(p.name + '.new'); t.write_bytes(both); t.replace(p); return True
 
 
 def run(*cmd, **kw): return subprocess.run(cmd, capture_output=True, timeout=kw.pop('timeout', 60), **kw)
@@ -107,11 +111,12 @@ def from_github(say=lambda *_: None):
 
 
 def settings(**new):
-    p = HOME / 'settings.json'
-    try: s = json.loads(p.read_text())
-    except (OSError, ValueError): s = {}
-    if new and {**s, **new} != s: s.update(new); p.write_text(json.dumps(s, indent=1))
-    return s
+    with LOCK:
+        p = HOME / 'settings.json'
+        try: s = json.loads(p.read_text())
+        except (OSError, ValueError): s = {}
+        if new and {**s, **new} != s: s.update(new); p.write_text(json.dumps(s, indent=1))
+        return s
 
 
 class Link(threading.Thread):
