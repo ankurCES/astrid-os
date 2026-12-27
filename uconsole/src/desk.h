@@ -1,0 +1,76 @@
+// What the uConsole adds to the listening program: its mobile module, which hears towers and satellites, and an answer to everything the Deck's screens ask (deck/station.py).
+// The module only listens. No SIM card is needed for that, and it is never told to call, write or go online.
+#pragma once
+#include <pwd.h>
+
+// ---- towers. The words are those of the SIM7600's "AT+CPSI?"
+struct Cell { string id, kind, name, band; int dbm = -140, chan = 0; uint32_t seen = 0; }; vector<Cell> cells; vector<string> operators; string modem_is = "Off", modem_name, sim = ""; string operator_; bool here_now = false;
+inline vector<string> split(const string &s, char c) { vector<string> v; for (size_t i = 0, j; i <= s.size(); i = j + 1) { j = std::min(s.find(c, i), s.size()); v.push_back(s.substr(i, j - i)); } return v; }
+inline bool tower(const string &l, Cell &c) {
+  size_t p = l.find("+CPSI: "); if (p == string::npos) return false; vector<string> f = split(l.substr(p + 7), ','); while (f.size() && f.back().size() && isspace((u8)f.back().back())) f.back().pop_back(); if (f.size() < 7 || f[1] != "Online" || f[2].find('-') == string::npos) return false;
+  size_t d = f[2].find('-'); auto n = [&](size_t i) { return i < f.size() ? (long)strtol(f[i].c_str(), 0, 0) : 0L; }; c.kind = f[0] == "LTE" ? "LTE" : f[0] == "WCDMA" ? "WCDMA" : f[0] == "GSM" ? "GSM" : ""; if (c.kind.empty() || !n(4)) return false;
+  c.id = f[2].substr(0, d) + f[2].substr(d + 1) + "_" + std::to_string(n(3)) + "_" + std::to_string(n(4)); c.name = f[2];
+  if (c.kind == "LTE") { if (f.size() < 12) return false; c.band = f[6].find("BAND") != string::npos ? "Band " + f[6].substr(f[6].find("BAND") + 4) : ""; c.chan = n(7); c.dbm = n(11) / 10; } // written in tenths
+  else if (c.kind == "WCDMA") { if (f.size() < 11) return false; c.band = f[5]; c.chan = n(7); c.dbm = -std::abs(n(10)); } else { c.band = f[5]; c.chan = n(5); c.dbm = n(6); }
+  return c.dbm < -20 && c.dbm > -150;
+}
+/// The networks in the answer to "AT+COPS=?": +COPS: (1,"Name","Short","310260",7),(...),,(0-4),(0-2)
+inline vector<string> around(const string &l) { vector<string> v; for (size_t i = l.find("(");
+  i != string::npos; i = l.find("(", i + 1)) { vector<string> f = split(l.substr(i + 1, l.find(')', i) - i - 1), ','); if (f.size() < 4 || f[1].size() < 2 || f[1][0] != '"') continue; auto q = [](string s) { s.erase(std::remove(s.begin(), s.end(), '"'), s.end()); return clean(s); }; string n = q(f[1]).size() ? q(f[1]) : q(f[3]); if (n.size() && !std::count(v.begin(), v.end(), n)) v.push_back(n); } return v; }
+/// One order to the module and all it says to it.
+inline string at(int f, const string &cmd, int wait = 3000) { tcflush(f, TCIFLUSH); string m = cmd + "\r", o; if (write(f, m.data(), m.size()) != (ssize_t)m.size()) return ""; uint32_t t = ms(); char b[512]; while (ms() - t < (uint32_t)wait && !quit_) { pollfd p{f, POLLIN, 0}; if (poll(&p, 1, 200) <= 0) continue; ssize_t n = read(f, b, sizeof b); if (n <= 0) return ""; o.append(b, n); if (o.find("\r\nOK\r\n") != string::npos || o.find("ERROR") != string::npos) return o; } return o; }
+const char *const AT_PORT = "/dev/astrid-at"; // names from /etc/udev/rules.d/65-astrid.rules
+/// The two pins that switch the module, as its maker's own scripts do it (BCM 24: power, BCM 15: its reset).
+inline void power(bool on) { if (!pins.r && !pins.open_()) return; for (int p : {24, 15}) pins.mode(p, true); if (on) { pins.put(24, true); pins.put(15, true); rest(5000); pins.put(15, false); } else { pins.put(24, false); rest(200); pins.put(24, true); rest(3000); pins.put(24, false); } }
+/// Which antenna Wi-Fi and Bluetooth use: 1, the one on the computer module itself, or 2, the one on the plug. Measured on a uConsole: with the plug's, a headset arrives 20 dB too weak and its sound breaks up; Wi-Fi at 5 GHz loses 7 dB with the other.
+inline void antenna(int n) { if (!access("/proc/device-tree/soc/firmware/gpio/ant1", F_OK)) for (int p : {131, 135}) run({"vcmailbox", "0x00038041", "8", "8", std::to_string(p), (p == 131) == (n != 2) ? "1" : "0"}, 5); }
+void modem_says(const string &s) { Lock l(all); modem_is = s; }
+void ear_cell() {
+  antenna(number("antenna", 1));
+  static Seen told; int f = -1, tries = 0, dead = 0; uint32_t slow = 0, wide = 0, none = 0; bool was = false; while (!quit_) {
+    bool want; { Lock l(all); want = number("modem", 1) && (battery < 0 || charging || battery > 8); if (on_drive && !was) told.clear(); was = on_drive; } bool there = !access(AT_PORT, F_OK);
+    if (!want) { if (f >= 0) { at(f, "AT+CGPS=0"); close(f); f = -1; } if (there) { modem_says("Switching off"); power(false); for (int i = 0; i < 25 && !access(AT_PORT, F_OK); i++) rest(1000); } { Lock l(all); modem_is = "Off"; cells.clear(); operators.clear(); tries = 0; } rest(1000); continue; }
+    if (!there) { if (f >= 0) { close(f); f = -1; } if (tries >= 3) { modem_says("No mobile module answers"); for (int i = 0; i < 300 && number("modem", 1); i++) rest(1000); tries = 0; continue; } tries++; modem_says("Switching on"); power(true); for (int i = 0; i < 30 && access(AT_PORT, F_OK); i++) rest(1000); continue; }
+    if (f < 0) { f = serial(AT_PORT, B115200); if (f < 0) { rest(2000); continue; } bool ok = false; for (int i = 0; i < 20 && !ok; i++) { ok = at(f, "ATE0", 1000).find("OK") != string::npos; if (!ok) rest(500); } if (!ok) { close(f); f = -1; modem_says("The mobile module does not answer"); rest(5000); continue; } tries = dead = 0; slow = 0; string m = at(f, "AT+CGMM"); { Lock l(all); modem_name = clean(m.substr(0, m.find("\r\n\r\nOK"))); while (modem_name.size() && isspace((u8)modem_name[0])) modem_name.erase(0, 1); modem_is = "On"; } }
+    if (!slow || ms() - slow > 60000) { slow = ms() | 1; if (at(f, "AT+CGPS?").find("+CGPS: 0") != string::npos) at(f, "AT+CGPS=1", 5000); string s = at(f, "AT+CPIN?", 5000), o = at(f, "AT+COPS?"); size_t q = o.find('"'), e = q == string::npos ? q : o.find('"', q + 1); Lock l(all); sim = s.find("READY") != string::npos ? "Ready" : s.find("PIN") != string::npos && s.find("ERROR") == string::npos ? "Wants its PIN" : "None"; operator_ = e == string::npos ? "" : clean(o.substr(q + 1, e - q - 1)); }
+    string s = at(f, "AT+CPSI?"); if (s.empty() && ++dead > 5) { close(f); f = -1; dead = 0; continue; } if (s.size()) dead = 0; Cell c; string line; bool got = tower(s, c); { Lock l(all); uint32_t t = ms(); here_now = got; if (got) { none = 0; if (operator_.size()) c.name = operator_; c.seen = t; auto o = std::find_if(cells.begin(), cells.end(), [&](const Cell &a) { return a.id == c.id; }); if (o == cells.end()) cells.push_back(c); else *o = c;
+          if (on_drive && gps.good(t) && dated() && told.take(std::hash<string>{}(c.id), c.dbm)) line = c.id + "," + cell(c.name) + "," + c.kind + "," + stamp(now_(), "%Y-%m-%d %H:%M:%S") + say(",%d,%d,%.6f,%.6f,%.0f,%.0f,", c.chan, c.dbm, gps.now.lat, gps.now.lon, gps.now.alt, gps.now.acc) + c.kind + "\n"; if (line.size() && drive_file.empty()) drive_file = "Drives/drive-" + stamp(now_(), "%Y-%m-%d-%H-%M-%S") + ".csv"; }
+        else if (!none) none = t | 1; cells.erase(std::remove_if(cells.begin(), cells.end(), [&](const Cell &a) { return t - a.seen > 900000; }), cells.end()); std::sort(cells.begin(), cells.end(), [](const Cell &a, const Cell &b) { return a.seen > b.seen; }); }
+    if (line.size()) append(drive_file, drive_head().c_str(), line);
+    if (none && ms() - none > 45000 && (!wide || ms() - wide > 900000)) { wide = ms() | 1; modem_says("Looking for networks"); vector<string> v = around(at(f, "AT+COPS=?", 180000)); { Lock l(all); operators = v; modem_is = "On"; } slow = 0; } // without a SIM card it may stay on no tower, but it still hears who is there
+    for (int i = 0; i < 25 && !quit_ && number("modem", 1) == (int)want; i++) rest(200); }
+  if (f >= 0) close(f);
+}
+
+// ---- what the Deck asks. `uid`: who asks; the assistant's own users may look, and change nothing
+std::atomic<uint32_t> hushed{0}, calmed{0}, looked_at{0};
+string live() {
+  Lock l(all); uint32_t t = ms(); string s = say("{\"t\":%u,\"battery\":%d,\"charging\":%s,\"lines\":%u,\"used\":%d,\"fix\":", now_(), battery, charging ? "true" : "false", gps.lines, gps.used); auto yes = [](bool b) { return b ? "true" : "false"; };
+  s += gps.good(t) ? say("{\"lat\":%.6f,\"lon\":%.6f,\"acc\":%.0f,\"mph\":%.1f,\"alt\":%.0f,\"course\":%.0f}", gps.now.lat, gps.now.lon, gps.now.acc, gps.now.mph, gps.now.alt, gps.now.course) : "null"; bool first = true; auto next = [&] { if (!first) s += ','; first = false; }; auto list = [&](const char *n) { s += string(",\"") + n + "\":["; first = true; };
+  list("sky"); for (auto &a : gps.sky) { next(); s += say("[\"%c\",%d,%d,%d,%d]", a.sys, a.id, a.up, a.dir, a.snr); } s += ']';
+  list("nets"); for (size_t i = 0; i < nets.size() && i < 150; i++) { auto &n = nets[i]; next(); s += "{\"mac\":" + quote(address(n.mac)) + ",\"name\":" + quote(n.name) + say(",\"dbm\":%d,\"chan\":%d,\"security\":\"%s\",\"ago\":%u,\"known\":%s,\"odd\":", n.dbm, n.chan, security(n.auth), std::max<int32_t>(0, t - n.seen) / 1000, yes(std::count(known.begin(), known.end(), n.name))) + quote(odd(n.mac)) + "}"; } s += ']';
+  list("devs"); for (size_t i = 0; i < devs.size() && i < 150; i++) { auto &d = devs[i]; next(); s += say("{\"id\":\"%08x\",\"name\":", (unsigned)std::hash<u64>{}(d.mac * 0x9E3779B97F4A7C15ULL)) + quote(d.name) + ",\"what\":" + quote(d.what) + say(",\"mark\":%d,\"dbm\":%d,\"secs\":%u,\"ago\":%u}", d.mark, d.dbm, (d.seen - d.first) / 1000, (t - d.seen) / 1000); } s += ']'; // no addresses: they are written nowhere
+  list("cells"); for (auto &c : cells) { next(); s += "{\"id\":" + quote(c.id) + ",\"kind\":" + quote(c.kind) + ",\"name\":" + quote(c.name) + ",\"band\":" + quote(c.band) + say(",\"chan\":%d,\"dbm\":%d,\"ago\":%u}", c.chan, c.dbm, (t - c.seen) / 1000); } s += ']'; list("operators"); for (auto &o : operators) { next(); s += quote(o); } s += ']';
+  s += say(",\"modem\":{\"want\":%s,\"is\":", yes(number("modem", 1))) + quote(modem_is) + ",\"name\":" + quote(modem_name) + ",\"sim\":" + quote(sim) + say(",\"tower\":%s}", yes(here_now)); s += say(",\"drive\":{\"on\":%s,\"count\":%d,\"miles\":%.2f,\"secs\":%u,\"kept\":%d}", yes(on_drive), seen.count, miles, on_drive ? (t - drive_from) / 1000 : 0, drives);
+  s += ",\"alert\":" + quote(alert) + ",\"said\":" + quote(bannered && t - bannered < 6000 ? banner : ""); s += ",\"wifi\":{\"name\":" + quote(joined) + ",\"ip\":" + quote(address_) + say(",\"dbm\":%d,\"joining\":", joined_dbm) + quote(joining) + ",\"known\":["; first = true; for (auto &k : known) { next(); s += quote(k); } s += "]}";
+  return s + say(",\"sync\":{\"busy\":%s,\"auto\":%s,\"at\":%u,\"said\":", yes(syncing), yes(number("autosync", 1)), synced) + quote(sync_said) + say("},\"antenna\":%d,\"hushed\":%s,\"room\":%llu,\"all\":%llu}\n", number("antenna", 1), yes(hushed && (int32_t)(hushed - t) > 0), (unsigned long long)room, (unsigned long long)all_room);
+}
+string desk(const string &l, unsigned uid) {
+  if (l == "look") { Lock g(all); looked_at = ms(); page = NEAR; } if (l == "live" || l == "look") return live(); if (l == "health" || l == "astrid?") return ""; if (l == "help") return "live       what the radios hear now, as JSON\nhealth     how the listeners are\nlook       the same, and the radios listen without a pause for the next 8 seconds\nhush N     the Bluetooth listener rests for N seconds\ncalm N     they hold back for N seconds, because sound is playing\nFor its owner's screen and root only:\ndrive 1|0  wardriving\nmodem 1|0  the mobile module\nantenna 1|2  Wi-Fi and Bluetooth: 1 built in, 2 on the plug\nsync       the copy on GitHub, now\nplace LAT LON METRES  where the networks around say it is, for what is noted while no satellites are heard\n";
+  if (!l.compare(0, 5, "hush ")) { int n = atoi(l.c_str() + 5); hushed = n > 0 ? (ms() + std::min(n, 900) * 1000) | 1 : 0; return "ok\n"; } // the assistant may, too: it cannot connect to a device otherwise
+  if (!l.compare(0, 5, "calm ")) { int n = atoi(l.c_str() + 5); calmed = n > 0 ? (ms() + std::min(n, 60) * 1000) | 1 : 0; return "ok\n"; }
+  static const unsigned pi = [] { passwd *p = getpwnam("pi"); return p ? p->pw_uid : 0; }(); if (uid && uid != pi) return "Only the screen's owner may order that\n"; int n; size_t sp = l.find(' '); string w = l.substr(0, sp), r = sp == string::npos ? "" : l.substr(sp + 1); n = atoi(r.c_str());
+  if (w == "antenna" && (n == 1 || n == 2)) { set(w, r); antenna(n); return "ok\n"; }
+  if (w == "drive") { drive(n); return "ok\n"; } if (w == "modem" || w == "autosync") { set(w, n ? "1" : "0"); return "ok\n"; } if (w == "sync") { sync(true); return "ok\n"; }
+  if (w == "place") { double a, b; float c; if (sscanf(r.c_str(), "%lf %lf %f", &a, &b, &c) != 3 || !(fabs(a) <= 90 && fabs(b) <= 180 && c > 0 && c < 1000)) return "what?\n"; Lock g(all); guess.lat = a; guess.lon = b; guess.acc = c; guess.at = ms() | 1; return "ok\n"; }
+  if (w == "join" && r.size() >= 17) { string mac = r.substr(0, 17), pass = r.size() > 18 ? r.substr(18) : ""; Net x{}; bool ok = false; { Lock g(all); for (auto &a : nets) if (address(a.mac) == mac && a.name.size()) { x = a; ok = true; } } if (!ok) return "That network is out of range\n"; if (x.auth == 5) return "Networks with a user name are set up in the terminal: nmtui\n"; join(x, pass); return "ok\n"; }
+  if (w == "forget" && r.size()) { std::thread([r] { run({"nmcli", "connection", "delete", "id", r}, 15); nm_known(); tell("Forgot " + r); }).detach(); return "ok\n"; }
+  return "";
+}
+const char *desk_check() {
+  #define SAY(x) if (!(x)) return #x;
+  Cell c; SAY(tower("\r\n+CPSI: LTE,Online,310-260,0x1A2B,27447297,310,EUTRAN-BAND66,66786,5,5,-97,-1067,-740,13\r\n\r\nOK\r\n", c) && c.id == "310260_6699_27447297" && c.dbm == -106 && c.band == "Band 66" && c.kind == "LTE" && c.chan == 66786);
+  SAY(tower("+CPSI: WCDMA,Online,460-01,0xA809,11122855,WCDMA IMT 2000,279,10663,0,1.5,62,33,52,500\r\n", c) && c.dbm == -62 && c.id == "46001_43017_11122855"); SAY(tower("+CPSI: GSM,Online,460-00,0x182d,12401,27 EGSM 900,-64,2110,42-42\r\n", c) && c.dbm == -64 && c.chan == 27);
+  SAY(!tower("+CPSI: NO SERVICE,Online\r\n", c) && !tower("+CPSI: LTE,Limited", c) && !tower("ERROR", c)); vector<string> v = around("+COPS: (1,\"Carrier One\",\"One\",\"310260\",7),(3,\"Two, Inc\",\"Two\",\"310410\",7),(1,\"Carrier One\",\"One\",\"310260\",2),,(0,1,2,3,4),(0,1,2)"); SAY(v.size() == 2 && v[0] == "Carrier One");
+  string j = live(); SAY(j.find("\"nets\":[{") != string::npos && j.find("\"mac\":\"") != string::npos && std::count(j.begin(), j.end(), '{') == std::count(j.begin(), j.end(), '}')); SAY(desk("place 40.1 -30.2 60", 0) == "ok\n" && guess.at && guess.acc == 60 && desk("place nan 1 5", 0) == "what?\n" && desk("place 40", 0) == "what?\n" && desk("place 1 2 3", 12345) != "ok\n"); guess.at = 0; SAY(desk("drive 1", 12345) == "Only the screen's owner may order that\n" && !on_drive); hushed = 0; SAY(page != NEAR && desk("look", 12345).size() > 9 && page == NEAR); page = MENU; SAY(desk("calm 9", 12345) == "ok\n" && calmed - ms() < 9500 && desk("calm 0", 0) == "ok\n" && !calmed); SAY(desk("hush 5", 0) == "ok\n" && hushed); hushed = 0; return nullptr;
+}

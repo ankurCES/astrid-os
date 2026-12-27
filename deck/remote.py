@@ -1,35 +1,70 @@
 """On the CardputerZero the small screen and its keys steer this window (cardputer-zero/src/main.cpp): one line comes in, one line about how things are goes back."""
+import json
 import os
+import socket
+import struct
+import threading
 import time
 
 import numpy as np
-from PyQt6.QtCore import QEvent, QObject, Qt
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication, QKeyEvent
 from PyQt6.QtNetwork import QLocalServer
+
+import ask
 
 PAGES, VIEWS = ('world', 'search', 'patterns', 'photos', 'explore'), ('walk', 'fly', 'above'); K = Qt.Key
 KEYS = dict(up=K.Key_Up, down=K.Key_Down, left=K.Key_Left, right=K.Key_Right)
 
 
+def who(c):
+    """The user at the other end."""
+    with socket.socket(fileno=os.dup(int(c.socketDescriptor()))) as s: return struct.unpack('3i', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1] if hasattr(socket, 'SO_PEERCRED') else os.getuid()
+
+
 class Remote(QObject):
+    told = pyqtSignal(object, str)
     def __init__(self, path, win, deck, mind, roam, layers, finger, shoot):
-        super().__init__(); self.win, self.deck, self.mind, self.roam, self.finger, self.shoot = win, deck, mind, roam, finger, shoot; self.layers = [(k, n) for k, n, _ in layers if k != 'town']  # buildings are fetched and drawn in thousands: too much for this device
-        self.server = QLocalServer(self); self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption | QLocalServer.SocketOption.GroupAccessOption); QLocalServer.removeServer(path); self.server.listen(path) or print('No remote:', self.server.errorString()); self.server.newConnection.connect(self.come); self.drawn = 0; win.frameSwapped.connect(self.count)
+        super().__init__(); self.win, self.deck, self.mind, self.roam, self.finger, self.shoot = win, deck, mind, roam, finger, shoot; self.desk = None;  # desk: the uConsole's screens (station.py)
+        self.layers = [(k, n) for k, n, _ in layers if k != 'town']  # buildings are fetched and drawn in thousands: too much for this device
+        self.server = QLocalServer(self); self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption | QLocalServer.SocketOption.GroupAccessOption); QLocalServer.removeServer(path); self.server.listen(path) or print('No remote:', self.server.errorString()); self.server.newConnection.connect(self.come); self.told.connect(self.tell); self.facts = None; self.drawn = 0; win.frameSwapped.connect(self.count)
     def count(self): self.drawn += 1
     def come(self):
         while c := self.server.nextPendingConnection(): c.disconnected.connect(c.deleteLater); c.readyRead.connect(lambda c=c: self.read(c)); self.read(c)
     def read(self, c):
         if not c.canReadLine(): return
-        l = bytes(c.readLine(400)).decode('utf-8', 'replace').strip()
+        l = bytes(c.readLine(4000)).decode('utf-8', 'replace').strip()
+        if self.desk and l.split(' ')[0] in ('flare', 'speak', 'sql', 'overview', 'mail'):  # from the uConsole's shell (uconsole/harness/bin/deck, flares.py)
+            if l.startswith(('flare', 'speak', 'mail')) and (who(c) not in (0, os.getuid(), *((__import__('pwd').getpwnam('lab').pw_uid,) if l.startswith('flare') else ()))): return self.tell(c, 'Not from here')  # the user that may only look around starts nothing, and nobody else opens the microphone
+            if l == 'speak': self.desk.speak(); return self.tell(c, 'Listening')
+            if l.startswith('mail'): return self.desk.asked_mail(l[5:], lambda t: self.told.emit(c, t))
+            if l.startswith('flare'): return self.desk.asked_flare(l[6:], lambda t: self.tell(c, t))
+            return threading.Thread(target=lambda: self.told.emit(c, self.count_(l)), daemon=True).start()
+        if l == 'patterns' or l.startswith('find '): c.write((self.find(l) + '\n').encode()); c.flush(); return c.disconnectFromServer()
         try: self.do(l)
         except Exception as e: print(f'Remote: {l}: {type(e).__name__} {e}')  # one odd line must not stop the next
         c.write((self.state() + '\n').encode()); c.flush(); c.disconnectFromServer()
 
+    def tell(self, c, t):
+        try: c.write((t + '\n').encode()); c.flush(); c.disconnectFromServer()
+        except RuntimeError: pass  # it has not waited
+    def count_(self, l):
+        """The database of everything collected, with rounded places and without addresses, as for any other agent (mcp.py)."""
+        import mcp
+        try: self.facts = self.facts or mcp.Desk(exact=False); r = self.facts.overview() if l == 'overview' else self.facts.sql(l[4:]); return json.dumps(r, ensure_ascii=False, default=str)
+        except Exception as e: return f'{type(e).__name__}: {e}'
+    def find(self, l):
+        """For the assistant's shell (uconsole/harness/bin/deck): what the search finds, without addresses, exact places and whole number plates."""
+        b = self.mind.brain
+        if not b: self.mind.wake('search'); return 'Everything collected is being read in. Ask again in a minute'
+        if l == 'patterns': return json.dumps([ask.clean(f'{g["title"]}. {g["text"]}') for g in b.found] or ['Nothing stands out yet'])
+        return json.dumps(ask.rows(b.search(l[5:], self.deck.here_[::2])).split('\n'))
     def key(self, k):
         for t in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease): QGuiApplication.sendEvent(self.win, QKeyEvent(t, k, Qt.KeyboardModifier.NoModifier))
     def wheel(self, x, n): self.finger('wheel', x, .5, n)
     def do(self, l):
         what, _, a = l.partition(' '); d, p, x = self.deck, self.win.property('page'), self.roam
+        if self.desk and what in ('open', 'say', 'media'): return self.desk.open(a) if what == 'open' else self.desk.media(a) if what == 'media' else self.desk.say_(a)
         if what == 'page' and a in PAGES: self.win.setProperty('page', a)
         elif what == 'search': p == 'search' or self.win.setProperty('page', 'search'); self.mind.look(a[:80])
         elif what == 'hold': k, _, on = a.partition(' '); k in tuple('wasdqe') and d.hold(k, on == '1')

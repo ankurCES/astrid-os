@@ -12,7 +12,7 @@ WORLD, MIND, BUSY = link.HOME / 'world.ready', link.HOME / 'mind.ready', threadi
 
 def now():
     """What there is to work with, and by which rules. The same again means the same result."""
-    p = sorted(q for q in link.DATA.rglob('*') if q.is_file()) + [Path(__file__).with_name(n) for n in ('intel.py', 'brain.py', 'cook.py', 'flat.py')]; return hashlib.sha256('\n'.join(f'{q} {(s := q.stat()).st_size} {s.st_mtime_ns}' for q in p).encode()).hexdigest()
+    p = sorted(q for q in link.DATA.rglob('*') if q.is_file() and not q.relative_to(link.DATA).as_posix().startswith(link.APART)) + [Path(__file__).with_name(n) for n in ('intel.py', 'brain.py', 'cook.py', 'flat.py')]; return hashlib.sha256('\n'.join(f'{q} {(s := q.stat()).st_size} {s.st_mtime_ns}' for q in p).encode()).hexdigest()
 
 class Out(pickle.Pickler):  # the patterns point into the world; it is not written twice
     w = None

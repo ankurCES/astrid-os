@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""The programs on the screen, from the shell: any of them, with pointer and keys. The screen is 1280 wide and 720 high; the Deck's bars are the top 62 and the bottom 42.
+
+desk look FILE      the screen as a PNG. Add it as an image to your transcript to see it
+desk windows        which programs are open, and which is in front
+desk front NAME     brings one to the front     desk leave   puts it away: the Deck again
+desk start COMMAND  starts any program of this machine in a window (terminal programs: desk start foot -e htop)
+desk click X Y      also: desk double X Y, desk right X Y, desk drag X Y X2 Y2
+desk type TEXT      desk key ctrl+s     desk scroll up|down [TIMES]     desk wait SECONDS
+In a terminal, `type` and `key` need --terminal first. For a command, use the lab or root place instead.
+
+For web pages `web` is better: it reads them as text."""
+import json, re, subprocess, sys, time
+
+NAMES = dict(enter='Return', esc='Escape', escape='Escape', tab='Tab', space='space', backspace='BackSpace', delete='Delete', up='Up', down='Down', left='Left', right='Right', home='Home', end='End', pageup='Prior', pagedown='Next', plus='plus', minus='minus'); MODS = dict(ctrl='ctrl', shift='shift', alt='alt', super='logo'); LINES = re.compile(r'^(foot|astrid-(?!deck))')
+WTYPE = ['wtype', '-s', '80', '-d', '6']  # each call is a new keyboard to the program in front; Firefox loses keys that come sooner or faster
+def run(*c):
+    r = subprocess.run(c, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode: sys.exit((r.stderr or r.stdout).strip()[:300] or f'{c[0]} failed')
+    return r.stdout
+def windows():
+    out = []
+    def walk(n):
+        if n.get('pid'): out.append(dict(app=n.get('app_id') or '', name=n.get('name') or '', id=n['id'], front=n.get('focused')))
+        for c in n.get('nodes', []) + n.get('floating_nodes', []): walk(c)
+    walk(json.loads(run('swaymsg', '-t', 'get_tree'))); return out
+def cursor(*a): run('swaymsg', '-q', '--', 'seat', '-', 'cursor', *map(str, a))
+def at(x, y):
+    if not (0 <= float(x) < 1280 and 0 <= float(y) < 720): sys.exit('That is not on the screen: it is 1280 by 720')
+    cursor('set', round(float(x)), round(float(y)))
+def tap(b='button1'): cursor('press', b); time.sleep(.05); cursor('release', b)
+def keys(t):
+    *m, k = re.split(r'\+(?=.)', t.lower()); k = NAMES.get(k) or (k.upper() if re.fullmatch(r'f\d+', k) else k)
+    if any(q not in MODS for q in m) or not re.fullmatch(r'\w+', k): sys.exit('Such as: Enter, ctrl+s, alt+Left, F5')
+    return [x for q in m for x in ('-M', MODS[q])] + ['-k', k] + [x for q in m for x in ('-m', MODS[q])]
+def find(t):
+    l = windows(); return next((w for w in l if w['app'] == t), None) or next((w for w in l if t.lower() in (w['app'] + ' ' + w['name']).lower()), None) or sys.exit('Not open. See `desk windows`')
+def main(a):
+    w, a = (a[0], a[1:]) if a else ('', []); bare = a[:1] == ['--terminal']; a = a[1:] if bare else a
+    if w in ('type', 'key') and not bare and any(q['front'] and LINES.match(q['app']) for q in windows()): sys.exit('A terminal is in front. Run commands in the lab or root place, or say --terminal')
+    if w == 'look': run('grim', a[0]); print(a[0])
+    elif w == 'windows': print('\n'.join(f'{"* " if q["front"] else "  "}{q["app"]}  {q["name"]}' for q in windows()))
+    elif w == 'front': q = find(' '.join(a)); run('swaymsg', '-q', '--', f'[con_id={q["id"]}] focus' + ('' if q['app'] == 'astrid-deck' else ', move absolute position 0 62'))
+    elif w == 'leave': run('deck', 'open', 'back')
+    elif w == 'start': run('swaymsg', '-q', '--', 'exec', *a)
+    elif w == 'click': at(*a[:2]); tap()
+    elif w == 'double': at(*a[:2]); tap(); time.sleep(.08); tap()
+    elif w == 'right': at(*a[:2]); tap('button3')
+    elif w == 'drag': at(*a[:2]); cursor('press', 'button1'); time.sleep(.1); at(*a[2:4]); time.sleep(.1); cursor('release', 'button1')
+    elif w == 'scroll': [tap('button4' if a[:1] == ['up'] else 'button5') for _ in range(min(int(a[1]) if a[1:] else 3, 30))]
+    elif w == 'type': run(*WTYPE, '--', ' '.join(a))
+    elif w == 'key': run(*WTYPE, *keys(a[0]))
+    elif w == 'wait': time.sleep(min(float(a[0]), 60))
+    elif w == 'check': assert keys('ctrl+s') == ['-M', 'ctrl', '-k', 's', '-m', 'ctrl'] and keys('F5') == ['-k', 'F5'] and keys('Enter') == ['-k', 'Return'] and LINES.match('astrid-term') and not LINES.match('astrid-deck') and not LINES.match('firefox'); print('desk ok')
+    else: print(__doc__)
+
+
+if __name__ == '__main__':
+    try: main(sys.argv[1:])
+    except (IndexError, ValueError, TypeError): sys.exit(__doc__)

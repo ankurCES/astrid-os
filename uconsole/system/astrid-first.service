@@ -1,0 +1,15 @@
+[Unit]
+Description=Astrid's settings from the card, and all of its space
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=NetworkManager.service astrid.service astrid-harness.service astrid-screen.service ssh.service shutdown.target
+Conflicts=shutdown.target
+RequiresMountsFor=/boot/firmware
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/astrid/first.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+/* The window for videos (harness/bin/video): only the player, in Astrid's colours. The other pages of YouTube, for signing in, stay as they are, in black. */
+@-moz-document domain("youtube.com") {
+  html { --yt-spec-base-background: #000 !important; --yt-spec-raised-background: #0c0d10 !important; --yt-spec-static-brand-red: #D8B56A !important; --yt-spec-call-to-action: #D8B56A !important; background: #000 !important; scrollbar-width: none !important; }
+  .ytp-play-progress, .ytp-swatch-background-color, .ytp-volume-slider-handle, .ytp-volume-slider-handle::before { background: #D8B56A !important; } .ytp-scrubber-button { background: #D8B56A !important; border-radius: 0 !important; transform: rotate(45deg) !important; }
+  .html5-video-player, .ytp-tooltip-text, .ytp-chrome-bottom { font-family: "Schibsted Grotesk", sans-serif !important; }
+}
+@-moz-document url-prefix("https://www.youtube.com/watch") {
+  html, body, ytd-app { overflow: hidden !important; background: #000 !important; } #masthead-container, #secondary, #below, #comments, #chat, tp-yt-app-drawer, ytd-mini-guide-renderer, ytd-popup-container, #fixed-side-menu, .iv-branding, #watch-page-skeleton, #home-page-skeleton, .skeleton, .ytp-ce-element, .ytp-endscreen-content, .ytp-pause-overlay, .ytp-watermark, .ytp-paid-content-overlay, .ytp-cards-teaser { display: none !important; }
+  ytd-app, #content, #page-manager, ytd-watch-flexy, #columns, #primary, #primary-inner, #player, #player-container-outer, #player-container-inner, #player-container, ytd-player, #container.ytd-player { margin: 0 !important; padding: 0 !important; border-radius: 0 !important; transform: none !important; contain: none !important; }
+  #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2000 !important; background: #000 !important; border-radius: 0 !important; outline: none !important; }
+  #movie_player .html5-video-container, #movie_player video { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; border-radius: 0 !important; }
+  #movie_player .ytp-chrome-bottom { left: 24px !important; width: calc(100% - 48px) !important; } #movie_player .ytp-progress-bar-container, #movie_player .ytp-chapters-container, #movie_player .ytp-chapter-hover-container:only-child { width: 100% !important; }
+  .ytp-fullerscreen-edu-button, .ytp-size-button, .ytp-miniplayer-button, .ytp-autonav-toggle { display: none !important; }
+}

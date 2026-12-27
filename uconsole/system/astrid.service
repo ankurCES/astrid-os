@@ -1,0 +1,20 @@
+# Listens: Wi-Fi, Bluetooth, mobile towers, satellites. Also writes the drives down and keeps the backup (cardputer-zero/src, uconsole/src/desk.h)
+[Unit]
+Description=Astrid listens
+After=local-fs.target astrid-first.service
+
+[Service]
+# Everything it writes can be read by the screen's user, and by nobody else
+Group=astrid
+Environment=ASTRID_BRANCH=uconsole ASTRID_NAME=uConsole
+ExecStart=/opt/astrid/astrid
+Restart=always
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=30
+OOMScoreAdjust=-600
+RuntimeDirectory=astrid
+RuntimeDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

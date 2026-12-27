@@ -1,0 +1,24 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "DisableFeedbackCommands": true,
+    "DisableProfileImport": true,
+    "DontCheckDefaultBrowser": true,
+    "NoDefaultBookmarks": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "SkipTermsOfUse": true,
+    "OfferToSaveLogins": false,
+    "PromptForDownloadLocation": false,
+    "CaptivePortal": true,
+    "Homepage": { "URL": "about:home", "StartPage": "previous-session" },
+    "FirefoxHome": { "Search": true, "TopSites": true, "SponsoredTopSites": false, "Highlights": false, "Pocket": false, "Stories": false, "SponsoredPocket": false, "SponsoredStories": false, "Snippets": false },
+    "FirefoxSuggest": { "WebSuggestions": false, "SponsoredSuggestions": false, "ImproveSuggest": false },
+    "UserMessaging": { "ExtensionRecommendations": false, "FeatureRecommendations": false, "UrlbarInterventions": false, "SkipOnboarding": true, "MoreFromMozilla": false, "FirefoxLabs": false },
+    "GenerativeAI": { "Enabled": false },
+    "SearchEngines": { "Default": "DuckDuckGo" },
+    "WebsiteFilter": { "Block": ["file:///home/pi/.*", "file:///astrid/sync/*", "file:///astrid/harness/*"] }
+  }
+}

@@ -24,7 +24,7 @@ Item {
 
     Item { visible: !deck.empty; readonly property vector3d p: map.mapFrom3DScene(deck.here); x: p.x; y: p.y; rotation: deck.course - deck.spin // you
         Rectangle { id: pulse; anchors.centerIn: parent; width: 46 * root.u; height: width; radius: width / 2; color: "transparent"; border.color: root.signal; border.width: 1.4; antialiasing: true
-            ParallelAnimation on opacity { loops: Animation.Infinite; NumberAnimation { target: pulse; property: "opacity"; from: 0.9; to: 0; duration: 2200 } NumberAnimation { target: pulse; property: "scale"; from: 0.5; to: 1.7; duration: 2200; easing.type: Easing.OutCubic } } }
+            ParallelAnimation on opacity { running: deck.status.playing === true && stage.visible; alwaysRunToEnd: true; loops: Animation.Infinite; NumberAnimation { target: pulse; property: "opacity"; from: 0.9; to: 0; duration: 2200 } NumberAnimation { target: pulse; property: "scale"; from: 0.5; to: 1.7; duration: 2200; easing.type: Easing.OutCubic } } }
         Rectangle { anchors.centerIn: parent; width: 26 * root.u; height: width; radius: width / 2; color: "#e6090b10"; border.color: root.paper; border.width: 1.8; antialiasing: true }
         Rectangle { x: -1.5 * root.u; y: -20 * root.u; width: 3 * root.u; height: 9 * root.u; color: root.paper; antialiasing: true }
         Rectangle { anchors.centerIn: parent; width: 9 * root.u; height: width; radius: width / 2; color: root.signal; antialiasing: true } }

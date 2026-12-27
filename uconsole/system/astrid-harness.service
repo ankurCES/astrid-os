@@ -1,0 +1,16 @@
+# The assistant. It runs as root so that it can hand each command to the right user (look, lab or root) and ask first; the commands themselves run in units of their own, in astrid-hands.slice
+[Unit]
+Description=Astrid's assistant
+After=astrid-first.service dbus.socket
+
+[Service]
+Group=hands
+Environment=HARNESS_SCREEN=pi PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/astrid/harness/serve.py
+Restart=always
+RestartSec=3
+RuntimeDirectory=astrid-harness
+RuntimeDirectoryMode=0711
+
+[Install]
+WantedBy=multi-user.target

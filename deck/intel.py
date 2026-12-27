@@ -112,7 +112,7 @@ class World:
             try: t = datetime.fromisoformat(c[3]).replace(tzinfo=timezone.utc).timestamp()
             except ValueError: continue
             if not (abs(la) <= 85 and abs(lo) <= 180 and dbm == dbm): continue
-            fixes.append((t, la, lo)); into = cells if c[10] == 'LTE' else nets; o = into.get(c[0])
+            fixes.append((t, la, lo)); into = nets if c[10] == 'WIFI' else cells; o = into.get(c[0])
             if o is None: into[c[0]] = [c[1], c[2], t, dbm, la, lo, int(num(c[4], 0))]
             elif dbm > o[3]: into[c[0]] = [c[1] or o[0], c[2], min(t, o[2]), dbm, la, lo, int(num(c[4], 0))]
             else: o[2] = min(o[2], t)
@@ -130,7 +130,7 @@ class World:
                     try: m = json.loads(l)
                     except ValueError: continue
                     if isinstance(m, dict) and isinstance(m.get('t'), (int, float)): yield m
-        fixes += [(m['t'], *m['at']) for m in moments() if isinstance(m.get('at'), list) and len(m['at']) == 2]
+        fixes += [(m['t'], *m['at']) for m in moments() if isinstance(m.get('at'), list) and len(m['at']) == 2 and 'within' not in m]  # `within`: a guess from networks, too rough for a way
         pics = self.shots()
         for c in pics:
             if num(c[4]) == num(c[4]): fixes.append((num(c[0]), num(c[4]), num(c[5])))

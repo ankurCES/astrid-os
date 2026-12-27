@@ -1,0 +1,28 @@
+[Unit]
+Description=Astrid's screen
+After=systemd-user-sessions.service systemd-logind.service dbus.socket astrid-first.service
+Wants=systemd-logind.service dbus.socket
+Conflicts=getty@tty1.service
+
+[Service]
+User=pi
+PAMName=login
+WorkingDirectory=/home/pi
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+# The display and the graphics chip are two devices here. Without the first word programs are told of the display, find no graphics in it, and draw with the processor: three of its four cores, all the time
+Environment=WLR_RENDER_DRM_DEVICE=/dev/dri/by-path/platform-fec00000.v3d-render XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway LIBSEAT_BACKEND=logind
+ExecStartPre=-+/usr/sbin/nft -f /opt/astrid/local.nft
+ExecStart=/usr/bin/sway --config /opt/astrid/sway.conf
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

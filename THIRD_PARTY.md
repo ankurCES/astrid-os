@@ -72,6 +72,20 @@ The CardputerZero's program is built from the same M5GFX (0.3.2) and RadioLib (8
 | [M5Stack's drivers](https://github.com/m5stack/m5stack-linux-dtoverlays) for screen, keys and battery | GPL-2.0 |
 | [Material Icons](https://fonts.google.com/icons), a few of them as `cardputer-zero/assets` | Apache-2.0 |
 
+The uConsole's image is built by `uconsole/build.sh` from the same program, from Raspberry Pi OS and Debian as above, and from these:
+
+| Part | Licence |
+| --- | --- |
+| [Microsoft FreeHand](https://github.com/microsoft/FreeHand), the loop of the assistant | MIT |
+| [ak-rex's image recipe](https://github.com/ak-rex/ClockworkPi-pi-gen) for ClockworkPi devices, from Raspberry Pi's pi-gen | BSD-3-Clause |
+| [ak-rex's kernel](https://github.com/ak-rex/rpi-linux) with the uConsole's screen, keys and battery | GPL-2.0 |
+| [Freefall](https://github.com/walidboulanouar/freefall), works the screen by voice, and the Python packages of its brain | MIT; the packages each their own |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the Whisper models "tiny.en" and "base.en" | MIT |
+| [Cactus](https://github.com/cactus-compute/cactus) runtime and [Mirage](https://huggingface.co/Cactus-Compute/mirage) model | Apache-2.0 |
+| [YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop) 2.1.0, unchanged, from its own releases, run as a separate program. Not made or supported by YouTube or Google | GPL-3.0 |
+| [Tailscale](https://tailscale.com), from its makers' own package source | BSD-3-Clause |
+| From Debian, run as programs of their own: [Firefox](https://www.mozilla.org/firefox/) (MPL-2.0; a trademark of Mozilla, only its looks are set here), [mpv](https://mpv.io) (GPL-2.0-or-later), [Remmina](https://remmina.org) (GPL-2.0-or-later), [Wireshark's tools](https://www.wireshark.org) (GPL-2.0-or-later), [GitHub CLI](https://cli.github.com) (MIT) and the others in `uconsole/stage/00-astrid/00-packages-nr` | Each its own, under `/usr/share/doc` on the card |
+
 How mesh packets are built was learned from the public documentation and source code of [Meshtastic](https://meshtastic.org). None of its code is used. Meshtastic is a trademark of Meshtastic LLC, which has no part in this project.
 
 ## Data from the network
@@ -85,6 +99,7 @@ How mesh packets are built was learned from the public documentation and source 
 | Earthquakes, weather, space weather, natural events, buoys | USGS, NOAA, NASA | Public domain |
 | Internet outages | [IODA](https://ioda.inetintel.cc.gatech.edu), Georgia Tech | See their page |
 | Headlines | BBC, Al Jazeera (RSS) | Theirs; shown as headline and link only |
+| Position from the networks around, only on the uConsole and only when switched on | [beaconDB](https://beacondb.net) | See their page. Its makers write that they do not keep what is asked |
 | Rough position from the internet address, position of the space station | [ipwho.is](https://ipwho.is), [wheretheiss.at](https://wheretheiss.at) | See their pages |
 
 If you publish a picture with a map in it, name the source: "© OpenStreetMap contributors, Overture Maps Foundation".

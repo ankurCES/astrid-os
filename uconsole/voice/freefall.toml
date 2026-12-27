@@ -1,0 +1,3 @@
+# Freefall may use the real pointer and keys here, for the Deck, which is not the program that starts it. It still asks before what is risky.
+drive_allowed = true
+confirmations = true

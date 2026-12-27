@@ -6,8 +6,9 @@ from PyQt6.QtCore import QEvent, QMetaObject, QObject, QPoint, QPointF, QTimer, 
 from PyQt6.QtGui import QFont, QFontDatabase, QGuiApplication, QImage, QMouseEvent, QVector3D, QWheelEvent
 from PyQt6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PyQt6.QtQuick import QQuickWindow  # noqa: F401  so that the window is known as one
-import band, explore, eyes, gear, intel, link, live, mind, nebula, town, wigle
+import band, explore, eyes, gear, intel, lens, link, live, mind, nebula, town, wigle
 
+DESK = bool(os.environ.get('DECK_STATION'))  # on the uConsole: the whole screen, with a bar of sections and a chat with the assistant (station.py)
 SMALL = bool(os.environ.get('DECK_SMALL'))  # on the CardputerZero itself: its small graphics chip and 512 MB of memory have room for a flat map, not for a 3D world
 if SMALL: import flat; QQuick3DGeometry = object
 else: from PyQt6.QtQuick3D import QQuick3D, QQuick3DGeometry
@@ -261,14 +262,15 @@ def finger(win, deck, roam, what, x, y, n=0):
 
 
 def main():
+    if '--mcp' in sys.argv[1:]: import mcp; return mcp.serve()  # an agent asks; no window
     p = argparse.ArgumentParser(); p.add_argument('files', nargs='*', help='WiGLE files (.csv, .csv.gz) to look at instead of your own data'); p.add_argument('--projector', action='store_true', help='start in projector mode'); p.add_argument('--offline', action='store_true', help='show what is here, fetch nothing'); p.add_argument('--at', type=float, default=0.0); p.add_argument('--mode', default='walk'); p.add_argument('--shot', help='save a picture of the window after some seconds and quit'); p.add_argument('--after', type=float, default=6); p.add_argument('--size', default='1440x900'); p.add_argument('--do', default='', help='for tests: python run on `deck` before the picture'); a = p.parse_args()
-    os.environ.setdefault('QSG_RHI_BACKEND', 'metal' if sys.platform == 'darwin' else ''); app = QGuiApplication(sys.argv[:1]); app.setApplicationName('Astrid Deck'); QGuiApplication.instance().setApplicationDisplayName('Astrid Deck')
+    os.environ.setdefault('QSG_RHI_BACKEND', 'metal' if sys.platform == 'darwin' else ''); app = QGuiApplication(sys.argv[:1]); app.setApplicationName('Astrid Deck'); QGuiApplication.instance().setApplicationDisplayName('Astrid Deck'); app.setDesktopFileName('astrid-deck')
     from PyQt6.QtGui import QSurfaceFormat
     if SMALL: f = QSurfaceFormat(); f.setRenderableType(QSurfaceFormat.RenderableType.OpenGLES); f.setVersion(2, 0); QSurfaceFormat.setDefaultFormat(f)  # all that the CardputerZero's graphics can do
     else: QSurfaceFormat.setDefaultFormat(QQuick3D.idealSurfaceFormat(4))
     for f in ('SchibstedGrotesk.ttf', 'JetBrainsMono-Regular.ttf'): QFontDatabase.addApplicationFont(str(HERE / 'fonts' / f))
     if not a.shot: sys.excepthook = traceback.print_exception  # one small mistake is written to the terminal; without this Qt would end the whole app
-    app.setFont(QFont('Schibsted Grotesk')); deck = (flat.flat(Deck) if SMALL else Deck)(a.at, not a.offline, a.files); deck.mode = a.mode; e = QQmlApplicationEngine(); c = e.rootContext(); c.setContextProperty('deck', deck); m = mind.Mind(deck); c.setContextProperty('mind', m); y = eyes.Eyes(); c.setContextProperty('eyes', y); m.events = y.events; y.noted.connect(m.stale); app.aboutToQuit.connect(y.close); z = nebula.Nebula(); c.setContextProperty('neb', z); e.addImageProvider('wall', nebula.Provider(z)); z.key = deck.remote; app.aboutToQuit.connect(z.over.set); app.aboutToQuit.connect(z.close); a.shot or SMALL or threading.Thread(target=z.stay, daemon=True).start(); W, H = map(int, a.size.split('x')); c.setContextProperty('startSize', [W, H]); c.setContextProperty('testing', bool(a.shot)); c.setContextProperty('small', SMALL)
+    app.setFont(QFont('Schibsted Grotesk')); deck = (flat.flat(Deck) if SMALL else Deck)(a.at, not a.offline, a.files); deck.mode = a.mode; e = QQmlApplicationEngine(); c = e.rootContext(); c.setContextProperty('deck', deck); m = mind.Mind(deck); c.setContextProperty('mind', m); y = eyes.Eyes(); c.setContextProperty('eyes', y); n = lens.Lens(deck); c.setContextProperty('lens', n); m.events = y.events; y.noted.connect(m.stale); app.aboutToQuit.connect(y.close); z = nebula.Nebula(); c.setContextProperty('neb', z); e.addImageProvider('wall', nebula.Provider(z)); z.key = deck.remote; app.aboutToQuit.connect(z.over.set); app.aboutToQuit.connect(z.close); a.shot or SMALL or threading.Thread(target=z.stay, daemon=True).start(); W, H = map(int, a.size.split('x')); c.setContextProperty('startSize', [W, H]); c.setContextProperty('testing', bool(a.shot)); c.setContextProperty('small', SMALL)
     x = explore.Explore(deck, m, *([None] * 2 if SMALL else [Geo(), Geo()])); c.setContextProperty('explore', x); app.aboutToQuit.connect(x.stop); b = band.Band(z, None, None, None, None); c.setContextProperty('band', b); app.aboutToQuit.connect(lambda: b.use(False))
     for k, g in dict(deck.geo, dots=x.dots, roads=x.roads).items(): SMALL or c.setContextProperty('geo_' + k, g)
     if SMALL: qmlRegisterType(flat.Paint, 'Flat', 1, 0, 'Paint')
@@ -281,10 +283,12 @@ def main():
     if SMALL:  # what was needed only for a moment, such as for making shaders, goes back to the device; and a stop from outside is a proper end, so that the finished shaders are kept for the next start
         import ctypes, signal; signal.signal(signal.SIGTERM, lambda *_: app.quit()); tidy = QTimer(); tidy.timeout.connect(lambda: ctypes.CDLL(None).malloc_trim(0)); tidy.start(10000)
     if os.environ.get('DECK_ASK'): import remote; steer = remote.Remote(os.environ['DECK_ASK'], wall, deck, m, x, LAYERS, x.act, picture)
+    desk = None
+    if DESK: import station; steer.desk = desk = station.Station(deck, m, wall, steer, n); c.setContextProperty('station', desk); wall.setProperty('desk', True)
     if a.shot:
-        win = e.rootObjects()[0]; n = [0]; win.frameSwapped.connect(lambda: n.__setitem__(0, n[0] + 1)); t0 = [0, 0]
-        QTimer.singleShot(int(a.after * 500), lambda: (exec(a.do, dict(deck=deck, win=win, mind=m, eyes=y, neb=z, roam=x, band=b)), t0.__setitem__(slice(None), [time.time(), n[0]])))
-        QTimer.singleShot(int(a.after * 1000), lambda: (print(f'{(n[0] - t0[1]) / (time.time() - t0[0]):.0f} pictures a second'), picture(win, a.shot, app.quit) if SMALL else (win.grabWindow().save(a.shot), app.quit())))
+        win = e.rootObjects()[0]; k = [0]; win.frameSwapped.connect(lambda: k.__setitem__(0, k[0] + 1)); t0 = [0, 0]
+        QTimer.singleShot(int(a.after * 500), lambda: (exec(a.do, dict(deck=deck, win=win, mind=m, eyes=y, neb=z, roam=x, band=b, desk=desk, lens=n)), t0.__setitem__(slice(None), [time.time(), k[0]])))
+        QTimer.singleShot(int(a.after * 1000), lambda: (print(f'{(k[0] - t0[1]) / (time.time() - t0[0]):.0f} pictures a second'), picture(win, a.shot, app.quit) if SMALL else (win.grabWindow().save(a.shot), app.quit())))
     code = app.exec()
     if SMALL: sys.stdout.flush(); os._exit(code)  # everything is put away by now; taking the window apart piece by piece would wait for flat.py forever
     return code

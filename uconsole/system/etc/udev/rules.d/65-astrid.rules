@@ -1,0 +1,11 @@
+# The mobile module (SIM7600G-H): what it says about satellites, one port for Astrid's questions, one for yours
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1e0e", ATTRS{idProduct}=="9001", ENV{ID_USB_INTERFACE_NUM}=="01", SYMLINK+="astrid-gnss"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1e0e", ATTRS{idProduct}=="9001", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="astrid-at"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1e0e", ATTRS{idProduct}=="9001", ENV{ID_USB_INTERFACE_NUM}=="03", SYMLINK+="astrid-modem"
+# a u-blox receiver at the USB port goes before it
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", SYMLINK+="astrid-gnss", OPTIONS+="link_priority=10"
+# the four buttons, Select and Start, with the switch on the back at "joystick"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="1eaf", ATTRS{idProduct}=="0024", ENV{ID_INPUT_JOYSTICK}=="1", SYMLINK+="input/astrid-buttons"
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/sh -c 'chgrp video /sys%p/brightness; chmod g+w /sys%p/brightness'"
+# whatever is plugged in may be used from the lab, but not the keyboard and the module inside
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}!="1eaf", ATTR{idVendor}!="1e0e", GROUP="plugdev", MODE="0660"

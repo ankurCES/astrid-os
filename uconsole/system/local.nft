@@ -1,0 +1,9 @@
+# These programs talk only within this machine: Firefox and the video window under remote control, the music program, Whisper, and Freefall's brain. They ask nobody for a password, so only the person's own user may speak with them; not what the assistant runs in the lab, and not a program that came with a package.
+table inet astrid
+delete table inet astrid
+table inet astrid {
+  chain out {
+    type filter hook output priority filter; policy accept;
+    oif "lo" tcp dport { 2828, 2830, 8178, 8765, 9864 } meta skuid != { root, pi } reject with tcp reset
+  }
+}

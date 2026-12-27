@@ -1,0 +1,39 @@
+/* Firefox in Astrid's looks: black, one gold line, the Deck's type. The tabs are only there when there is more than one. */
+:root {
+  --gold: #D8B56A; --paper: #f4f2ee; --mist: #c4c4ca; --fog: #8e8e96; --edge: #4a4c55; --line: #24262c; --field: #0c0d10; --lit: #1b1d23;
+  --toolbar-bgcolor: #000 !important; --toolbar-color: var(--mist) !important; --toolbox-bgcolor: #000 !important; --toolbox-bgcolor-inactive: #000 !important; --lwt-accent-color: #000 !important; --lwt-text-color: var(--mist) !important; --toolbox-textcolor: var(--mist) !important; --toolbox-textcolor-inactive: var(--mist) !important;
+  --tab-selected-bgcolor: #000 !important; --tab-selected-textcolor: var(--paper) !important; --tab-hover-background-color: var(--lit) !important; --tab-background-color-selected: #000 !important; --tab-background-color-hover: var(--lit) !important; --tab-border-radius: 0px !important; --tab-min-height: 36px !important;
+  --toolbar-field-background-color: var(--field) !important; --toolbar-field-focus-background-color: var(--field) !important; --toolbar-field-color: var(--paper) !important; --toolbar-field-focus-color: var(--paper) !important; --toolbar-field-border-color: var(--line) !important; --toolbar-field-focus-border-color: var(--gold) !important; --focus-outline-color: var(--gold) !important;
+  --color-accent-primary: var(--gold) !important; --color-accent-primary-hover: #e6c988 !important; --color-accent-primary-active: #e6c988 !important; --button-text-color-primary: #000 !important; --button-primary-color: #000 !important; --link-color: var(--gold) !important;
+  --arrowpanel-background: var(--field) !important; --arrowpanel-color: var(--mist) !important; --arrowpanel-border-color: var(--edge) !important; --panel-background: var(--field) !important; --panel-background-color: var(--field) !important; --panel-text-color: var(--mist) !important; --panel-border-color: var(--edge) !important; --panel-separator-color: var(--line) !important; --panel-border-radius: 0px !important;
+  --toolbarbutton-hover-background: var(--lit) !important; --toolbarbutton-active-background: #2a2c33 !important; --toolbarbutton-border-radius: 0px !important; --urlbarView-highlight-background: var(--lit) !important; --urlbarView-highlight-color: var(--paper) !important; --urlbarView-hover-background: var(--lit) !important; --border-radius-small: 0px !important; --border-radius-medium: 0px !important; --border-radius-large: 0px !important; --border-radius-xlarge: 0px !important; --button-border-radius: 0px !important;
+  --chrome-content-separator-color: var(--line) !important; --tabpanel-background-color: #000 !important;
+}
+* { font-family: "Schibsted Grotesk", sans-serif !important; }
+#navigator-toolbox, #nav-bar, #TabsToolbar, #titlebar, #PersonalToolbar, #sidebar-box, #sidebar-main { background: #000 !important; border-color: var(--line) !important; box-shadow: none !important; }
+#navigator-toolbox { border-bottom: 1px solid var(--line) !important; }
+
+/* tabs: a name, and gold under the one in front */
+#TabsToolbar { display: none !important; }
+:root:has(#tabbrowser-tabs .tabbrowser-tab:not([hidden]) ~ .tabbrowser-tab:not([hidden])) #TabsToolbar { display: flex !important; }
+#TabsToolbar .titlebar-buttonbox-container, #TabsToolbar .titlebar-spacer, #firefox-view-button, #alltabs-button, #tabs-newtab-button, #new-tab-button, #sidebar-button, #fxa-toolbar-menu-button, #save-to-pocket-button { display: none !important; }
+.tab-background { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0 !important; margin-block: 0 !important; }
+.tabbrowser-tab[selected] .tab-background { border-bottom: 2px solid var(--gold) !important; }
+.tab-label { font-size: 14px !important; font-weight: 500 !important; } .tabbrowser-tab:not([selected]) .tab-label { color: var(--fog) !important; }
+
+/* the address */
+#nav-bar { padding: 3px 6px !important; } #nav-bar toolbarspring { display: none !important; } #urlbar-container { margin-inline: 6px !important; }
+#urlbar, .urlbar { font-size: 15px !important; } #urlbar-background, .urlbar-background { border-radius: 0 !important; background: var(--field) !important; border: 1px solid var(--line) !important; box-shadow: none !important; outline: 0 !important; }
+#urlbar[focused] #urlbar-background, #urlbar[open] #urlbar-background, .urlbar[focused] .urlbar-background, .urlbar[open] .urlbar-background { border-color: var(--gold) !important; }
+.urlbar-input::placeholder { color: var(--fog) !important; opacity: 1 !important; } .urlbar-input::selection { background: var(--edge) !important; color: var(--paper) !important; } #urlbar .urlbarView-url { color: var(--gold) !important; }
+.toolbarbutton-1 { --toolbarbutton-inner-padding: 9px !important; color: var(--mist) !important; } .toolbarbutton-1[disabled] { opacity: .35 !important; } .toolbarbutton-icon, .toolbarbutton-badge-stack { border-radius: 0 !important; }
+.tab-loading-burst, .tab-throbber { color: var(--gold) !important; fill: var(--gold) !important; }
+
+/* while the assistant has the wheel, it shows */
+:root[remotecontrol] #urlbar-background, :root[remotecontrol] .urlbar-background { background: linear-gradient(90deg, #2b2413, var(--field) 45%) !important; border-color: var(--gold) !important; }
+:root[remotecontrol] #remote-control-icon { fill: var(--gold) !important; color: var(--gold) !important; }
+
+/* menus, questions, and what is found */
+menupopup, panel { --panel-border-radius: 0px !important; } menu, menuitem { padding-block: 6px !important; } menu[_moz-menuactive], menuitem[_moz-menuactive] { background: var(--lit) !important; color: var(--paper) !important; }
+notification-message, .findbar-container, findbar, #appcontent notification { background: var(--field) !important; color: var(--mist) !important; border-radius: 0 !important; border-color: var(--line) !important; }
+#statuspanel-label { background: #000 !important; color: var(--fog) !important; border: 1px solid var(--line) !important; border-radius: 0 !important; }

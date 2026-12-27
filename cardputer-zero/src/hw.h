@@ -92,8 +92,9 @@ struct Hal : RadioLibHal { int fd = -1; Hal() : RadioLibHal(0, 1, 0, 1, 1, 2) {}
 // ---- Bluetooth, below BlueZ (which stays off): the chip only listens for announcements and never asks anyone for more
 struct Blue { int s = -1; struct Addr { unsigned short family, dev, channel; }; struct Filter { uint32_t type, event[2]; uint16_t opcode; };
   void order(int op, std::initializer_list<u8> d) { u8 b[40] = {1, (u8)op, (u8)(op >> 8), (u8)d.size()}; std::copy(d.begin(), d.end(), b + 4); (void)!write(s, b, 4 + d.size()); rest(30); }
-  bool open_() { s = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, 1); if (s < 0) return false; ioctl(s, _IOW('H', 201, int), 0); Addr a{AF_BLUETOOTH, 0, 0}; Filter f{1u << 4, {0, 1u << (0x3e - 32)}, 0}; if (bind(s, (sockaddr *)&a, sizeof a) || setsockopt(s, 0, 2, &f, sizeof f)) { close(s); s = -1; return false; }
-    order(0x200c, {0, 0}); order(0x200b, {0 /* passive */, 0x40, 1, 0xa0, 0, 0, 0}); order(0x200c, {1, 0}); return true; }
+  /// `gentle`: 20 of every 320 thousandths of a second instead of half of the time, so that a headset on the same radio gets its sound evenly.
+  bool open_(bool gentle = false) { s = socket(AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, 1); if (s < 0) return false; ioctl(s, _IOW('H', 201, int), 0); Addr a{AF_BLUETOOTH, 0, 0}; Filter f{1u << 4, {0, 1u << (0x3e - 32)}, 0}; if (bind(s, (sockaddr *)&a, sizeof a) || setsockopt(s, 0, 2, &f, sizeof f)) { close(s); s = -1; return false; }
+    order(0x200c, {0, 0}); order(0x200b, {0 /* passive */, (u8)(gentle ? 0 : 0x40), (u8)(gentle ? 2 : 1), (u8)(gentle ? 0x20 : 0xa0), 0, 0, 0}); order(0x200c, {1, 0}); return true; }
   /// One round of what was heard: address, strength, the announcement.
   void hear(const std::function<void(u64, int, const u8 *, size_t)> &f) { pollfd p{s, POLLIN, 0}; if (poll(&p, 1, 500) <= 0) return; u8 b[260]; ssize_t n = read(s, b, sizeof b); if (n < 0) { close(s); s = -1; return; } if (n < 5 || b[0] != 4 || b[1] != 0x3e || b[3] != 2) return;
     size_t i = 5; for (int k = 0; k < b[4] && i + 9 <= (size_t)n; k++) { u64 m = 0; for (int j = 5; j >= 0; j--) m = m << 8 | b[i + 2 + j]; size_t l = b[i + 8]; if (i + 10 + l > (size_t)n) break; f(m, (int8_t)b[i + 9 + l], b + i + 9, l); i += 10 + l; } } };

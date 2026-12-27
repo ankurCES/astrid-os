@@ -9,12 +9,13 @@ Window {
     readonly property color paper: "#f2f2f3"; readonly property color mist: "#c4c4c8"; readonly property color fog: "#8e8e96"; readonly property color edge: "#4c4f59"; readonly property color glass: "#0c0d10"; readonly property color signal: "#d8b56a"
     readonly property string face: "Schibsted Grotesk"
     property bool projecting: false
+    property bool desk: false // the uConsole: its own bars and list around this (Station.qml)
     property string page: "world"
     readonly property var view: scene.item
     readonly property var hud: deck.hud // read once, not by everyone
     readonly property bool casting: neb.status.state === "on"; property bool panel: false
     readonly property bool banded: band.status.on && !band.status.tv; readonly property bool touching: casting && neb.status.hands || explore.watching.on || banded; readonly property rect stagePlace: Qt.rect(stage.x, stage.y, stage.width, stage.height) // with hands on the wall, the controls are there too
-    property real u: projecting ? Math.max(height / 720, 1.35) : casting ? Math.max(stage.height / 720, 1.2) : 1 // everything written is larger on a wall
+    property real u: projecting ? Math.max(height / 720, 1.35) : casting ? Math.max(stage.height / 720, 1.2) : desk ? 1.25 : 1 // everything written is larger on a wall
     readonly property var themes: ({ food: "#ffb454", travel: "#82a9f2", shop: "#f48fcb", work: "#a9abff", school: "#79d5f3", home: "#f6e37e", play: "#62e08c", weather: "#bfedea", people: "#ff7db4", city: "#d5dce8" })
     property var plain: null
 
@@ -25,15 +26,15 @@ Window {
         if (projecting) { plain = [x, y, width, height]; const s = Qt.application.screens; const wall = s.length > 1 ? (s[0].name === root.screen.name ? s[1] : s[0]) : root.screen; root.x = wall.virtualX + 40; root.y = wall.virtualY + 40; Qt.callLater(() => { if (root.projecting) root.visibility = Window.FullScreen; root.awake() }) }
         else { root.visibility = Window.Windowed; if (plain) { root.x = plain[0]; root.y = plain[1]; root.width = plain[2]; root.height = plain[3] } awake() }
     }
-    onPageChanged: { mind.wake(page); if (page === "world") world.forceActiveFocus() }
-    function awake() { raise(); requestActivate(); page === "world" || !sheet.item ? world.forceActiveFocus() : sheet.item.forceActiveFocus() }
+    onPageChanged: { mind.wake(page); if (page === "world" && !desk) world.forceActiveFocus() }
+    function awake() { if (desk) return shell.item.mine(); raise(); requestActivate(); page === "world" || !sheet.item ? world.forceActiveFocus() : sheet.item.forceActiveFocus() }
     function back() { if (panel) { panel = false; world.forceActiveFocus() } else if (page === "explore" && (explore.pinned >= 0 || explore.zoom > 1.05)) explore.home(); else if (page !== "world") page = "world"; else deck.choose(-1) } // one step back, without ever leaving the full screen
     property bool filled: false
     onVisibilityChanged: () => { if (root.visibility === Window.FullScreen) { filled = true; awake() } else if (filled && root.visibility === Window.Windowed) { filled = false; projecting = false } } // the system's own way out counts too
     onClosing: close => { if (projecting) { close.accepted = false; projecting = false } } // closing the wall is leaving it, not the app
 
     // Everything in here is what a projector on the network shows too; the controls below the stage stay on this screen.
-    Item { id: stage; width: root.casting ? Math.min(root.width, (root.height - (root.touching ? 0 : 74)) * 16 / 9) : root.width; height: root.casting ? width * 9 / 16 : root.height; anchors.horizontalCenter: parent.horizontalCenter; clip: root.casting; Component.onCompleted: neb.show(stage)
+    Item { id: stage; width: root.casting ? Math.min(root.width, (root.height - (root.touching ? 0 : 74)) * 16 / 9) : root.width - (shell.item ? shell.item.side : 0); height: root.casting ? width * 9 / 16 : root.height - (root.desk ? 104 : 0); y: root.desk ? 62 : 0; visible: !root.desk || station.where === "world"; anchors { horizontalCenter: parent.horizontalCenter; horizontalCenterOffset: shell.item ? shell.item.side / 2 : 0 } clip: root.casting || root.desk; Component.onCompleted: neb.show(stage)
     Rectangle { anchors.fill: parent; z: -3; color: "black" }
     Row { // for hands: large, and at the bottom, where someone standing at the wall can reach
         z: 6; visible: root.touching; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 18 * root.u } spacing: 10 * root.u
@@ -55,7 +56,7 @@ Window {
         ShapePath { strokeColor: "#70c4c4c8"; strokeWidth: 1.6 * root.u; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin; PathMultiline { paths: { const out = []; for (const h of explore.skeleton) for (const f of bones.fingers) { const l = f.map(i => h[i]).filter(p => p.length).map(p => Qt.point(p[0] * stage.width, p[1] * stage.height)); if (l.length > 1) out.push(l) } return out } } }
         ShapePath { strokeColor: explore.caliper.length ? root.signal : "transparent"; strokeWidth: 1.6 * root.u; fillColor: "transparent"; startX: (explore.caliper[0] || 0) * stage.width; startY: (explore.caliper[1] || 0) * stage.height; PathLine { x: (explore.caliper[2] || 0) * stage.width; y: (explore.caliper[3] || 0) * stage.height } } }
     Loader { id: scene; anchors.fill: parent; z: -2; visible: root.page === "world"; source: small ? "Flat.qml" : "Scene.qml"; onWidthChanged: deck.sized(width, height); onHeightChanged: deck.sized(width, height) } // the world itself: in 3D, or as a flat map on the CardputerZero
-    FrameAnimation { running: root.page === "world"; onTriggered: deck.tick(frameTime) }
+    FrameAnimation { running: root.page === "world" && stage.visible; onTriggered: deck.tick(frameTime) }
 
     // names in the world, on lines of 45 degrees
     Repeater {
@@ -138,7 +139,7 @@ Window {
     }
 
     Item { // the whole trip as sound and new signals; drag it
-        id: time; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 30 * root.u; rightMargin: 30 * root.u; bottomMargin: (root.touching ? 88 : root.projecting || root.casting ? 22 : 66) * root.u } height: 62 * root.u; visible: !deck.empty
+        id: time; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 30 * root.u; rightMargin: 30 * root.u; bottomMargin: (root.touching ? 88 : root.projecting || root.casting || root.desk ? 22 : 66) * root.u } height: 62 * root.u; visible: !deck.empty
         Canvas { id: chart; anchors.fill: parent; property var line: deck.line; onLineChanged: requestPaint(); onWidthChanged: requestPaint()
             onPaint: { const g = getContext("2d"); g.reset(); if (!line.db) return; const n = line.db.length, w = width / n, m = height * 0.6; for (let i = 0; i < n; i++) { if (line.db[i] > 0) { const h = 2 + line.db[i] * (m - 4); g.fillStyle = line.tint[i]; g.fillRect(i * w, m - h, Math.max(w - 1, 1), h) } if (line.new[i] > 0) { g.fillStyle = "#82a9f2"; g.globalAlpha = 0.75; g.fillRect(i * w, m + 3, Math.max(w - 1, 1), 1 + line.new[i] * height * 0.14); g.globalAlpha = 1 } } } }
         Rectangle { anchors { right: parent.right } width: parent.width * (1 - deck.at); height: parent.height * 0.8; color: "#a0000000"; visible: !deck.status.all }
@@ -151,7 +152,7 @@ Window {
 
     // the other screens lie over the world, which rests meanwhile
     Rectangle { anchors.fill: parent; z: 5; color: "black"; visible: root.page !== "world"; MouseArea { anchors.fill: parent; onClicked: forceActiveFocus() }
-        Loader { id: sheet; readonly property real k: root.page === "explore" ? 0 : root.u; anchors { fill: parent; topMargin: (root.projecting ? 40 : 84) * k; leftMargin: 30 * k; rightMargin: 30 * k; bottomMargin: (root.touching ? 92 : 24) * k } source: root.page === "world" ? "" : root.page[0].toUpperCase() + root.page.slice(1) + ".qml"; focus: true; onLoaded: item.forceActiveFocus() }
+        Loader { id: sheet; readonly property real k: root.page === "explore" ? 0 : root.u; anchors { fill: parent; topMargin: (root.projecting ? 40 : root.desk ? 18 : 84) * k; leftMargin: 30 * k; rightMargin: 30 * k; bottomMargin: (root.touching ? 92 : 24) * k } source: root.page === "world" ? "" : root.page[0].toUpperCase() + root.page.slice(1) + ".qml"; focus: true; onLoaded: if (!root.desk || root.page === "search" && station.inside) item.forceActiveFocus() }
     }
     }
 
@@ -166,7 +167,7 @@ Window {
             Label { text: modelData.name; color: root.paper } Label { text: modelData.text; color: modelData.alert ? "#f0686c" : root.fog } Label { visible: modelData.battery >= 0; text: modelData.battery + "%"; color: root.mist } } }
     }
     Item { // what you can do
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; leftMargin: 30; rightMargin: 30 } height: 34; visible: !root.projecting && !root.touching && root.page === "world"
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; leftMargin: 30; rightMargin: 30 } height: 34; visible: !root.projecting && !root.touching && !root.desk && root.page === "world"
         Row { id: moves; spacing: 8
             Hex { text: deck.status.playing ? "Pause" : "Play"; width: 84; lit: deck.status.playing; onPressed: deck.play() } Item { width: 6; height: 1 }
             Repeater { model: small ? [["walk", "Follow"], ["fly", "Move"], ["above", "Whole map"]] : [["walk", "Walk"], ["fly", "Fly"], ["above", "Above"]]; Hex { required property var modelData; text: modelData[1]; lit: deck.status.mode === modelData[0]; onPressed: deck.go(modelData[0]) } } Item { width: 6; height: 1 }
@@ -176,12 +177,13 @@ Window {
             Hex { visible: !small; text: deck.status.survey ? "Close survey" : "Open survey"; onPressed: deck.status.survey ? deck.shut() : picker.open() } Hex { text: "Everything"; lit: deck.status.all; onPressed: deck.toggle("all") } Hex { text: "Hide names"; lit: deck.status.hidden; onPressed: deck.toggle("hidden") } }
     }
 
-    Row { z: 6; visible: !root.projecting && !root.touching; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 } spacing: 8
-        Repeater { model: [["world", "World"], ["search", "Search"], ["patterns", "Patterns"], small ? ["photos", "Photos"] : ["cameras", "Cameras"], ["explore", "Explore"]]; Hex { required property var modelData; text: modelData[1]; lit: root.page === modelData[0]; onPressed: root.page = modelData[0] } } Hex { visible: !small; text: "Projector"; lit: root.panel || root.casting; onPressed: root.panel = !root.panel } }
+    Loader { id: shell; z: 40; anchors.fill: parent; active: root.desk; source: "Station.qml" }
+    Row { z: 6; visible: !root.projecting && !root.touching && !root.desk; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 } spacing: 8
+        Repeater { model: [["world", "World"], ["search", "Search"], ["patterns", "Patterns"], ["analysis", "Analysis"], small ? ["photos", "Photos"] : ["cameras", "Cameras"], ["explore", "Explore"]]; Hex { required property var modelData; text: modelData[1]; lit: root.page === modelData[0]; onPressed: root.page = modelData[0] } } Hex { visible: !small; text: "Projector"; lit: root.panel || root.casting; onPressed: root.panel = !root.panel } }
     Loader { z: 7; active: root.panel; source: "Nebula.qml"; anchors { top: parent.top; right: parent.right; bottom: parent.bottom } width: 400 }
-    Repeater { model: ["world", "search", "patterns", "cameras", "explore"]; Item { required property string modelData; required property int index; Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: root.page = modelData } } }
+    Repeater { model: ["world", "search", "patterns", "cameras", "explore", "analysis"]; Item { required property string modelData; required property int index; Shortcut { enabled: !root.desk; sequence: "Ctrl+" + (index + 1); onActivated: root.page = modelData } } }
     FileDialog { id: picker; title: "Open a WiGLE survey"; fileMode: FileDialog.OpenFiles; nameFilters: ["WiGLE files (*.csv *.gz)"]; onAccepted: { root.page = "world"; deck.open(selectedFiles) } }
-    Shortcut { sequences: [StandardKey.Open]; enabled: !root.projecting; onActivated: picker.open() }
+    Shortcut { sequences: [StandardKey.Open]; enabled: !root.projecting && !root.desk; onActivated: picker.open() }
     DropArea { z: 30; anchors.fill: parent; enabled: !root.projecting; keys: ["text/uri-list"]; onDropped: d => { root.page = "world"; deck.open(d.urls) } Rectangle { anchors { fill: parent; margins: 10 } visible: parent.containsDrag; color: "#80000000"; border.color: root.signal; Label { anchors.centerIn: parent; text: "Drop to open the survey"; color: root.paper; font.pixelSize: 21 } } }
-    Shortcut { sequence: "Escape"; enabled: root.page !== "world" || root.panel; onActivated: if (root.panel) { root.panel = false; world.forceActiveFocus() } else root.projecting ? root.projecting = false : root.page = "world" }
+    Shortcut { sequence: "Escape"; enabled: !root.desk && root.page !== "world" || root.panel; onActivated: if (root.panel) { root.panel = false; world.forceActiveFocus() } else root.projecting ? root.projecting = false : root.page = "world" }
 }

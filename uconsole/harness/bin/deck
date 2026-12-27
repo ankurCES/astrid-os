@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""The Deck on the screen, from the shell.
+
+deck find WORDS        searches everything collected, in plain words: deck find open networks near home yesterday
+deck patterns          what stands out in everything collected
+deck overview          the tables of the database of everything collected, and what is in them
+deck sql "SELECT ..."  asks that database (SQLite, reading only). Places are rounded, addresses replaced
+deck open PAGE         shows a page: home astrid newflare, map timeline contacts channels traffic patterns search photos explore, drive wifi bluetooth towers sky,
+                       terminal network capture check cable serial usb drives devices controls pins, web login, mail music videos files notes code machines remote calc more running,
+                       join voice github tailscale assistant module screen storage share power
+deck state             what the screen shows
+deck say TEXT          one line at the foot of the screen
+deck mail list [KIND|new]     the inbox, sorted: answer people look codes dates money parcels machines news social offers other. search WORDS | read N | sort N KIND | archive N
+deck mail draft {"to": "…", "subject": "…", "text": "…", "answers": N}   a letter on the screen; only the person can send it
+deck media pause|next|back    the same as the buttons of a headset: for the music or the video that plays
+deck speak             listens to the person (only from their own shell and keys)
+deck mcp               lets another agent ask, over the Model Context Protocol: on another computer, set up `ssh pi@astrid-uconsole.local deck mcp` as an MCP server"""
+import json, os, socket, sys
+def ask(l):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(90); s.connect(os.environ.get('DECK_ASK', '/run/astrid-deck/ask')); s.sendall((' '.join(l.split())[:3900] + '\n').encode()); o = b''
+    while b := s.recv(65536): o += b
+    return o.decode('utf-8', 'replace').strip()
+a = sys.argv[1:]
+if a == ['mcp']: os.environ.update(DECK_STATION='1', DECK_SMALL='1', DECK_HOME='/astrid/deck', DECK_FROM='/astrid/own:/astrid/others'); os.chdir('/opt/astrid/deck'); os.execv('/usr/bin/python3', ['python3', 'mcp.py', 'serve'])
+if not a or a[0] not in ('find', 'patterns', 'overview', 'sql', 'open', 'state', 'say', 'media', 'mail', 'speak'): sys.exit(__doc__)
+try: r = ask('?' if a[0] == 'state' else ' '.join(a))
+except OSError as e: sys.exit(f'The Deck does not answer: {e}')
+if a[0] in ('overview', 'sql'):
+    try: r = json.dumps(json.loads(r), ensure_ascii=False, indent=1)
+    except ValueError: pass
+    print(r)
+else: print('\n'.join(json.loads(r)) if r.startswith('[') else r.replace('\t', '\n'))

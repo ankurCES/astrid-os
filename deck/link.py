@@ -6,7 +6,7 @@ from pathlib import Path
 HOME = Path(os.environ.get('DECK_HOME') or Path.home() / 'Library/Application Support/Astrid Deck')
 FROM = [Path(p) for p in os.environ.get('DECK_FROM', '').split(':') if p]  # on a device that collects by itself (the CardputerZero): its own folder, and the one with what the others have collected
 DATA, PHOTOS, CLONE, KNOWN = HOME / 'data', FROM[0] / 'Pictures' if FROM else HOME / 'photos', HOME / 'github', HOME / 'known_hosts'
-WHAT = ('Drives', 'Memory', 'Sound', 'Photos', 'Words', 'maps/streets')
+WHAT = ('Drives', 'Memory', 'Sound', 'Photos', 'Words', 'maps/streets', 'Captures', 'Flares'); APART = ('Captures/', 'Flares/')  # apart: pages of their own (lens.py), nothing on the map changes with them
 PACKED = getattr(sys, 'frozen', False)  # running as Astrid Deck.app, see build-app.sh: the tools are inside it, and nothing is built or kept there
 AREA = HOME / 'area' if PACKED else Path(__file__).resolve().parent.parent / 'build/maps/area'  # where region.py puts a state or country
 if PACKED: os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')  # the Python inside would look for its certificates where it was installed when the app was built
@@ -15,12 +15,12 @@ PORT = 'Pixel 3a bring-up'  # what the phone calls its network port
 
 def wanted(name):
     """True for the files this app reads, and nothing that could land outside its folder."""
-    return name.startswith(tuple(w + '/' for w in WHAT)) and '..' not in name and re.fullmatch(r'[\w./ -]+\.(csv|jsonl|map)', name) is not None
+    return name.startswith(tuple(w + '/' for w in WHAT)) and '..' not in name and re.fullmatch(r'[\w./ -]+\.(csv|jsonl|map|json)', name) is not None
 
 
 def join(old, new, name):
-    """Lines the phone has dropped stay; lines that are new are added. Streets are simply replaced."""
-    if name.endswith('.map') or not old: return new
+    """Lines the phone has dropped stay; lines that are new are added. Streets and summaries are simply replaced."""
+    if name.endswith(('.map', '.json')) or not old: return new
     return b'\n'.join(dict.fromkeys(old.splitlines() + new.splitlines())) + b'\n'
 
 
@@ -32,7 +32,7 @@ def keep(name, new):
     with LOCK:
         p = DATA / name; old = p.read_bytes() if p.exists() else b''; both = join(old, new, name)
         if both == old: return False
-        p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(p.name + '.new'); t.write_bytes(both); t.replace(p); return True
+        p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(p.name + '.new'); t.write_bytes(both); t.replace(p); return not name.startswith(APART)
 
 
 def run(*cmd, **kw): return subprocess.run(cmd, capture_output=True, timeout=kw.pop('timeout', 60), **kw)

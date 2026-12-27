@@ -10,7 +10,7 @@ An operating system that turns an old phone into a quiet field instrument. It li
 
 *All pictures here come from the real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
 
-**Contents:** [What it is](#what-it-is) · [Latest updates](#latest-updates) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Cardputer](#cardputer) · [CardputerZero](#cardputerzero) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
+**Contents:** [What it is](#what-it-is) · [Latest updates](#latest-updates) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Cardputer](#cardputer) · [CardputerZero](#cardputerzero) · [uConsole](#uconsole) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
 
 ## What it is
 
@@ -19,7 +19,8 @@ An operating system that turns an old phone into a quiet field instrument. It li
 | **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; a web browser and sign-in pages of open Wi-Fi; mobile data over eSIM or SIM and text messages; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
 | **Astrid Cardputer** | M5Stack Cardputer-Adv with the Cap LoRa-1262 | A pocket companion with keys: maps Wi-Fi as you travel, hears Bluetooth, mesh radios and the 902 to 928 MHz band, finds its place by satellite, measures loudness. The deck collects it all over USB |
 | **Astrid CardputerZero** | M5Stack CardputerZero with the Cap LoRa-1262 | A small Linux computer with nothing on it but Astrid. In the hand a menu: map Wi-Fi as you travel, photos and video, Bluetooth, messages over the LoRa mesh, satellites, sound. With an HDMI cable the whole deck appears on the big screen, and its keys steer it. Syncs to the same private repository as the phone |
-| **Astrid Deck** | Mac, and the CardputerZero | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map (flat on the CardputerZero), search in plain words, patterns, cameras, hand and wristband control |
+| **Astrid uConsole** | ClockworkPi uConsole with a Raspberry Pi CM4 and the 4G module | A cyberdeck for the road and the lab. The deck with a flat map, worked with arrow keys and four buttons; Wi-Fi, Bluetooth, mobile towers and satellites; serial consoles, flashing, network and server tools; Firefox, mail, music, videos, notes, code and projects on GitHub; speech through a headset; and an assistant built into the system that can run all of it, and asks first |
+| **Astrid Deck** | Mac, the CardputerZero and the uConsole | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map (flat on the CardputerZero and the uConsole), search in plain words, patterns, cameras, hand and wristband control |
 | **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
 
 ```mermaid
@@ -30,6 +31,9 @@ flowchart LR
   K -->|USB cable| D
   A -->|only listens| Z[CardputerZero<br>with its own deck on HDMI]
   Z -->|USB cable, or your<br>private GitHub repository| D
+  A -->|only listens| U[uConsole<br>with its own deck and a lab]
+  U -->|your private GitHub repository| D
+  U -.->|questions, optional| L
   P -->|your private GitHub repository| D
   D -->|adb on your network| T[TV or projector<br>Astrid Screen]
   P -.->|USB cable, experimental| C[Car<br>its own screen]
@@ -42,6 +46,7 @@ flowchart LR
 This is the rule the project is built on, not a setting.
 
 - **No attacks.** It does not join, jam, imitate, crack or intercept anything, and has no hidden switch for it. Changes that add this are not accepted.
+- **The lab is for what is yours.** The uConsole can connect to Bluetooth devices, serial ports and machines in your network, because that is what a lab needs. It does so when you press a button or say yes, never by itself, and its assistant refuses tools that disturb or break into the radio of others.
 - **No contents.** It keeps what is broadcast to everyone: names, addresses, strength, time, place. It never reads messages or traffic of others.
 - **On the mesh it speaks only for you.** The CardputerZero can write to other Meshtastic radios. It stays silent until you send your first message, and reads only what is said to everyone or to you.
 - **Nothing is recorded by itself.** The CardputerZero films with sound, but only when you start it, and a red mark stays on its screen until you stop it. Filming and recording people is forbidden without their consent in many places. Apart from that the sound map keeps decibels and one word for the kind of sound. The word cloud is off until you start it, keeps single everyday words from a fixed list, and never sentences.
@@ -53,6 +58,8 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | When | What is new |
 | --- | --- |
+| 2026-12-27 | The uConsole as a daily tool: a home screen, Firefox in Astrid's looks, sign-in pages of open Wi-Fi, notes, code, SSH and remote desktops, **Flares** (projects with tasks and an optional GitHub repository), recording of your own network's traffic, Tailscale, speech with a Bluetooth headset, music and videos, a mail inbox that sorts itself, and a position from networks when no satellites are heard. In the deck: Timeline, Contacts, Channels, Traffic and Flares, and a [door for agents (MCP)](#let-agents-ask-mcp) |
+| 2026-12-27 | **Astrid uConsole**: a fourth device, a card image for the ClockworkPi uConsole (CM4). The deck with arrow keys, a lab with serial, USB, Bluetooth and network tools, and an assistant on [Microsoft FreeHand](https://github.com/microsoft/FreeHand) that runs the system and asks before it changes anything: [uConsole](#uconsole) |
 | 2026-12-26 | **Astrid CardputerZero**: a third device, a card image for the M5Stack CardputerZero. A menu in the hand, the whole deck on HDMI, photos and video, messages over the LoRa mesh without a phone or network, sync over Wi-Fi: [CardputerZero](#cardputerzero). Card image on the [release](https://github.com/ankurCES/astrid-os/releases/tag/cardputerzero-2026-12-26) |
 | 2026-12-26 | **Astrid Cardputer**: a second device — M5Stack Cardputer-Adv with the Cap LoRa-1262 (Wi-Fi, Bluetooth, mesh, satellites, sound), handing its data to the deck over USB. Firmware ready to flash: [cardputer/firmware-2026-12-26.bin](cardputer/firmware-2026-12-26.bin) |
 | 2026-12-25 | Text messages over the modem (kept only in the phone's vault); a web browser and sign-in pages of open Wi-Fi; mobile data and eSIM; rear-camera autofocus; the deck as a Mac app of its own |
@@ -111,6 +118,20 @@ What the HDMI screen shows meanwhile, with made-up data:
 
 ![The deck on HDMI](docs/images/zero-hdmi.jpg)
 
+### uConsole
+
+| The home screen | The assistant asks before it acts |
+| --- | --- |
+| ![Tiles for programs, radios and the map](docs/images/uconsole-home.jpg) | ![The chat with a question before a command](docs/images/uconsole-chat.jpg) |
+| **An inbox that sorts itself** | **Music** |
+| ![Mail in piles: waiting for your answer, from people, codes](docs/images/uconsole-mail.jpg) | ![What is playing and what comes next](docs/images/uconsole-music.jpg) |
+| **The map** | **What was heard, hour by hour** |
+| ![The flat map](docs/images/uconsole-map.jpg) | ![The timeline](docs/images/uconsole-timeline.jpg) |
+| **Satellites** | **Wi-Fi networks nearby** |
+| ![Satellites overhead](docs/images/uconsole-sky.jpg) | ![Networks with strength and security](docs/images/uconsole-wifi.jpg) |
+| **Buttons the assistant worked out** | **What is plugged in** |
+| ![Controls of a lamp](docs/images/uconsole-controls.jpg) | ![USB devices](docs/images/uconsole-usb.jpg) |
+
 ## Supported devices
 
 | Device | State |
@@ -118,6 +139,7 @@ What the HDMI screen shows meanwhile, with made-up data:
 | **Google Pixel 3a** (`sargo`) | Runs Astrid OS. In daily use |
 | **M5Stack Cardputer-Adv** with the **Cap LoRa-1262** (LoRa and satellites) | Runs [Astrid Cardputer](#cardputer). New |
 | **M5Stack CardputerZero** with the **Cap LoRa-1262** | Runs [Astrid CardputerZero](#cardputerzero). New |
+| **ClockworkPi uConsole** with a **Raspberry Pi CM4** and the **4G module** (SIM7600G-H) | Runs [Astrid uConsole](#uconsole). New |
 | Android TV or an Anker Nebula projector | Runs the [TV app](#tv-app) |
 | Meshtastic radio with Bluetooth (tested: Heltec V3) | Connects to the phone |
 
@@ -599,6 +621,86 @@ The map and the patterns are worked out ahead, after a drive and every half hour
 - Nobody can log in unless you gave it a key. With one: `ssh pi@astrid-zero.local`, then `sudo astrid health`.
 - The 3D map, the buildings layer, hands, wristband, Blink and MiniMax need the Mac.
 
+## uConsole
+
+For the ClockworkPi **uConsole** with a **Raspberry Pi CM4** (made for the one with 4 GB). With the **4G module** it also hears mobile towers and satellites, without a SIM card; satellites need the module's GNSS antenna. Without the module it still collects Wi-Fi and Bluetooth, but nothing gets a place unless a u-blox receiver is plugged in.
+
+**Make the card.** You need Docker, about 25 GB of space and a microSD card of 16 GB or more. The first build takes about an hour and fetches about 2.5 GB, later builds some minutes. The second line lists the cards that are plugged in, the third erases the one you name:
+
+```bash
+uconsole/build.sh
+```
+
+```bash
+uconsole/write-card.sh
+```
+
+```bash
+uconsole/write-card.sh disk4
+```
+
+It takes the same settings from `.env` as the [CardputerZero](#cardputerzero), and the assistant's model from `.envllm` (`BASE_URL` and `API_KEY`, the same as for the phone). The key goes only onto your card. Without one, enter it on the device under System, Assistant. Do not use the settings of Raspberry Pi Imager with this image.
+
+**Use it.** The bar at the bottom always says what the keys do.
+
+| Key | Does |
+| --- | --- |
+| Arrows | Choose, change a slider, move on the map. In music and videos: left and right move in time, up and down change the volume |
+| <kbd>A</kbd> or <kbd>Enter</kbd> | Open, start, answer, play and pause. In other programs: Enter |
+| <kbd>B</kbd> or <kbd>Esc</kbd> | Back, also from every other program |
+| <kbd>X</kbd> | A second thing, such as stop, forget, archive, the next song or the full screen |
+| <kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Ask Astrid about what is selected. Held: speak |
+| <kbd>Select</kbd> and <kbd>Start</kbd>, or <kbd>1</kbd> to <kbd>9</kbd> | The section before, the next one, or one of the nine |
+| <kbd>Fn</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd> | Back from another program, from the keyboard. With <kbd>1</kbd> to <kbd>9</kbd> instead of <kbd>Esc</kbd>: to a section |
+
+The switch on the back decides whether the four buttons are buttons or letters. "Joystick" is the better position: only then do they work over other programs.
+
+| Section | Has |
+| --- | --- |
+| Home | The clock, how things are, and twenty tiles |
+| Astrid | The assistant, and your earlier chats |
+| Flares | Projects with tasks |
+| World | Map, timeline, contacts, channels, traffic, patterns, search, photos and the picture of everything, from all your devices |
+| Nearby | Drive (wardriving), Wi-Fi, Bluetooth, mobile towers, satellites |
+| Lab | Terminal, your network, traffic recording, checking a machine, cable test, serial consoles, USB, drives, Bluetooth devices, learned controls, pins |
+| Web | Firefox, and the sign-in pages of hotel, train and café Wi-Fi |
+| Apps | Mail, music, videos, files, notes, code, machines (SSH), remote desktop (Windows and VNC), calculator, more tools, and what is open |
+| System | Wi-Fi, voice, GitHub, Tailscale, the assistant's settings, the mobile module, screen and sound, backup, hotspot and SSH, power |
+
+**The assistant.** It is part of the system: it can find out what is plugged in, read logs, install what is missing, talk to a board, or search what was collected. Its loop is [Microsoft FreeHand](https://github.com/microsoft/FreeHand). What Astrid adds is where a command runs and who is asked first. Linux keeps these borders, not the model:
+
+| A command runs as | It can reach | You are asked |
+| --- | --- | --- |
+| look | Reads this machine. No network, no devices, nothing can be changed | No |
+| lab | The network, Bluetooth, USB, serial ports, pins and its folder `/astrid/lab` | Yes, for each command or once for the chat |
+| desk | The screen, as you: any program, with Firefox, music and videos by name | Yes, for each command or once for the chat. Reading your mail: every time |
+| root | Everything | Every time |
+
+You see the command before you answer. "Works on its own" under System, Assistant ends the questions, except for what erases, switches off or takes control away from you. What you write and what commands print goes to the model you chose; one in your own network works too.
+
+**Control a Bluetooth device.** Open Lab, Bluetooth devices, choose one of yours and press <kbd>Y</kbd>. The assistant connects, reads what the device offers, tries what it finds out with your permission, and saves what works as buttons under Lab, Controls. From then on they work without the assistant.
+
+**Flares.** A Flare is a project with tasks that you or the assistant work through. It can have a repository on GitHub, made with the project. Under System, GitHub you choose whether new ones are private (as it is at first) or public, and whether one is made at all; for each new Flare you can choose differently. To sign in, scan the code on the screen with your phone and type the eight characters there. The device uses GitHub's own `gh`.
+
+**Speech.** Pair a headset under Lab, Bluetooth devices, hold <kbd>Y</kbd> and talk. [Whisper](https://github.com/ggml-org/whisper.cpp) turns it into text on the device; no sound leaves it. What you say goes to the assistant, or, over another program, to [Freefall](https://github.com/walidboulanouar/freefall), which does it on the screen step by step. Freefall asks before it pays, sends or deletes. Small steps are decided on the device, with the names Firefox gives its buttons, and with the [Mirage](https://huggingface.co/Cactus-Compute/mirage) model (22 MB) where a program names nothing.
+
+**Music and videos.** Music comes from [YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop), which plays out of sight while you do something else; videos from YouTube in a Firefox window with only the player in it. Both also play files from the device and from USB drives. The buttons of a headset work. You can use both without an account. Music and videos each have a row for signing in to Google; after that your playlists, new videos from the channels you follow, Watch later and History are there. The first video takes about ten seconds to start, the next ones two or three. Advertisements are not blocked. The music program needs about 1 GB of memory while it is open.
+
+**Mail.** For Gmail, with an [app password](https://myaccount.google.com/apppasswords): the page shows a code to scan, you make the password on your phone and type its 16 letters. The inbox sorts itself into what waits for your answer, people, what is worth a look (a failed payment, something overdue), sign-in codes, dates, bills, deliveries, servers, newsletters, offers and more. That happens on the device, by rules you can read in [`deck/post.py`](deck/post.py), and it learns when you put a sender elsewhere. Mail is kept in memory only. It goes to the model only when you ask Astrid about one. Astrid can write a draft, but only you can send it, by pressing the button twice.
+
+**Recording traffic.** Lab, Capture records what the network you are in says to this device, with `tcpdump`, and sums up who talked with whom, in which protocol, and what was not encrypted. The summary goes to the deck with the next backup, the recording itself stays on the device. Use it in networks that are yours.
+
+**Your position.** With satellites, exact. Without, for example indoors, it is worked out from the networks and towers around and where your own drives have met them before. Nothing is sent for that. Nearby, Satellites has a switch to ask [beaconDB](https://beacondb.net) as well, for places you have not driven yet. It is off at first, because it sends the addresses of the networks around you. A drive always needs satellites, so that a guess never ends up in the map.
+
+- **Its USB ports are a host, always.** You can plug in sticks, serial adapters, programmers and receivers, but no computer can see the uConsole as a USB device: on the CM4 board the USB-C socket only charges, and the one USB line feeds the keyboard, the module and the USB port through a hub. To hand over files use SSH and SFTP, the hotspot under System, Share, or a stick.
+- Wi-Fi and Bluetooth scan passively, with 2.4 and 5 GHz. They share one antenna with your network and your headset, so they listen without a pause only while you look at Nearby or drive, once a minute otherwise, and hold back while sound plays. "Find the devices in this network" sends, and only when you start it.
+- Wi-Fi and Bluetooth use the antenna on the CM4 itself. On the uConsole this was tried on, Bluetooth was about 20 dB too weak with the one on the plug, and a headset broke up. If yours is better, System, Wi-Fi has a switch at the end of the list.
+- Mobile data is not set up yet. Towers and satellites need no SIM card.
+- An HDMI screen shows the same picture.
+- Mail works with Gmail. Other providers need two more lines in `/astrid/deck/mail.json` (`imap` and `smtp`), and cannot archive.
+- The card is not encrypted, and `sudo` asks for no password. Whoever holds the device can read and do everything on it.
+- Nobody can log in over the network unless you gave it a key. With one: `ssh pi@astrid-uconsole.local`.
+
 ## Desktop app
 
 ```bash
@@ -632,6 +734,14 @@ This makes `build/deck-app/dist/Astrid Deck.app`. Python, Qt, ffmpeg and adb are
 - **Backup repository:** reading it still uses macOS's own `git`, which needs Apple's command line tools (`xcode-select --install`). The phone on USB works without.
 - **Offline maps from `deck/region.py`:** the app looks for them in `~/Library/Application Support/Astrid Deck/area`. Copy `build/maps/area` there if you made some.
 - **Passing it on:** ffmpeg and PyQt6 are under the GPL, so whoever gets the app from you must also be able to get the source.
+
+### Let agents ask (MCP)
+
+The deck is also an [MCP](https://modelcontextprotocol.io) server, so that any agent that speaks this protocol can analyse what you collected. Open Analysis, then Agents in the bar on the left (on the uConsole: World, Agents), press "Copy the settings for the agent", and paste them where your agent keeps its MCP servers. The tools are `overview`, `sql`, `search`, `patterns` and `contacts`.
+
+- Agents can only read. Nothing they ask changes a file, and a question ends after 15 seconds.
+- Exact places and addresses are left out until you allow them on the same page. Before that, positions are rounded to about half a mile and addresses are replaced by numbers.
+- It runs only while your agent uses it, on the same computer, and nothing listens on the network. What the agent reads goes to the model that the agent uses.
 
 ### Wi-Fi surveys from any phone
 
@@ -712,6 +822,7 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 | HDMI stays black | Settings, "Astrid Deck on HDMI" must be on. It shows 1280 x 720; some monitors want the cable plugged in again |
 | No satellites on the CardputerZero | The cap needs open sky. Indoors it finds none, and the first time outside takes a few minutes |
 | Photos of the CardputerZero are upside down | Camera modules can be mounted either way. Change `rotation=0` to `rotation=180` in `/boot/firmware/config.txt` and restart |
+| uConsole: sound over Bluetooth breaks up | Try the other antenna: System, Wi-Fi, at the end of the list. Then disconnect the headset and connect it again under System, Voice |
 | A mesh message stays at "Sent" or gets "No answer" | Nobody in range heard it. Go outside or higher up, antenna upright, and check that the build is for your region |
 | The deck does not find the CardputerZero | The green light beside its USB switch must be off (switch up), and the cable in the right USB-C port. The left ports never connect it to a computer |
 | "No LoRa radio found" on the CardputerZero | Switch it off, press the cap on, switch it on |
@@ -725,6 +836,7 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 | [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills, a simulated car for tests |
 | [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display, `vela-car` sends pictures to a car |
 | [`cardputer/`](cardputer) | The Cardputer's program, in C++. `test.sh` checks its logic without the device |
+| [`uconsole/`](uconsole) | The uConsole: `src/` what its listening program does beyond the CardputerZero's, `harness/` the assistant, `system/` its services, `stage/` the recipe for the card image. Its screens are `deck/station.py` and `deck/qml/Station.qml` |
 | [`cardputer-zero/`](cardputer-zero) | The CardputerZero: `src/` the program with the small screen, in C++, `system/` its services, `stage/` the recipe for the card image. `build.sh program` compiles and checks the program alone |
 | [`deck/`](deck) | The desktop app, in Python and QML. `screen/` is the TV app, `band/` the wristband reader |
 | [`bin/`](bin) | Small tools for your computer |

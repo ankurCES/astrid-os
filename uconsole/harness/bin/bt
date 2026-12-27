@@ -1,0 +1,109 @@
+#!/usr/bin/python3
+"""Finds, connects and controls Bluetooth devices that are yours.
+
+bt scan [SECONDS]                     what is around: address, strength, name, what it offers
+bt look ADDRESS                       connects and lists everything the device has: services, characteristics, what can be done with each, and the values it shows
+bt read ADDRESS CHARACTERISTIC        one value, as hex and as text
+bt write ADDRESS CHARACTERISTIC HEX   sends bytes, such as 01ff00; or text:hello. Add `quiet` for characteristics that only take "write without response"
+bt listen ADDRESS CHARACTERISTIC [SECONDS]   shows what the device reports while you press its buttons
+bt pair ADDRESS / bt forget ADDRESS   for keyboards, speakers and whatever asks for a bond
+bt connect ADDRESS / bt drop ADDRESS  classic devices such as speakers
+
+CHARACTERISTIC is its number from `bt look`, or its UUID. With --json the answers are for programs."""
+import asyncio, json, re, subprocess, sys
+
+ADDRESS = re.compile(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', re.I)
+
+
+def shown(b): t = b.decode('utf-8', 'replace'); return dict(hex=bytes(b).hex(), text=t if t.isprintable() and t.strip() else '')
+def value(s):
+    if s.startswith('text:'): return s[5:].encode()
+    h = re.sub(r'[\s:]|0x', '', s)
+    if not h or len(h) % 2 or not re.fullmatch(r'[0-9a-fA-F]+', h): raise SystemExit('Bytes are written in hex, two digits each: 01ff00. For text: text:hello')
+    return bytes.fromhex(h)
+def called(d, a): n = d.name or a.local_name or ''; return '' if ADDRESS.fullmatch(n.replace('-', ':')) else n
+def hush(n): subprocess.run(['astrid', 'hush', str(n)], capture_output=True)  # the listener lets go of the radio meanwhile
+
+
+async def scan(secs):
+    from bleak import BleakScanner
+    got = await BleakScanner.discover(timeout=secs, return_adv=True); from bleak.uuids import uuidstr_to_str
+    return sorted((dict(address=d.address, name=called(d, a), dbm=a.rssi, offers=[uuidstr_to_str(u) for u in a.service_uuids][:4], maker=next(iter(a.manufacturer_data), None)) for d, a in got.values()), key=lambda x: -x['dbm'])
+
+
+async def reach(address):
+    from bleak import BleakClient, BleakScanner
+    d = await BleakScanner.find_device_by_address(address, timeout=12)  # one that is already connected is not announced any more: then its address has to do
+    c = BleakClient(d or address, timeout=20); await c.connect(); return c
+def find(c, which):
+    for s in c.services:
+        for x in s.characteristics:
+            if str(x.handle) == which or x.uuid.lower() == which.lower() or x.uuid[4:8].lower() == which.lower() and x.uuid[8:] == '-0000-1000-8000-00805f9b34fb': return x
+    raise SystemExit('It has no such characteristic. See: bt look')
+
+
+async def look(address):
+    c = await reach(address); out = []
+    try:
+        for s in c.services:
+            q = dict(uuid=s.uuid, name=s.description, has=[]); out.append(q)
+            for x in s.characteristics:
+                e = dict(number=x.handle, uuid=x.uuid, name=x.description, can=list(x.properties)); q['has'].append(e)
+                if 'read' in x.properties:
+                    try: e.update(shown(await asyncio.wait_for(c.read_gatt_char(x), 5)))
+                    except Exception as z: e['closed'] = str(z)[:80]
+    finally: await c.disconnect()
+    return out
+async def read(address, which):
+    c = await reach(address)
+    try: return shown(await c.read_gatt_char(find(c, which)))
+    finally: await c.disconnect()
+async def write(address, which, what, quiet):
+    c = await reach(address)
+    try: x = find(c, which); await c.write_gatt_char(x, what, response=not quiet and 'write' in x.properties)
+    finally: await c.disconnect()
+async def listen(address, which, secs, say):
+    c = await reach(address)
+    try: x = find(c, which); await c.start_notify(x, lambda _, b: say(shown(b))); await asyncio.sleep(secs)
+    finally: await c.disconnect()
+
+
+def control(*a):
+    """The system's own tool, for bonds and classic devices."""
+    try: r = subprocess.run(['bluetoothctl', *a], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=40)
+    except subprocess.TimeoutExpired: return ['It did not answer in time']
+    t = re.sub(r'\x1b\[[0-9;]*m|[\r\x01\x02]', '', r.stdout + r.stderr); return [l for l in t.splitlines() if l.strip() and not re.match(r'\[(NEW|DEL|CHG)\]|Waiting|hci', l)][-6:]
+
+def pair(d):
+    """A bond that lasts. The system forgets a device half a minute after a search, and throws the key away unless it may keep bonds: both are seen to here."""
+    info = lambda: subprocess.run(['bluetoothctl', 'info', d], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    if 'Name:' not in info(): subprocess.run(['bluetoothctl', '--timeout', '10', 'scan', 'on'], capture_output=True, stdin=subprocess.DEVNULL)
+    control('pairable', 'on')
+    try: r = control('--agent', 'NoInputNoOutput', 'pair', d)
+    finally: control('pairable', 'off')
+    if 'Bonded: yes' not in info(): return r[-1:] or ['It did not pair. Put it into pairing mode, and hold it close']
+    control('trust', d); return ['Paired']
+
+
+def main(a):
+    js = '--json' in a; a = [x for x in a if x != '--json']; w = a[0] if a else ''; say = lambda d, t: print(json.dumps(d) if js else t, flush=True); line = lambda v: v['hex'] + (f'   “{v["text"]}”' if v.get('text') else '')
+    if w == 'scan':
+        n = min(max(float(a[1]) if len(a) > 1 else 8, 2), 60); hush(int(n) + 5); r = asyncio.run(scan(n)); say(r, '\n'.join(f'{d["address"]}  {d["dbm"]:4} dBm  {d["name"] or "(no name)"}  {", ".join(d["offers"])}' for d in r) or 'Nothing heard'); return hush(0)
+    if len(a) < 2 or not ADDRESS.fullmatch(a[1]): raise SystemExit(__doc__)
+    d = a[1].upper(); secs = min(float(a[3]), 600) if w == 'listen' and len(a) > 3 else 20; hush(int(secs) + 45)
+    try:
+        if w == 'look': r = asyncio.run(look(d)); say(r, '\n'.join(f'{s["name"]}  {s["uuid"]}\n' + '\n'.join(f'  {x["number"]:4}  {x["name"]}  {x["uuid"]}  [{", ".join(x["can"])}]' + (f'  = {line(x)}' if 'hex' in x else f'  ({x["closed"]})' if 'closed' in x else '') for x in s['has']) for s in r))
+        elif w == 'read' and len(a) == 3: r = asyncio.run(read(d, a[2])); say(r, line(r))
+        elif w == 'write' and len(a) >= 4: asyncio.run(write(d, a[2], value(a[3]), 'quiet' in a[4:])); say(dict(ok=True), 'Sent')
+        elif w == 'listen' and len(a) >= 3: asyncio.run(listen(d, a[2], secs, lambda v: say(v, line(v))))
+        elif w == 'pair': r = pair(d); say(r, '\n'.join(r)); return 0 if r == ['Paired'] else 1
+        elif w in ('connect', 'drop', 'forget'): r = control({'drop': 'disconnect', 'forget': 'remove'}.get(w, w), d); say(r, '\n'.join(r))
+        else: raise SystemExit(__doc__)
+    finally: hush(0)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['check']: assert value('01 ff:00') == b'\x01\xff\0' and value('text:hi') == b'hi' and shown(b'ab') == dict(hex='6162', text='ab') and shown(b'\0')['text'] == '' and ADDRESS.fullmatch('aa:BB:cc:00:11:22'); sys.exit(print('bt ok'))
+    try: sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt: pass
+    except Exception as e: sys.exit(f'{type(e).__name__}: {e}')

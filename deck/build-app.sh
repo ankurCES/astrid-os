@@ -50,5 +50,6 @@ env -i HOME="$T" PATH=/usr/bin:/bin:/usr/sbin:/sbin DECK_NO_USB=1 "$A/Contents/M
 assert link.PACKED and band.APP.exists() and nebula.hands_tool().exists()
 for t, v in ((nebula.FFMPEG, "-version"), (nebula.ADB, "version")): assert "Astrid Deck.app" in t; subprocess.run([t, v], check=True, capture_output=True)' 2>"$T/log" || { cat "$T/log" >&2; exit 1; }
 if [ ! -s "$T/shot.png" ] || grep -q "\.qml:" "$T/log"; then cat "$T/log" >&2; exit 1; fi
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"build","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | env -i HOME="$T" PATH=/usr/bin:/bin "$A/Contents/MacOS/$N" --mcp 2>"$T/log" | grep -q '"overview"' || { echo "Agents get no answer (--mcp)" >&2; cat "$T/log" >&2; exit 1; }
 cp "$T/shot.png" "$O/first-start.png"; grep -rlF "$HOME" "$A" | sed 's/^/Holds the path of your home folder: /' || true
 echo "$A  $(du -sh "$A" | cut -f1)"

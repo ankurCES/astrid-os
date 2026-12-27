@@ -1,0 +1,7 @@
+# What the assistant has running. Its limits, so that the rest always has room
+[Unit]
+Description=Commands of the assistant
+[Slice]
+MemoryMax=2500M
+TasksMax=1500
+CPUWeight=60

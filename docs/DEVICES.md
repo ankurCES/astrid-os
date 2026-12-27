@@ -1,6 +1,6 @@
 # Other devices on the deck
 
-Anything that listens like the phone can hand its data to Astrid Deck over a USB serial port. The deck needs nothing new for it: `deck/gear.py` speaks to every device in the same way. The first two are the [Cardputer](../README.md#cardputer) and the [CardputerZero](../README.md#cardputerzero).
+Anything that listens like the phone can hand its data to Astrid Deck over a USB serial port. The deck needs nothing new for it: `deck/gear.py` speaks to every device in the same way. The first two are the [Cardputer](../README.md#cardputer) and the [CardputerZero](../README.md#cardputerzero). The [uConsole](../README.md#uconsole) cannot be a USB device; it hands its data over through your private GitHub repository, on a branch of its own.
 
 ## How the deck finds it
 
@@ -35,7 +35,7 @@ The exception are pictures: `Pictures/photo-1798329600.jpg` and `Pictures/video-
 | --- | --- |
 | `Drives/drive-<UTC time>.csv` | Wi-Fi in WiGLE's format 1.4. Leave out names with `_nomap` or `_optout`, and hotspots people carry |
 | `Sound/sound-map.csv` | `time,latitude,longitude,decibels,loudest,seconds,sound`, one line for each stay in one spot |
-| `Memory/<day>.jsonl` | One moment in each line: `t`, `kind`, `title`, `at`, and lists of `networks`, `devices`, `mesh`, `satellites`. No Bluetooth addresses; devices without a name only counted by kind |
+| `Memory/<day>.jsonl` | One moment in each line: `t`, `kind`, `title`, `at`, and lists of `networks`, `devices`, `mesh`, `satellites`. `within` beside `at` means that the place is a guess from the networks around, good to that many metres; it is then not used for the way you went. No Bluetooth addresses; devices without a name only counted by kind |
 
 The rule for every device is the project's: it only listens, joins nothing, and keeps no contents and no recordings. What its owner does with it is the exception: a video they start, a message they write on the mesh. Messages stay on the device and are never in `list`.
 
