@@ -2,6 +2,10 @@
 
 An operating system that turns an old phone into a quiet field instrument. It listens to what is broadcast around it, remembers it with time, place and strength, and a desktop app rebuilds the ground from that in 3D.
 
+**Topics:** custom Linux phone OS · Google Pixel 3a (`sargo`) · mainline Linux · Rust userspace · on-device AI assistant · wardriving and Wi-Fi/Bluetooth mapping · offline OpenStreetMap streets · car screen · Astrid Deck (PyQt/QML) · M5Stack Cardputer, Cardputer-Adv and CardputerZero · ClockworkPi uConsole · Meshtastic and LoRa · passive, privacy-first sensing
+
+[![Latest release](https://img.shields.io/github/v/release/ankurCES/astrid-os?include_prereleases&sort=date)](https://github.com/ankurCES/astrid-os/releases) [![License](https://img.shields.io/github/license/ankurCES/astrid-os)](LICENSE) [![Devices](https://img.shields.io/badge/devices-Pixel%203a%20%C2%B7%20Cardputer%20%C2%B7%20CardputerZero%20%C2%B7%20uConsole-161618)](docs/DEVICES.md) [![Platform](https://img.shields.io/badge/platform-mainline%20Linux%20%C2%B7%20Rust%20%C2%B7%20Qt-161618)](docs/UI.md)
+
 [![Watch the film: This Old Phone Maps Every Signal Around You](https://img.youtube.com/vi/C_CkUOuInqU/maxresdefault.jpg)](https://www.youtube.com/watch?v=C_CkUOuInqU)
 
 **[Watch the film on YouTube](https://www.youtube.com/watch?v=C_CkUOuInqU)**
