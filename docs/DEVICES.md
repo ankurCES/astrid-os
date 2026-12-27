@@ -1,6 +1,6 @@
 # Other devices on the deck
 
-Anything that listens like the phone can hand its data to Astrid Deck over a USB serial port. The deck needs nothing new for it: `deck/gear.py` speaks to every device in the same way. The first one is the [Cardputer](../README.md#cardputer).
+Anything that listens like the phone can hand its data to Astrid Deck over a USB serial port. The deck needs nothing new for it: `deck/gear.py` speaks to every device in the same way. The first two are the [Cardputer](../README.md#cardputer) and the [CardputerZero](../README.md#cardputerzero).
 
 ## How the deck finds it
 
@@ -29,12 +29,14 @@ The state needs `"astrid":1`, `kind`, `name` and `id` (letters, digits, `-`). Th
 
 The same as the phone's, so nothing has to know who wrote them. Files only grow; the deck fetches what is new and merges lines when two devices write a file of the same name.
 
+The exception are pictures: `Pictures/photo-1798329600.jpg` and `Pictures/video-1798329600.mp4`, named after the second they were taken. The deck fetches them last, whole, and goes on where it was cut off. `Photos/photos.csv` says when and where they were taken.
+
 | File | Holds |
 | --- | --- |
 | `Drives/drive-<UTC time>.csv` | Wi-Fi in WiGLE's format 1.4. Leave out names with `_nomap` or `_optout`, and hotspots people carry |
 | `Sound/sound-map.csv` | `time,latitude,longitude,decibels,loudest,seconds,sound`, one line for each stay in one spot |
 | `Memory/<day>.jsonl` | One moment in each line: `t`, `kind`, `title`, `at`, and lists of `networks`, `devices`, `mesh`, `satellites`. No Bluetooth addresses; devices without a name only counted by kind |
 
-The rule for every device is the project's: it only listens, joins nothing, and keeps no contents and no recordings.
+The rule for every device is the project's: it only listens, joins nothing, and keeps no contents and no recordings. What its owner does with it is the exception: a video they start, a message they write on the mesh. Messages stay on the device and are never in `list`.
 
 `python3 deck/gear.py` checks the deck's side against a made-up device, `python3 deck/gear.py now` shows what is plugged in.

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick3D
 
 // Everything collected as one space of points; what the lens comes near grows until it says all it knows.
 FocusScope {
@@ -16,13 +15,7 @@ FocusScope {
         } }
     FrameAnimation { running: true; onTriggered: explore.step(frameTime, area.mouseX, area.mouseY, area.containsMouse && (!page.byHand || explore.pointers.length > 0), page.width, page.height, root.u) }
 
-    View3D { anchors.fill: parent; camera: flat; environment: SceneEnvironment { backgroundMode: SceneEnvironment.Color; clearColor: "black"; antialiasingMode: SceneEnvironment.NoAA; tonemapMode: SceneEnvironment.TonemapModeNone }
-        OrthographicCamera { id: flat; z: 500; clipNear: 1; clipFar: 1000 }
-        component Points: Model { id: me; property real style: 0; castsShadows: false; receivesShadows: false
-            materials: CustomMaterial { shadingMode: CustomMaterial.Unshaded; cullMode: Material.NoCulling; vertexShader: "dots.vert"; fragmentShader: "dots.frag"; sourceBlend: CustomMaterial.One; destinationBlend: CustomMaterial.OneMinusSrcAlpha
-                property real style: me.style; property real grain: explore.dot; property real there: explore.streets; property vector2d area: Qt.vector2d(page.width, page.height); property vector4d view: Qt.vector4d(page.v[0], page.v[1], page.v[2], page.v[3]); property vector4d lens: Qt.vector4d(page.v[4], page.v[5], page.v[6], page.v[7]); property vector3d ground: Qt.vector3d(explore.ground[0], explore.ground[1], explore.ground[2]) } }
-        Points { geometry: geo_roads; style: 1; visible: explore.streets > 0.01; z: -1 }
-        Points { geometry: geo_dots } }
+    Loader { anchors.fill: parent; source: small ? "FlatDots.qml" : "Dots.qml" } // all the points, and the streets under them
 
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; focus: true; property point from; cursorShape: explore.watching.on && root.projecting ? Qt.BlankCursor : Qt.ArrowCursor
         onPressed: m => { from = Qt.point(m.x, m.y); page.moved = false; page.forceActiveFocus() }
@@ -66,7 +59,7 @@ FocusScope {
         Repeater { model: explore.status.ways; Hex { required property var modelData; k: ways.k; text: modelData.name; lit: explore.status.way === modelData.key; onPressed: explore.arrange(modelData.key) } }
         Hex { k: ways.k; visible: root.touching; text: "Show all"; onPressed: explore.home() } Hex { k: ways.k; visible: explore.watching.on; text: "Hands off"; onPressed: explore.hands(false) } }
     Row { visible: !root.touching; anchors { right: parent.right; rightMargin: 30 * root.u; bottom: parent.bottom; bottomMargin: 20 * root.u } spacing: 8 * root.u
-        Hex { text: "Wander"; lit: explore.status.tour; onPressed: explore.flip("tour") } Hex { text: "Hide names"; lit: !explore.status.names; onPressed: explore.flip("names") } Hex { text: root.projecting ? "Leave full screen" : "Full screen"; onPressed: root.projecting = !root.projecting } Hex { text: "Use my hands"; onPressed: explore.hands(true) } Hex { visible: !band.status.on; text: "Use my band"; onPressed: band.use(true) } }
+        Hex { text: "Wander"; lit: explore.status.tour; onPressed: explore.flip("tour") } Hex { text: "Hide names"; lit: !explore.status.names; onPressed: explore.flip("names") } Hex { visible: !small; text: root.projecting ? "Leave full screen" : "Full screen"; onPressed: root.projecting = !root.projecting } Hex { visible: !small; text: "Use my hands"; onPressed: explore.hands(true) } Hex { visible: !small && !band.status.on; text: "Use my band"; onPressed: band.use(true) } }
     Hex { visible: explore.watching.on && explore.watching.text !== "" && explore.watching.text !== "Starting the camera"; anchors { right: parent.right; rightMargin: 30 * root.u; top: parent.top; topMargin: 30 * root.u } text: "Other camera"; onPressed: explore.another() }
 
     Keys.onShortcutOverride: e => e.accepted = e.key === Qt.Key_Escape && (explore.pinned >= 0 || explore.zoom > 1.05)

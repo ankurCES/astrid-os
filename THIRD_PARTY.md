@@ -63,7 +63,16 @@ PlatformIO fetches these when you build `cardputer/`.
 | [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino) | Apache-2.0 |
 | [RadioLib](https://github.com/jgromes/RadioLib) | MIT |
 
-How a mesh packet begins was learned from the public documentation of [Meshtastic](https://meshtastic.org). None of its code is used. Meshtastic is a trademark of Meshtastic LLC, which has no part in this project.
+The CardputerZero's program is built from the same M5GFX (0.3.2) and RadioLib (8.0.0). `cardputer-zero/build.sh` fetches them, and these for its card image, which you should not pass on without their sources and licences:
+
+| Part | Licence |
+| --- | --- |
+| [Raspberry Pi OS](https://www.raspberrypi.com/software/) and [Debian](https://www.debian.org) packages, PyQt6, SciPy and scikit-learn among them | Each its own, under `/usr/share/doc` on the card. The Raspberry Pi firmware may only be used on Raspberry Pi devices |
+| [M5Stack's image recipe](https://github.com/CardputerZero/pi-gen), from Raspberry Pi's pi-gen | BSD-3-Clause |
+| [M5Stack's drivers](https://github.com/m5stack/m5stack-linux-dtoverlays) for screen, keys and battery | GPL-2.0 |
+| [Material Icons](https://fonts.google.com/icons), a few of them as `cardputer-zero/assets` | Apache-2.0 |
+
+How mesh packets are built was learned from the public documentation and source code of [Meshtastic](https://meshtastic.org). None of its code is used. Meshtastic is a trademark of Meshtastic LLC, which has no part in this project.
 
 ## Data from the network
 

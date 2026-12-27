@@ -5,6 +5,7 @@ from collections import Counter
 
 import numpy as np
 from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtQuick import QQuickItem
 
 import brain, link, nebula, touch
 from mind import dressed
@@ -81,7 +82,7 @@ class Explore(QObject):
     frame, changed, laid, showed, moved, heard, turned = pyqtSignal(), pyqtSignal(), pyqtSignal('QVariantList', 'QVariantList', 'QVariantList'), pyqtSignal(), pyqtSignal(), pyqtSignal(object), pyqtSignal()
 
     def __init__(self, deck, mind, dots, roads):
-        super().__init__(); self.changed.connect(lambda: setattr(self, 'fresh', True)); self.deck, self.dots, self.roads, self.b = deck, dots, roads, None; self.way, self.names, self.tour, self.mix = 'kinds', True, False, 1.0; self.at, self.want, self.z, self.to_z, self.hold = np.zeros(2), np.zeros(2), 0.0, 0.0, None
+        super().__init__(); self.changed.connect(lambda: setattr(self, 'fresh', True)); self.deck, self.dots, self.roads, self.b, self.paper, self.drawn = deck, dots, roads, None, {}, None; self.way, self.names, self.tour, self.mix = 'kinds', True, False, 1.0; self.at, self.want, self.z, self.to_z, self.hold = np.zeros(2), np.zeros(2), 0.0, 0.0, None
         self.size, self.u, self.p, self.v, self.lens, self.power = np.array([1440., 900]), 1.0, None, 0.0, np.array([720., 450]), 0.0; self.focus, self.pin_, self.kin, self.shown, self.fresh, self.next, self.t = -1, -1, [], {}, True, 0.0, 0.0
         mind.made.connect(lambda b: self.take(b)); mind.studied.connect(lambda b: self.learn(b)); self.act = lambda *a: None
         self.air, self.proc, self.points, self.grip, self.skin, self.text, self.asked = None, None, [], None, [], '', 0.0; self.heard.connect(self.hear)
@@ -90,18 +91,23 @@ class Explore(QObject):
     def take(self, b):
         same = self.b is not None and len(self.b.rows) == len(b.rows); self.b, self.sets = b, {}; self.pin_ = self.pin_ if same else -1; self.shown = {}; self.said = [r['name'][:27].rstrip() + '\u2026' if len(r['name']) > 28 else r['name'] for r in b.rows]
         if not len(b.rows): return self.changed.emit()
-        self.sets['kinds'] = kinds(b); *a, self.scale = places(b); self.sets['places'] = tuple(a); self.sets['time'] = when(b); self.gaps = {k: spacing(v[0]) for k, v in self.sets.items()}; self.edge = {k: np.abs(v[0]).max(0) for k, v in self.sets.items()}; self.roads.fill(b.w.meshes['streets']); self.way = self.way if self.way in self.sets else 'kinds'; self.seed = np.random.default_rng(1).random(len(b.rows)).astype(np.float32)
+        self.sets['kinds'] = kinds(b); *a, self.scale = places(b); self.sets['places'] = tuple(a); self.sets['time'] = when(b); self.gaps = {k: spacing(v[0]) for k, v in self.sets.items()}; self.edge = {k: np.abs(v[0]).max(0) for k, v in self.sets.items()}; self.ways(); self.way = self.way if self.way in self.sets else 'kinds'; self.seed = np.random.default_rng(1).random(len(b.rows)).astype(np.float32)
         self.xy, self.there, self.words = self.sets[self.way]; self.old = self.xy, self.there; self.mix = 1.0; self.pour(); self.changed.emit()
     def learn(self, b):
         if b is self.b and b.map: self.sets['alike'] = alike(b); self.gaps['alike'] = spacing(self.sets['alike'][0][self.sets['alike'][1]]); self.edge['alike'] = np.array([WIDE, 1]) / 2; self.changed.emit()
+    def ways(self): self.roads and self.roads.fill(self.b.w.meshes['streets'])
+    @pyqtSlot(QQuickItem, str)
+    def hang(self, sheet, name): self.paper[name] = sheet; self.drawn = None; self.fresh = True  # on the CardputerZero: what flat.py draws on
     def pour(self):
         """Four corners for each point, with where it was, where it goes, and its colour."""
-        n = len(self.xy); v = np.zeros((n, 4, 11), np.float32); tint = np.array([r['tint'] for r in self.b.rows]); v[:, :, :2] = self.xy[:, None]; v[:, :, 2] = np.arange(4); v[:, :, 3:7] = np.stack([(tint >> 16 & 255) / 255, (tint >> 8 & 255) / 255, (tint & 255) / 255, np.ones(n)], -1)[:, None]; v[:, :, 7:9] = self.old[0][:, None]; v[:, :, 9] = (self.old[1] + 2 * self.there)[:, None]; v[:, :, 10] = self.seed[:, None]
-        self.dots.fill((v.tobytes(), (np.arange(n, dtype=np.uint32)[:, None] * 4 + np.array([0, 1, 2, 2, 1, 3], np.uint32)).tobytes(), n * 6)); self.fresh = True
+        self.drawn, self.fresh = None, True; n = len(self.xy); tint = np.array([r['tint'] for r in self.b.rows])
+        if not self.dots: import flat; self.ink = flat.ink(tint); return
+        v = np.zeros((n, 4, 11), np.float32); v[:, :, :2] = self.xy[:, None]; v[:, :, 2] = np.arange(4); v[:, :, 3:7] = np.stack([(tint >> 16 & 255) / 255, (tint >> 8 & 255) / 255, (tint & 255) / 255, np.ones(n)], -1)[:, None]; v[:, :, 7:9] = self.old[0][:, None]; v[:, :, 9] = (self.old[1] + 2 * self.there)[:, None]; v[:, :, 10] = self.seed[:, None]
+        self.dots.fill((v.tobytes(), (np.arange(n, dtype=np.uint32)[:, None] * 4 + np.array([0, 1, 2, 2, 1, 3], np.uint32)).tobytes(), n * 6))
     @pyqtSlot()
     def again(self):
         """The screen was opened anew: the graphics chip needs its points once more."""
-        if self.ready: self.roads.fill(self.b.w.meshes['streets']); self.pour()
+        if self.ready: self.ways(); self.pour()
         self.shown = {}
     @pyqtSlot(str)
     def arrange(self, way):
@@ -182,7 +188,9 @@ class Explore(QObject):
         self.power += ((2.6 / (1 + math.exp(self.z) / 14) if inside else 0) - self.power) * (1 - math.exp(-dt * 7))
         still = still and max(np.abs(self.at - was[0]).max() * self.base * math.exp(self.z), abs(self.z - was[1]) * 400, np.abs(self.lens - was[2]).max(), abs(self.power - was[3]) * 60) < .15 and all(abs(s['s'] - s['to']) + abs(s['a'] - s['on']) < .02 for s in self.shown.values())
         if still: return
-        self.fresh = False; self.place(dt); self.frame.emit()
+        self.fresh = False; self.place(dt)
+        if self.paper: import flat; flat.cloud(self)
+        self.frame.emit()
     def place(self, dt):
         """Which names are written, how large, and where, so that none lies on another."""
         W, H = self.size; u, R = self.u, self.reach; S = self.screen(self.xy); titles, taken, self.rects = [], [], {}; near = np.zeros(len(S), bool); deep = math.exp(self.z)

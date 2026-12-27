@@ -26,7 +26,9 @@ class Mind(QObject):
         w = self.deck.world
         if page not in ('search', 'patterns', 'explore', 'home') or w is None or self.busy or self.world is w: return
         self.busy = True; self.changed.emit(); ev = [] if w.guest else list(self.events())
-        def work(): b = brain.Brain(w, ev); self.made.emit(b); self.studied.emit(b.study())
+        def work():
+            if getattr(w, 'sig', None): import cook; b = cook.mind(w) or brain.Brain(w); self.made.emit(b); return self.studied.emit(b)  # the CardputerZero: worked out before
+            b = brain.Brain(w, ev); self.made.emit(b); self.studied.emit(b.study())
         threading.Thread(target=work, daemon=True).start()
     def stale(self): self.world = None  # the cameras saw something new: read it in when Search or Patterns is opened next
     def take(self, b): self.brain, self.world = b, b.w; self.look(self.query)

@@ -9,7 +9,7 @@ FocusScope {
         Timer { id: wait; interval: 140; onTriggered: mind.look(ask.text) } Keys.onReturnPressed: { wait.stop(); mind.look(text) } Keys.onDownPressed: list.forceActiveFocus()
         Text { visible: !ask.text; text: "Search everything you collected"; color: root.edge; font: ask.font }
     }
-    Hex { id: say; visible: !!ask.text && !root.projecting; anchors.right: parent.right; y: 6 * root.u; text: "Ask MiniMax"; onPressed: mind.question(ask.text) }
+    Hex { id: say; visible: !!ask.text && !root.projecting && !small; anchors.right: parent.right; y: 6 * root.u; text: "Ask MiniMax"; onPressed: mind.question(ask.text) }
     Rectangle { y: 50 * root.u; width: parent.width; height: 1; color: ask.activeFocus ? root.fog : root.edge }
 
     Column { // before anything was asked: what can be asked

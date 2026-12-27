@@ -1,0 +1,4 @@
+#!/bin/bash
+# Makes the right USB-C port answer as an Astrid device (docs/DEVICES.md) when the switch on the left side makes it one. Off that setting there is no such controller, and nothing happens.
+modprobe -q libcomposite; U=$(ls /sys/class/udc 2>/dev/null | head -1); [ -n "$U" ] || exit 0; G=/sys/kernel/config/usb_gadget/astrid; [ ! -d $G ] || exit 0; I=$(tr -d : < /sys/class/net/wlan0/address 2>/dev/null | tail -c 5 | tr a-f A-F)
+mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.usb0; cd $G; echo 0x1d6b > idVendor; echo 0x0104 > idProduct; echo "ASTRID${I:-0000}" > strings/0x409/serialnumber; echo Astrid > strings/0x409/manufacturer; echo "Astrid CardputerZero" > strings/0x409/product; echo Astrid > configs/c.1/strings/0x409/configuration; ln -s functions/acm.usb0 configs/c.1/; echo "$U" > UDC

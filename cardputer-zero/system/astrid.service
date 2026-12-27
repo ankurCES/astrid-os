@@ -1,0 +1,22 @@
+[Unit]
+Description=Astrid
+DefaultDependencies=no
+After=local-fs.target astrid-first.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+# Everything it writes can be read by the big screen's user, and by nobody else
+Group=astrid
+ExecStartPre=-/opt/astrid/cable.sh
+ExecStart=/opt/astrid/astrid
+Restart=always
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=20
+OOMScoreAdjust=-600
+RuntimeDirectory=astrid
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

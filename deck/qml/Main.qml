@@ -2,8 +2,6 @@ import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Shapes
 import QtQuick.Window
-import QtQuick3D
-import QtQuick3D.Helpers
 
 Window {
     id: root
@@ -12,6 +10,8 @@ Window {
     readonly property string face: "Schibsted Grotesk"
     property bool projecting: false
     property string page: "world"
+    readonly property var view: scene.item
+    readonly property var hud: deck.hud // read once, not by everyone
     readonly property bool casting: neb.status.state === "on"; property bool panel: false
     readonly property bool banded: band.status.on && !band.status.tv; readonly property bool touching: casting && neb.status.hands || explore.watching.on || banded; readonly property rect stagePlace: Qt.rect(stage.x, stage.y, stage.width, stage.height) // with hands on the wall, the controls are there too
     property real u: projecting ? Math.max(height / 720, 1.35) : casting ? Math.max(stage.height / 720, 1.2) : 1 // everything written is larger on a wall
@@ -54,62 +54,7 @@ Window {
         readonly property var fingers: [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]]
         ShapePath { strokeColor: "#70c4c4c8"; strokeWidth: 1.6 * root.u; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin; PathMultiline { paths: { const out = []; for (const h of explore.skeleton) for (const f of bones.fingers) { const l = f.map(i => h[i]).filter(p => p.length).map(p => Qt.point(p[0] * stage.width, p[1] * stage.height)); if (l.length > 1) out.push(l) } return out } } }
         ShapePath { strokeColor: explore.caliper.length ? root.signal : "transparent"; strokeWidth: 1.6 * root.u; fillColor: "transparent"; startX: (explore.caliper[0] || 0) * stage.width; startY: (explore.caliper[1] || 0) * stage.height; PathLine { x: (explore.caliper[2] || 0) * stage.width; y: (explore.caliper[3] || 0) * stage.height } } }
-    View3D {
-        id: view; objectName: "view"
-        anchors.fill: parent; camera: eye; z: -2; visible: root.page === "world"; onWidthChanged: deck.sized(width, height); onHeightChanged: deck.sized(width, height)
-        environment: ExtendedSceneEnvironment {
-            backgroundMode: SceneEnvironment.Color; clearColor: "black"; antialiasingMode: SceneEnvironment.MSAA; antialiasingQuality: SceneEnvironment.High; tonemapMode: SceneEnvironment.TonemapModeNone
-            glowEnabled: true; glowStrength: 0.9; glowIntensity: 0.7; glowBloom: 0.0; glowHDRMinimumValue: 0.62; glowHDRScale: 1.6; glowQualityHigh: true; glowUseBicubicUpscale: true; glowBlendMode: ExtendedSceneEnvironment.GlowBlendMode.Additive
-            glowLevel: ExtendedSceneEnvironment.GlowLevel.One | ExtendedSceneEnvironment.GlowLevel.Two | ExtendedSceneEnvironment.GlowLevel.Three | ExtendedSceneEnvironment.GlowLevel.Four
-        }
-        PerspectiveCamera { id: eye; clipNear: deck.status.mode === "above" ? 40 : 2; clipFar: 30000; fieldOfView: 54; position: deck.eye; eulerRotation: deck.turn }
-
-        Layer { geometry: geo_streets; style: 0; timeless: true }
-        Layer { geometry: geo_town; style: 6; visible: deck.status.on.town }
-        Layer { geometry: geo_wifi; style: 1; visible: deck.status.on.wifi }
-        Layer { geometry: geo_cell; style: 1; clear: true; visible: deck.status.on.cell }
-        Layer { geometry: geo_sound; style: 2; clear: true; visible: deck.status.on.sound }
-        Layer { geometry: geo_bars; style: 3; clear: true; visible: deck.status.on.sound }
-        Layer { geometry: geo_track; style: 4; clear: true }
-        Layer { geometry: geo_device; style: 3; clear: true; visible: deck.status.on.device }
-        Layer { geometry: geo_moment; style: 3; clear: true; visible: deck.status.on.moment }
-        Layer { geometry: geo_sky; position: Qt.vector3d(deck.here.x, deck.here.y - 3, deck.here.z); style: 5; clear: true; timeless: true; visible: deck.status.on.sky && deck.status.mode !== "above"; NumberAnimation on beat { from: 0; to: 1000; duration: 1000000; loops: Animation.Infinite } }
-
-        // you: a ring, as on the phone
-        Node {
-            visible: !deck.empty; position: deck.here; eulerRotation.x: -90; readonly property real k: deck.status.mode === "above" ? 9 : 1; scale: Qt.vector3d(k, k, k)
-            Rectangle { x: -11; y: -11; width: 22; height: 22; radius: 11; color: "transparent"; border.color: root.paper; border.width: 1.6; antialiasing: true }
-            Rectangle { x: -3; y: -3; width: 6; height: 6; radius: 3; color: root.signal; antialiasing: true }
-            Rectangle { id: pulse; x: -11; y: -11; width: 22; height: 22; radius: 11; color: "transparent"; border.color: root.signal; border.width: 0.8; antialiasing: true
-                ParallelAnimation on opacity { loops: Animation.Infinite; NumberAnimation { target: pulse; property: "opacity"; from: 0.9; to: 0; duration: 2200 } NumberAnimation { target: pulse; property: "scale"; from: 1; to: 2.3; duration: 2200; easing.type: Easing.OutCubic } } }
-        }
-
-        Repeater3D { // photographs, standing at the kerb
-            model: deck.pictures // a layer that is off is hidden, not emptied: Qt does not draw text or pictures in the world again once they were taken out
-            Node {
-                required property var modelData; visible: deck.status.on.photo && modelData.placed && deck.now >= modelData.t && deck.status.mode !== "above" && Math.hypot(modelData.x - deck.eye.x, modelData.z - deck.eye.z) > 45; position: Qt.vector3d(modelData.x, 21, modelData.z); eulerRotation.y: deck.turn.y; scale: Qt.vector3d(0.1, 0.1, 0.1)
-                Item { readonly property real w: 210; readonly property real h: w * modelData.h / Math.max(modelData.w, 1); x: -w / 2; y: -h / 2; width: w; height: h
-                    Rectangle { anchors.fill: parent; anchors.margins: -7; color: "#0c0d10"; border.color: root.mist; border.width: 2; antialiasing: true }
-                    Image { anchors.fill: parent; source: deck.status.hidden ? "" : modelData.url; asynchronous: true; mipmap: true; sourceSize.width: 700; fillMode: Image.PreserveAspectCrop }
-                    Text { visible: !modelData.url || deck.status.hidden; anchors.centerIn: parent; text: deck.status.hidden ? "Photo" : "On the phone"; color: root.fog; font.family: root.face; font.pixelSize: 20 }
-                    Text { textFormat: Text.PlainText; anchors { top: parent.bottom; topMargin: 16; horizontalCenter: parent.horizontalCenter } width: 400; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: modelData.seen.replace(/ 0\.\d+/g, "").replace(/;/g, ", "); color: root.paper; font.family: root.face; font.pixelSize: 19 }
-                    Rectangle { anchors { top: parent.bottom; horizontalCenter: parent.horizontalCenter } width: 2; height: 210 - parent.h / 2; color: root.edge; z: -1 } }
-            }
-        }
-        Repeater3D { // words that were in the air, floating over the place
-            model: deck.clouds
-            Node {
-                id: cloud; required property var modelData; visible: deck.status.on.words && deck.now >= modelData.t && deck.status.mode !== "above"; position: Qt.vector3d(modelData.x, 58, modelData.z); eulerRotation.y: deck.turn.y; scale: Qt.vector3d(0.1, 0.1, 0.1)
-                Repeater3D {
-                    model: cloud.modelData.words
-                    Node { required property var modelData; required property int index; position: Qt.vector3d(modelData.x * 10, modelData.y * 10, 0)
-                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: modelData.text; color: root.themes[modelData.theme] || root.mist; opacity: Math.max(0.5, 1 - index * 0.02); font.family: root.face; font.weight: index < 4 ? Font.DemiBold : Font.Normal; font.pixelSize: modelData.size; renderType: Text.CurveRendering
-                            Text { textFormat: Text.PlainText; anchors { top: parent.bottom; topMargin: -modelData.size * 0.12; horizontalCenter: parent.horizontalCenter } visible: text !== ""; text: modelData.also; color: root.fog; font.family: root.face; font.pixelSize: 24; renderType: Text.CurveRendering } } }
-                }
-                Node { y: cloud.modelData.low * 10 - 80; Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: cloud.modelData.place !== ""; text: cloud.modelData.place; color: root.paper; font.family: root.face; font.weight: Font.DemiBold; font.pixelSize: 50; renderType: Text.CurveRendering } }
-            }
-        }
-    }
+    Loader { id: scene; anchors.fill: parent; z: -2; visible: root.page === "world"; source: small ? "Flat.qml" : "Scene.qml"; onWidthChanged: deck.sized(width, height); onHeightChanged: deck.sized(width, height) } // the world itself: in 3D, or as a flat map on the CardputerZero
     FrameAnimation { running: root.page === "world"; onTriggered: deck.tick(frameTime) }
 
     // names in the world, on lines of 45 degrees
@@ -152,39 +97,39 @@ Window {
     }
 
     // shade behind the writing
-    Rectangle { width: parent.width; height: 210 * root.u; z: -0.5; gradient: Gradient { GradientStop { position: 0; color: "#c8000000" } GradientStop { position: 1; color: "transparent" } } }
+    Rectangle { width: parent.width; height: (small ? 250 : 210) * root.u; z: -0.5; gradient: Gradient { GradientStop { position: 0; color: small ? "#f0000000" : "#c8000000" } GradientStop { position: 1; color: "transparent" } } }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 210 * root.u; z: -0.5; gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: "#e6000000" } } }
 
     Row { // where and when
         x: 30 * root.u; y: (root.projecting ? 30 : 38) * root.u; spacing: 20 * root.u; visible: !deck.empty
         Column {
-            Row { spacing: 8 * root.u; Text { id: clock; text: deck.hud.clock || ""; color: root.paper; font.family: root.face; font.pixelSize: 58 * root.u; font.letterSpacing: -1.5 } Text { anchors.baseline: clock.baseline; text: deck.hud.half || ""; color: root.fog; font.family: root.face; font.pixelSize: 17 * root.u } }
-            Label { text: deck.hud.date || ""; font.pixelSize: 15 * root.u; color: root.mist }
-            Label { text: deck.hud.street || ""; font.pixelSize: 21 * root.u; color: root.paper; topPadding: 6 * root.u; font.weight: Font.Medium }
+            Row { spacing: 8 * root.u; Text { id: clock; text: root.hud.clock || ""; color: root.paper; font.family: root.face; font.pixelSize: 58 * root.u; font.letterSpacing: -1.5 } Text { anchors.baseline: clock.baseline; text: root.hud.half || ""; color: root.fog; font.family: root.face; font.pixelSize: 17 * root.u } }
+            Label { text: root.hud.date || ""; font.pixelSize: 15 * root.u; color: root.mist }
+            Label { text: root.hud.street || ""; font.pixelSize: 21 * root.u; color: root.paper; topPadding: 6 * root.u; font.weight: Font.Medium }
         }
-        Column { visible: (deck.hud.db || 0) > 0 && deck.status.on.sound; topPadding: 12 * root.u; leftPadding: 14 * root.u
-            Row { spacing: 6 * root.u; Text { id: big; text: deck.hud.db || ""; color: deck.hud.tint || root.mist; font.family: root.face; font.pixelSize: 40 * root.u } Label { anchors.baseline: big.baseline; text: "dB" } }
-            Label { text: (deck.hud.sound || "") + (deck.hud.peak ? ", peak " + deck.hud.peak : ""); color: root.mist } }
+        Column { visible: (root.hud.db || 0) > 0 && deck.status.on.sound; topPadding: 12 * root.u; leftPadding: 14 * root.u
+            Row { spacing: 6 * root.u; Text { id: big; text: root.hud.db || ""; color: root.hud.tint || root.mist; font.family: root.face; font.pixelSize: 40 * root.u } Label { anchors.baseline: big.baseline; text: "dB" } }
+            Label { text: (root.hud.sound || "") + (root.hud.peak ? ", peak " + root.hud.peak : ""); color: root.mist } }
     }
 
-    Rectangle { anchors.right: parent.right; width: 330 * root.u; height: 420 * root.u; z: -0.5; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "transparent" } GradientStop { position: 0.5; color: "#a0000000" } } }
-    Rectangle { width: 460 * root.u; height: 260 * root.u; z: -0.5; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#c0000000" } GradientStop { position: 1; color: "transparent" } } }
+    Rectangle { anchors.right: parent.right; width: 330 * root.u; height: small ? parent.height : 420 * root.u; z: -0.5; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "transparent" } GradientStop { position: 0.5; color: "#a0000000" } } }
+    Rectangle { visible: !small; width: 460 * root.u; height: 260 * root.u; z: -0.5; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#c0000000" } GradientStop { position: 1; color: "transparent" } } }
     Column { // the layers, and how much of each has been found so far
         id: legend; anchors { right: parent.right; rightMargin: 30 * root.u; top: parent.top; topMargin: 44 * root.u } width: 226 * root.u; spacing: 1; visible: !deck.empty
         Repeater {
             model: deck.layers
             Item {
-                id: row; required property var modelData; readonly property bool on: deck.status.on[modelData.key]; readonly property int have: deck.hud.counts ? (modelData.key === "sky" ? (deck.hud.sky ? deck.hud.sky[0] + deck.hud.sky[1] : 0) : deck.hud.counts[modelData.key] || 0) : 0; readonly property int most: deck.hud.totals ? deck.hud.totals[modelData.key] || 0 : 0
-                visible: most > 0 || modelData.key === "sky" || modelData.key === "town"; width: parent.width; height: 25 * root.u; opacity: on ? 1 : 0.4; activeFocusOnTab: !root.projecting; Accessible.role: Accessible.CheckBox; Accessible.name: modelData.name; Accessible.checked: on; Keys.onReturnPressed: deck.toggle(modelData.key)
+                id: row; required property var modelData; readonly property bool on: deck.status.on[modelData.key]; readonly property int have: root.hud.counts ? (modelData.key === "sky" ? (root.hud.sky ? root.hud.sky[0] + root.hud.sky[1] : 0) : root.hud.counts[modelData.key] || 0) : 0; readonly property int most: root.hud.totals ? root.hud.totals[modelData.key] || 0 : 0
+                visible: most > 0 || modelData.key === "sky" || modelData.key === "town" && !small; width: parent.width; height: 25 * root.u; opacity: on ? 1 : 0.4; activeFocusOnTab: !root.projecting; Accessible.role: Accessible.CheckBox; Accessible.name: modelData.name; Accessible.checked: on; Keys.onReturnPressed: deck.toggle(modelData.key)
                 Rectangle { anchors { left: parent.left; verticalCenter: parent.verticalCenter } width: 7 * root.u; height: width; rotation: 45; color: row.on ? row.modelData.tint : "transparent"; border.color: row.modelData.tint; antialiasing: true }
                 Label { x: 20 * root.u; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.name; color: ma.containsMouse || row.activeFocus ? root.paper : root.mist } Label { anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: row.modelData.key === "town" && !row.most ? (row.on ? "Fetching" : "Get") : row.have.toLocaleString(Qt.locale("en_US"), "f", 0); color: root.paper }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1a1b20"; Rectangle { height: 1; width: parent.width * (row.most ? row.have / row.most : 0); color: row.modelData.tint; opacity: 0.7 } }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: !root.projecting; enabled: !root.projecting; cursorShape: Qt.PointingHandCursor; onClicked: deck.toggle(row.modelData.key) }
             }
         }
-        Text { visible: deck.status.on.town && (deck.hud.totals ? deck.hud.totals.town : 0) > 0; width: parent.width; topPadding: 10 * root.u; wrapMode: Text.Wrap; text: deck.credit; color: root.fog; font.family: root.face; font.pixelSize: Math.round(10 * root.u) }
+        Text { visible: deck.status.on.town && (root.hud.totals ? root.hud.totals.town : 0) > 0; width: parent.width; topPadding: 10 * root.u; wrapMode: Text.Wrap; text: deck.credit; color: root.fog; font.family: root.face; font.pixelSize: Math.round(10 * root.u) }
         Repeater { // two of them in more detail: how safe the networks around are, and which satellites help
-            model: [{ of: deck.hud.around || 0, text: (deck.hud.around || 0) + " networks within 90 m", mix: deck.hud.mix || [], on: deck.status.on.wifi && (deck.hud.around || 0) > 0 }, { of: deck.hud.use || 0, text: (deck.hud.use || 0) + " of " + (deck.hud.sky || [0])[0] + " satellites strong enough", mix: deck.hud.systems || [], on: deck.status.on.sky && (deck.hud.sky || [0])[0] > 0 }]
+            model: [{ of: deck.near.around || 0, text: (deck.near.around || 0) + " networks within 90 m", mix: deck.near.mix || [], on: deck.status.on.wifi && (deck.near.around || 0) > 0 }, { of: deck.near.use || 0, text: (deck.near.use || 0) + " of " + (deck.near.sky || 0) + " satellites strong enough", mix: deck.near.systems || [], on: deck.status.on.sky && (deck.near.sky || 0) > 0 }]
             Column { id: more; required property var modelData; width: legend.width; topPadding: 18 * root.u; spacing: 7 * root.u; visible: modelData.on
                 Label { text: more.modelData.text; color: root.mist }
                 Row { width: parent.width; spacing: 2; visible: more.modelData.of > 0; Repeater { model: more.modelData.mix; Rectangle { required property var modelData; height: 5 * root.u; width: Math.max(3, (legend.width - 8) * modelData.n / Math.max(more.modelData.of, 1)); color: modelData.tint } } }
@@ -202,7 +147,7 @@ Window {
         MouseArea { anchors.fill: parent; anchors.topMargin: -10; enabled: !root.projecting; cursorShape: Qt.PointingHandCursor; onPressed: m => deck.seek(m.x / width); onPositionChanged: m => deck.seek(m.x / width) }
     }
 
-    Column { visible: deck.empty; anchors.centerIn: parent; spacing: 14; Image { anchors.horizontalCenter: parent.horizontalCenter; source: "mark.svg"; sourceSize.width: 150 } Text { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "Reading the map" : "Nothing to show yet"; color: root.paper; font.family: root.face; font.pixelSize: 24 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "This takes a few seconds." : "Plug in the phone. Its drives, sound map and memory appear here by themselves. Or drop a WiGLE file here."; font.pixelSize: 15 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.status.text; color: root.mist } }
+    Column { visible: deck.empty; anchors.centerIn: parent; spacing: 14; Image { anchors.horizontalCenter: parent.horizontalCenter; source: "mark.svg"; sourceSize.width: 150 } Text { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? "Reading the map" : "Nothing to show yet"; color: root.paper; font.family: root.face; font.pixelSize: 24 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.loading ? (small ? "The first time this takes about three minutes." : "This takes a few seconds.") : small ? "Start a drive on the small screen. What it finds appears here." : "Plug in the phone. Its drives, sound map and memory appear here by themselves. Or drop a WiGLE file here."; font.pixelSize: 15 } Label { anchors.horizontalCenter: parent.horizontalCenter; text: deck.status.text; color: root.mist } }
 
     // the other screens lie over the world, which rests meanwhile
     Rectangle { anchors.fill: parent; z: 5; color: "black"; visible: root.page !== "world"; MouseArea { anchors.fill: parent; onClicked: forceActiveFocus() }
@@ -224,15 +169,15 @@ Window {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; leftMargin: 30; rightMargin: 30 } height: 34; visible: !root.projecting && !root.touching && root.page === "world"
         Row { id: moves; spacing: 8
             Hex { text: deck.status.playing ? "Pause" : "Play"; width: 84; lit: deck.status.playing; onPressed: deck.play() } Item { width: 6; height: 1 }
-            Repeater { model: [["walk", "Walk"], ["fly", "Fly"], ["above", "Above"]]; Hex { required property var modelData; text: modelData[1]; lit: deck.status.mode === modelData[0]; onPressed: deck.go(modelData[0]) } } Item { width: 6; height: 1 }
+            Repeater { model: small ? [["walk", "Follow"], ["fly", "Move"], ["above", "Whole map"]] : [["walk", "Walk"], ["fly", "Fly"], ["above", "Above"]]; Hex { required property var modelData; text: modelData[1]; lit: deck.status.mode === modelData[0]; onPressed: deck.go(modelData[0]) } } Item { width: 6; height: 1 }
             Hex { text: "Slower"; onPressed: deck.fast(1 / 1.5) } Label { anchors.verticalCenter: parent.verticalCenter; text: deck.status.speed.toFixed(1) + "x"; width: 32; horizontalAlignment: Text.AlignHCenter; color: root.mist } Hex { text: "Faster"; onPressed: deck.fast(1.5) } }
         Row { id: views; anchors.right: parent.right; spacing: 8
             Label { width: Math.min(implicitWidth, Math.max(moves.parent.width - moves.width - views.spacing - 50 - views.children.reduce((w, c) => w + (c === this ? 0 : c.width + 8), 0), 0)); visible: width > 60; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; rightPadding: 10; text: deck.status.text; Rectangle { x: -14; anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: deck.status.way === "usb" ? "#62e08c" : deck.status.way === "git" ? "#82a9f2" : deck.status.way === "file" ? root.signal : root.edge } MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: deck.sync() } }
-            Hex { text: deck.status.survey ? "Close survey" : "Open survey"; onPressed: deck.status.survey ? deck.shut() : picker.open() } Hex { text: "Everything"; lit: deck.status.all; onPressed: deck.toggle("all") } Hex { text: "Hide names"; lit: deck.status.hidden; onPressed: deck.toggle("hidden") } }
+            Hex { visible: !small; text: deck.status.survey ? "Close survey" : "Open survey"; onPressed: deck.status.survey ? deck.shut() : picker.open() } Hex { text: "Everything"; lit: deck.status.all; onPressed: deck.toggle("all") } Hex { text: "Hide names"; lit: deck.status.hidden; onPressed: deck.toggle("hidden") } }
     }
 
     Row { z: 6; visible: !root.projecting && !root.touching; anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 26 } spacing: 8
-        Repeater { model: [["world", "World"], ["search", "Search"], ["patterns", "Patterns"], ["cameras", "Cameras"], ["explore", "Explore"]]; Hex { required property var modelData; text: modelData[1]; lit: root.page === modelData[0]; onPressed: root.page = modelData[0] } } Hex { text: "Projector"; lit: root.panel || root.casting; onPressed: root.panel = !root.panel } }
+        Repeater { model: [["world", "World"], ["search", "Search"], ["patterns", "Patterns"], small ? ["photos", "Photos"] : ["cameras", "Cameras"], ["explore", "Explore"]]; Hex { required property var modelData; text: modelData[1]; lit: root.page === modelData[0]; onPressed: root.page = modelData[0] } } Hex { visible: !small; text: "Projector"; lit: root.panel || root.casting; onPressed: root.panel = !root.panel } }
     Loader { z: 7; active: root.panel; source: "Nebula.qml"; anchors { top: parent.top; right: parent.right; bottom: parent.bottom } width: 400 }
     Repeater { model: ["world", "search", "patterns", "cameras", "explore"]; Item { required property string modelData; required property int index; Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: root.page = modelData } } }
     FileDialog { id: picker; title: "Open a WiGLE survey"; fileMode: FileDialog.OpenFiles; nameFilters: ["WiGLE files (*.csv *.gz)"]; onAccepted: { root.page = "world"; deck.open(selectedFiles) } }

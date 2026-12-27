@@ -167,7 +167,7 @@ class Brain:
         best = {}
         for far, n, name in out: best[name] = max(best.get(name, (0, 0)), (far, n))
         r = sorted(best.items(), key=lambda q: (-q[1][1], -q[1][0]))[:8]
-        if r: return dict(key='moving', title='Something stayed with you' if len(best) == 1 else f'{len(best)} things stayed with you', text='Heard around you again at places far apart. Usually your own phone or car; if you do not know it, it is worth a look.', rows=[self.link(n, f'{a / 1000:.1f} km between places, heard {k} times') for n, (a, k) in r])
+        if r: return dict(key='moving', title='Something stayed with you' if len(best) == 1 else f'{len(best)} things stayed with you', text='Heard around you again at places far apart. Usually your own phone or car; if you do not know it, it is worth a look.', rows=[self.link(n, f'{a / 1609.344:.1f} miles between places, heard {k} times') for n, (a, k) in r])
     def link(self, name, detail, kind='wifi'):
         j = next((j for j, r in enumerate(self.rows) if r['name'] == name and r['kind'] == kind), -1); return dict(name=name, detail=detail, j=j, tint=self.rows[j]['tint'] if j >= 0 else TINT[kind])
     def nets(self):
@@ -225,7 +225,7 @@ class Brain:
             if len(js) < 4: continue
             a = self.minute[js] / 1440 * 2 * math.pi; c = np.exp(1j * a).mean(); h = np.angle(c) % (2 * math.pi) / (2 * math.pi) * 24; k = abs(c); out.append((k, dict(name=n, detail=f'{len(js)} times, ' + (f'usually around {datetime(2000, 1, 1, int(h) % 24):%-I %p}' if k > .6 else 'at any hour'), j=js[-1], tint=TINT['camera'])))
         if out: return dict(key='rhythm', title='What comes when', text='The usual hour of everything your cameras have seen at least four times.', rows=[r for _, r in sorted(out, key=lambda q: -q[0])[:8]])
-    def families(self, most=2600):
+    def families(self, most=1200 if intel.SMALL else 2600):
         """A map where alike things lie together: names and properties as text, squeezed (SVD, t-SNE) and grouped (HDBSCAN)."""
         from sklearn.cluster import HDBSCAN
         from sklearn.decomposition import TruncatedSVD
@@ -234,7 +234,8 @@ class Brain:
         i = [j for j, r in enumerate(self.rows) if r['name'] != 'No name' and r['kind'] in ('wifi', 'device', 'camera')]
         if len(i) < 60: return
         every, bare = i, lambda i: [re.sub(r'\d', '0', self.rows[j]['name'].lower()) for j in i]; i = [i[int(k)] for k in np.linspace(0, len(i) - 1, min(len(i), most))]; V = TfidfVectorizer(analyzer='char_wb', ngram_range=(2, 4), sublinear_tf=True, min_df=2); T = V.fit_transform(bare(i)); D = TruncatedSVD(min(24, T.shape[1] - 1), random_state=1); unit = lambda S: S / (np.linalg.norm(S, axis=1, keepdims=True) + 1e-6); S = unit(D.fit_transform(T))
-        P = TSNE(2, init='pca', perplexity=min(30, len(i) // 4), max_iter=600, random_state=1).fit_transform(np.hstack([S, np.array([[.5 * (self.rows[j]['kind'] == k) for k in ('wifi', 'device', 'camera')] for j in i])])); P = (P - P.min(0)) / np.ptp(P, 0); lab = HDBSCAN(min_cluster_size=14, min_samples=4, copy=True).fit_predict(P); groups = []
+        turns = 'max_iter' if 'max_iter' in TSNE().get_params() else 'n_iter'  # Debian's version still has the old name
+        P = TSNE(2, init='pca', perplexity=min(30, len(i) // 4), random_state=1, **{turns: 600}).fit_transform(np.hstack([S, np.array([[.5 * (self.rows[j]['kind'] == k) for k in ('wifi', 'device', 'camera')] for j in i])])); P = (P - P.min(0)) / np.ptp(P, 0); lab = HDBSCAN(min_cluster_size=14, min_samples=4, copy=True).fit_predict(P); groups = []
         for l in range(lab.max() + 1):
             m = np.flatnonzero(lab == l); c = Counter(re.sub(r'[\W\d_]+$', '', re.split(r'[-_ ]', self.rows[i[k]]['name'])[0]) for k in m); c.pop('', None); n, k = c.most_common(1)[0] if c else ('', 0)
             if k >= .35 * len(m) and len(n) > 1: groups.append(dict(name=n, n=len(m), x=float(np.median(P[m, 0])), y=float(np.median(P[m, 1])), j=i[int(m[0])]))

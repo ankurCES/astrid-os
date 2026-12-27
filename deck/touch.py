@@ -3,7 +3,6 @@ With light in the room the hand itself is seen as well: closing it takes hold at
 import math
 
 import numpy as np
-from scipy.ndimage import label
 
 WRIST, THUMB, INDEX, TIPS, KNUCKLES = 0, 4, 8, (8, 12, 16, 20), (5, 9, 13, 17)
 STILL, HOLD = .014, .6  # how far (in widths of the picture) still counts as still, and how many seconds a finger has to rest
@@ -97,6 +96,7 @@ class Outline:
         self.empty = (self.empty + [a])[-24:]; self.wall = np.percentile(np.stack(self.empty), 15, axis=0) if len(self.empty) % 6 == 0 else self.wall
     def tips(self, a, bodies):
         """a: brightness (h, w); bodies: [[elbow, wrist, elbow, wrist]] with (x, y, sure) in pixels. Gives fingertips [(x, y)]."""
+        from scipy.ndimage import label  # here, so that a deck without hands does not load it
         out = []; h, w = a.shape; dark = a < (.5 * self.wall if self.wall is not None else .45 * np.median(a))
         for b in bodies:
             for e, r in ((b[0], b[1]), (b[2], b[3])):

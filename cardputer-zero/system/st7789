@@ -1,0 +1,5 @@
+#!/bin/sh -e
+# initramfs hook: the small screen's start-up sequence has to be there before the card's file system is
+[ "$1" != prereqs ] || exit 0
+. /usr/share/initramfs-tools/hook-functions
+copy_file firmware "/lib/firmware/cardputerzero,st7789v_lcd.bin"

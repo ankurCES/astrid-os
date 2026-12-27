@@ -10,7 +10,7 @@ An operating system that turns an old phone into a quiet field instrument. It li
 
 *All pictures here come from the real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
 
-**Contents:** [What it is](#what-it-is) · [Latest updates](#latest-updates) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Cardputer](#cardputer) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
+**Contents:** [What it is](#what-it-is) · [Latest updates](#latest-updates) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Cardputer](#cardputer) · [CardputerZero](#cardputerzero) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
 
 ## What it is
 
@@ -18,7 +18,8 @@ An operating system that turns an old phone into a quiet field instrument. It li
 | --- | --- | --- |
 | **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; a web browser and sign-in pages of open Wi-Fi; mobile data over eSIM or SIM and text messages; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
 | **Astrid Cardputer** | M5Stack Cardputer-Adv with the Cap LoRa-1262 | A pocket companion with keys: maps Wi-Fi as you travel, hears Bluetooth, mesh radios and the 902 to 928 MHz band, finds its place by satellite, measures loudness. The deck collects it all over USB |
-| **Astrid Deck** | Mac | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map, search in plain words, patterns, cameras, hand and wristband control |
+| **Astrid CardputerZero** | M5Stack CardputerZero with the Cap LoRa-1262 | A small Linux computer with nothing on it but Astrid. In the hand a menu: map Wi-Fi as you travel, photos and video, Bluetooth, messages over the LoRa mesh, satellites, sound. With an HDMI cable the whole deck appears on the big screen, and its keys steer it. Syncs to the same private repository as the phone |
+| **Astrid Deck** | Mac, and the CardputerZero | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map (flat on the CardputerZero), search in plain words, patterns, cameras, hand and wristband control |
 | **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
 
 ```mermaid
@@ -27,6 +28,8 @@ flowchart LR
   P -->|USB cable| D[Mac<br>Astrid Deck]
   A -->|only listens| K[Cardputer]
   K -->|USB cable| D
+  A -->|only listens| Z[CardputerZero<br>with its own deck on HDMI]
+  Z -->|USB cable, or your<br>private GitHub repository| D
   P -->|your private GitHub repository| D
   D -->|adb on your network| T[TV or projector<br>Astrid Screen]
   P -.->|USB cable, experimental| C[Car<br>its own screen]
@@ -40,7 +43,8 @@ This is the rule the project is built on, not a setting.
 
 - **No attacks.** It does not join, jam, imitate, crack or intercept anything, and has no hidden switch for it. Changes that add this are not accepted.
 - **No contents.** It keeps what is broadcast to everyone: names, addresses, strength, time, place. It never reads messages or traffic of others.
-- **No recordings.** The sound map keeps decibels and one word for the kind of sound. The word cloud is off until you start it, keeps single everyday words from a fixed list, and never sentences.
+- **On the mesh it speaks only for you.** The CardputerZero can write to other Meshtastic radios. It stays silent until you send your first message, and reads only what is said to everyone or to you.
+- **Nothing is recorded by itself.** The CardputerZero films with sound, but only when you start it, and a red mark stays on its screen until you stop it. Filming and recording people is forbidden without their consent in many places. Apart from that the sound map keeps decibels and one word for the kind of sound. The word cloud is off until you start it, keeps single everyday words from a fixed list, and never sentences.
 - **It warns.** It recognises hacking tools, trackers and copied networks near you.
 
 Logging networks, listening for words and taking pictures are regulated differently from place to place. You are responsible for following the law where you are. What you collect shows where you have been: treat it as private.
@@ -49,6 +53,7 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | When | What is new |
 | --- | --- |
+| 2026-12-26 | **Astrid CardputerZero**: a third device, a card image for the M5Stack CardputerZero. A menu in the hand, the whole deck on HDMI, photos and video, messages over the LoRa mesh without a phone or network, sync over Wi-Fi: [CardputerZero](#cardputerzero) |
 | 2026-12-26 | **Astrid Cardputer**: a second device — M5Stack Cardputer-Adv with the Cap LoRa-1262 (Wi-Fi, Bluetooth, mesh, satellites, sound), handing its data to the deck over USB. Firmware ready to flash: [cardputer/firmware-2026-12-26.bin](cardputer/firmware-2026-12-26.bin) |
 | 2026-12-25 | Text messages over the modem (kept only in the phone's vault); a web browser and sign-in pages of open Wi-Fi; mobile data and eSIM; rear-camera autofocus; the deck as a Mac app of its own |
 | 2026-12-24 | Offline street maps (visited for good, area around you, whole states); Astrid on a car's screen; WiGLE surveys in the deck; screen lock with passcode, pattern or cube; USB shell only while unlocked |
@@ -92,12 +97,27 @@ Logging networks, listening for words and taking pictures are regulated differen
 | **Mesh** | **Sky** | **Sound** |
 | ![Mesh radios heard](docs/images/cardputer-mesh.jpg) | ![Satellites overhead](docs/images/cardputer-sky.jpg) | ![How loud it is](docs/images/cardputer-sound.jpg) |
 
+### CardputerZero
+
+| Menu | Drive | Nearby |
+| --- | --- | --- |
+| ![The menu](docs/images/zero-menu.jpg) | ![Mapping Wi-Fi](docs/images/zero-drive.jpg) | ![Wi-Fi networks nearby](docs/images/zero-nearby.jpg) |
+| **Camera** | **Settings** | **The keys while a big screen is connected** |
+| ![Photo or video](docs/images/zero-camera.jpg) | ![Settings](docs/images/zero-settings.jpg) | ![Steering the big screen](docs/images/zero-deck.jpg) |
+| **Mesh: everyone on LongFast** | **Mesh: one node** | **Writing** |
+| ![Messages on the LongFast channel](docs/images/zero-mesh.jpg) | ![Messages with one node](docs/images/zero-mesh-node.jpg) | ![Writing a message](docs/images/zero-mesh-write.jpg) |
+
+What the HDMI screen shows meanwhile, with made-up data:
+
+![The deck on HDMI](docs/images/zero-hdmi.jpg)
+
 ## Supported devices
 
 | Device | State |
 | --- | --- |
 | **Google Pixel 3a** (`sargo`) | Runs Astrid OS. In daily use |
 | **M5Stack Cardputer-Adv** with the **Cap LoRa-1262** (LoRa and satellites) | Runs [Astrid Cardputer](#cardputer). New |
+| **M5Stack CardputerZero** with the **Cap LoRa-1262** | Runs [Astrid CardputerZero](#cardputerzero). New |
 | Android TV or an Anker Nebula projector | Runs the [TV app](#tv-app) |
 | Meshtastic radio with Bluetooth (tested: Heltec V3) | Connects to the phone |
 
@@ -514,6 +534,71 @@ To go back: step 1, then the same line with `write_flash 0 build/cardputer-befor
 - It sends nothing: Wi-Fi and Bluetooth scan passively, the LoRa radio never leaves receive, the infrared lamp is unused, and it joins no network.
 - Its files are not encrypted. Whoever holds the Cardputer or its card can read where you have been.
 
+## CardputerZero
+
+For the M5Stack **CardputerZero** with the **Cap LoRa-1262**. It is a Raspberry Pi CM0 with keys, a small screen, a camera and HDMI. Without the cap it has no satellites and no mesh, so nothing it hears gets a place.
+
+**Make the card.** You need Docker, about 12 GB of space and a microSD card of 8 GB or more. The first build fetches about 1.5 GB (Debian, Raspberry Pi and M5Stack) and takes about half an hour. Later builds take a few minutes.
+
+```bash
+cardputer-zero/build.sh
+```
+
+Put the card into this computer. The first line lists what is plugged in, the second erases the card you name, writes it, reads it back and adds your settings:
+
+```bash
+cardputer-zero/write-card.sh
+```
+
+```bash
+cardputer-zero/write-card.sh disk4
+```
+
+From `.env` it takes, each if it is there: `WIFI_SSID` and `WIFI_PASSWORD` (or join on the device), `SSH_PUBLIC_KEY`, and `BACKUP_REPO`, for which it makes a key of the card's own and adds it with `gh`, or shows you the line to add by hand. At the first start the device takes these settings in and removes them from the part of the card that other computers can read. The image itself holds none of them.
+
+**Use it.** <kbd>Up</kbd> and <kbd>Down</kbd> choose, <kbd>Enter</kbd> opens, <kbd>Esc</kbd> goes back, the digits jump. The keys printed with arrows work without <kbd>Fn</kbd>. The last line of every page says what else its keys do.
+
+| Page | Shows |
+| --- | --- |
+| Drive | <kbd>Enter</kbd> starts and stops mapping Wi-Fi. It goes on while you look at other pages, and after a restart |
+| Nearby | Wi-Fi, Bluetooth and mesh radios, strongest first, hacking tools in red. <kbd>Enter</kbd> shows everything about one |
+| Mesh | Messages over LoRa: to everyone on LongFast or to one node. See below |
+| Camera | <kbd>Space</kbd> takes a photo, <kbd>V</kbd> starts and stops a video with sound. Both with time and place |
+| Airwaves | How busy 902 to 928 MHz is, and where it is loudest |
+| Sound | Loudness. <kbd>Enter</kbd> adds it to the sound map |
+| Sky | Satellites, position, height, speed |
+| Collected | What is on the card, and the last sync |
+| Network | <kbd>Enter</kbd> joins a Wi-Fi network, <kbd>Backspace</kbd> forgets one |
+| Settings | Brightness, time zone, deck on HDMI, sync, mesh radio and your name on it, spirit level, switch off |
+
+**Write over the mesh.** The page Mesh lists LongFast, the public channel of [Meshtastic](https://meshtastic.org), and every node it has heard. <kbd>Enter</kbd> opens one, <kbd>Enter</kbd> again writes, up to 200 letters. No phone, no network and no second radio is needed.
+
+| Beside your message | Means |
+| --- | --- |
+| Sent | It went out. Nobody has repeated or confirmed it yet |
+| Passed on | Another node heard it and repeated it |
+| Received | The node you wrote to has it |
+| No answer | Sent three times without a confirmation. It is out of range or off |
+| It gave no key | That node has not told its key, so nothing can be sealed for it. Try again when it is heard |
+
+- LongFast is public: anyone in range can read it. A message to one node is sealed for that node, so relays pass it on without being able to read it.
+- It sends nothing until your first message. From then on it introduces itself with its name every three hours, so that others can write to you, and confirms what they send. Settings, "Mesh radio" makes it silent again. It passes on nothing for others and never sends your position.
+- It is called "Astrid" and four signs until you choose a name in Settings. Its number is made up by chance.
+- Messages stay on this device: they go neither to the repository nor over the cable. <kbd>Backspace</kbd> twice in the list deletes a conversation, and a node's key with it, which is needed when somebody has set up their radio anew.
+- It speaks LongFast with the key every radio comes with. Channels with a key of their own are not supported.
+
+**Connect a screen.** Plug in HDMI and after about 15 seconds the deck is there: no desktop, no login, only Astrid, with what this device and all your others have collected. The map is flat and in colours here, seen from above; the walk in 3D needs the Mac. The small screen turns into its remote: <kbd>1</kbd> to <kbd>5</kbd> change the page, <kbd>/</kbd> searches, the arrows move through time, change between following you, moving freely and the whole map, or turn the pages. Pull the cable and it is a handheld again. Mapping goes on meanwhile.
+
+The map and the patterns are worked out ahead, after a drive and every half hour, while no big screen is connected. With 25,000 finds that takes about two and a half minutes. Only when you connect a screen before the very first time is over does it make you wait. New photos show at once.
+
+**Sync it.** With a repository and Wi-Fi it backs up by itself, to a branch `zero` beside the phone's `main`, and fetches what the others have added. Photos and videos never go there, only the list of them. They come over the cable: push the USB switch on the left side up, away from "USB Hub", so that its green light goes out, connect the right USB-C port to the Mac while the deck runs, and everything new is fetched, as with the Cardputer. In that position its other USB ports are off.
+
+- It hears and joins 2.4 GHz only, as its chip does.
+- It sends nothing but what joining your own Wi-Fi, syncing and your mesh messages need. Wi-Fi and Bluetooth scan passively. The LoRa radio sends with up to 22 dBm on 906.875 MHz, the American LongFast. In Europe build with `MESH_HZ=869525000 COUNTRY=DE cardputer-zero/build.sh`.
+- The card is not encrypted, and over the cable it hands its files to any computer that asks. Whoever holds it can read where you have been.
+- Nobody can log in unless you gave it a key. With one: `ssh pi@astrid-zero.local`, then `sudo astrid health`.
+- The 3D map, the buildings layer, hands, wristband, Blink and MiniMax need the Mac.
+
 ## Desktop app
 
 ```bash
@@ -526,6 +611,7 @@ deck/run.sh
 
 - **Phone on USB:** the app finds it, checks that it is yours and fetches everything new, pictures included.
 - **Cardputer on USB:** the same, and it shows live what the [Cardputer](#cardputer) hears. This works beside the phone.
+- **CardputerZero on USB:** the same, with its photos and videos.
 - **Phone away:** it reads the backup repository with your computer's own `git` sign-in. It learns the repository's name from the phone the first time, or from `settings.json` ([example](examples/desktop/settings.json.example)).
 - **Projector or second screen:** press `P`, or start with `deck/run.sh --projector`. Names are hidden there.
 - **Buildings:** switch on "Buildings with signals" at the top right. The outlines are fetched from Overture Maps for the squares you walked through.
@@ -622,6 +708,13 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 | The deck does not find the phone | Use a data cable and give the phone a minute after starting. The SSH key in `.env` must be this computer's |
 | The deck does not find the Cardputer | Use a data cable and switch it on. Page 9 says "Deck: Connected" when they talk. A Cardputer with other software needs [installing](#cardputer) first |
 | The Cardputer finds no satellites | Under open sky, cap up, for some minutes. Page 9 counts packets and page 7 satellites; "No receiver" means the cap is not seated: switch off, then press it on |
+| The CardputerZero stays dark | The first start takes about a minute. If nothing comes, write the card again: the script reads it back and says when a card is bad |
+| HDMI stays black | Settings, "Astrid Deck on HDMI" must be on. It shows 1280 x 720; some monitors want the cable plugged in again |
+| No satellites on the CardputerZero | The cap needs open sky. Indoors it finds none, and the first time outside takes a few minutes |
+| Photos of the CardputerZero are upside down | Camera modules can be mounted either way. Change `rotation=0` to `rotation=180` in `/boot/firmware/config.txt` and restart |
+| A mesh message stays at "Sent" or gets "No answer" | Nobody in range heard it. Go outside or higher up, antenna upright, and check that the build is for your region |
+| The deck does not find the CardputerZero | The green light beside its USB switch must be off (switch up), and the cable in the right USB-C port. The left ports never connect it to a computer |
+| "No LoRa radio found" on the CardputerZero | Switch it off, press the cap on, switch it on |
 | The TV refuses the connection | Switch debugging off and on, run `adb connect` again, accept the question on the TV |
 
 ## How it is built
@@ -632,6 +725,7 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 | [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills, a simulated car for tests |
 | [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display, `vela-car` sends pictures to a car |
 | [`cardputer/`](cardputer) | The Cardputer's program, in C++. `test.sh` checks its logic without the device |
+| [`cardputer-zero/`](cardputer-zero) | The CardputerZero: `src/` the program with the small screen, in C++, `system/` its services, `stage/` the recipe for the card image. `build.sh program` compiles and checks the program alone |
 | [`deck/`](deck) | The desktop app, in Python and QML. `screen/` is the TV app, `band/` the wristband reader |
 | [`bin/`](bin) | Small tools for your computer |
 | [`examples/`](examples) | Every settings file with example values |

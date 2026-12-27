@@ -4,7 +4,8 @@ import glob, io, json, os, re, select, subprocess, sys, tarfile, termios, thread
 from pathlib import Path
 
 HOME = Path(os.environ.get('DECK_HOME') or Path.home() / 'Library/Application Support/Astrid Deck')
-DATA, PHOTOS, CLONE, KNOWN = HOME / 'data', HOME / 'photos', HOME / 'github', HOME / 'known_hosts'
+FROM = [Path(p) for p in os.environ.get('DECK_FROM', '').split(':') if p]  # on a device that collects by itself (the CardputerZero): its own folder, and the one with what the others have collected
+DATA, PHOTOS, CLONE, KNOWN = HOME / 'data', FROM[0] / 'Pictures' if FROM else HOME / 'photos', HOME / 'github', HOME / 'known_hosts'
 WHAT = ('Drives', 'Memory', 'Sound', 'Photos', 'Words', 'maps/streets')
 PACKED = getattr(sys, 'frozen', False)  # running as Astrid Deck.app, see build-app.sh: the tools are inside it, and nothing is built or kept there
 AREA = HOME / 'area' if PACKED else Path(__file__).resolve().parent.parent / 'build/maps/area'  # where region.py puts a state or country
@@ -107,7 +108,19 @@ def from_github(say=lambda *_: None):
     else: r = run('git', 'clone', '-q', f'https://github.com/{repo}.git', str(CLONE), env=env, timeout=300)
     if r.returncode: return False, False
     new = [keep(n, p.read_bytes()) for p in CLONE.rglob('*') if p.is_file() and not p.is_symlink() and wanted(n := p.relative_to(CLONE).as_posix())]
+    for ref in run('git', '-C', str(CLONE), 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin').stdout.decode().split():  # other devices have branches of their own; the phone's is the one checked out above
+        if ref.rsplit('/', 1)[1] not in ('HEAD', 'main'): new += [keep(n, b) for n, b in unpack(run('git', '-C', str(CLONE), 'archive', ref).stdout) if wanted(n)]
     return True, any(new)
+
+
+SEEN = {}
+def from_here():
+    """What this device and, through its own sync, the others have collected. Only files that changed since last time are read."""
+    new = []
+    for top in [FROM[0], *(d for f in FROM[1:] if f.is_dir() for d in sorted(f.iterdir()) if d.is_dir())]:
+        for p in (p for w in WHAT for p in (top / w).glob('*')):
+            if wanted(n := p.relative_to(top).as_posix()) and p.is_file() and not p.is_symlink() and SEEN.get(p) != (at := (p.stat().st_size, p.stat().st_mtime_ns)): new.append(keep(n, p.read_bytes())); SEEN[p] = at
+    return any(new)
 
 
 def settings(**new):
@@ -123,9 +136,15 @@ class Link(threading.Thread):
     """Watches for the phone. `told(way, text)` hears what is going on, `fresh()` that there is something new to show."""
     def __init__(self, told, fresh):
         super().__init__(daemon=True); self.told, self.fresh, self.poke = told, fresh, threading.Event()
-        for d in (HOME, DATA, PHOTOS): d.mkdir(parents=True, exist_ok=True); d.chmod(0o700)
+        for d in (HOME, DATA) if FROM else (HOME, DATA, PHOTOS): d.mkdir(parents=True, exist_ok=True); d.chmod(0o700)
 
     def run(self):
+        while FROM:  # nothing to fetch: it is all on this card
+            try: new = from_here(); self.told('git', time.strftime('Up to date at %-I:%M %p')); new and self.fresh()
+            except OSError as e: self.told('off', f'Not updated: {type(e).__name__}')
+            p = FROM[0] / 'Photos/photos.csv'; at = lambda: p.exists() and p.stat().st_mtime_ns; was, end = at(), time.time() + 900
+            while time.time() < end and at() == was and not self.poke.wait(4): pass  # a new picture is there at once, the rest every quarter of an hour
+            self.poke.clear()
         was, usb_at, git_at = None, 0, 0
         while True:
             now, usb, asked = time.time(), plugged(), self.poke.is_set(); self.poke.clear()
@@ -150,4 +169,8 @@ if __name__ == '__main__' and sys.argv[1:]:  # one command on the phone, over th
 if __name__ == '__main__':  # self-check, then one real pass
     assert wanted('Drives/drive-2026.csv') and wanted('maps/streets/830_-1763.map') and not any(map(wanted, ('../x.csv', 'Drives/../../x.csv', 'Mesh/keys', 'Drives/x.sh', '/etc/x.csv')))
     assert join(b'h\na\nb\n', b'h\nb\nc\n', 'x.csv') == b'h\na\nb\nc\n' and join(b'old', b'new', 'x.map') == b'new' and join(b'', b'h\n', 'x.csv') == b'h\n'
+    import tempfile
+    top = Path(tempfile.mkdtemp()); old = DATA; DATA = top / 'data'; FROM = [top / 'own', top / 'others']  # a device that reads its own card
+    for n, b in (('own/Drives/a.csv', b'h\n1\n'), ('own/Pictures/p.csv', b'x'), ('others/main/Drives/a.csv', b'h\n2\n'), ('others/main/maps/streets/1_2.map', b'm')): (top / n).parent.mkdir(parents=True, exist_ok=True); (top / n).write_bytes(b)
+    assert from_here() and not from_here() and (DATA / 'Drives/a.csv').read_bytes() == b'h\n1\n2\n' and (DATA / 'maps/streets/1_2.map').exists() and not (DATA / 'Pictures').exists(); (top / 'own/Drives/a.csv').write_bytes(b'h\n1\n3\n'); assert from_here() and b'3' in (DATA / 'Drives/a.csv').read_bytes(); DATA, FROM = old, []
     Link(print, print); t = time.time(); print('usb', plugged(), from_phone(print), round(time.time() - t, 1), 's'); t = time.time(); print('github', from_github(print), round(time.time() - t, 1), 's')

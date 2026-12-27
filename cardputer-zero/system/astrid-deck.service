@@ -1,0 +1,38 @@
+# Astrid Deck on the big screen. astrid.service starts and stops it as the HDMI cable comes and goes. It has no rights but to draw there and to read what was collected.
+[Unit]
+Description=Astrid Deck
+StartLimitIntervalSec=60
+StartLimitBurst=8
+
+[Service]
+User=deck
+Group=astrid
+SupplementaryGroups=video render
+RuntimeDirectory=astrid-deck
+RuntimeDirectoryMode=0750
+WorkingDirectory=/opt/astrid/deck
+Environment=DECK_SMALL=1 DECK_HOME=/astrid/deck DECK_FROM=/astrid/own:/astrid/others DECK_ASK=/run/astrid-deck/ask DECK_NO_USB=1 HOME=/astrid/deck PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=2 MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
+Environment=QT_QPA_PLATFORM=eglfs QT_QPA_EGLFS_INTEGRATION=eglfs_kms QT_QPA_EGLFS_KMS_ATOMIC=1 QT_QPA_EGLFS_HIDECURSOR=1 QT_QPA_EGLFS_DISABLE_INPUT=1 QT_QPA_EGLFS_KMS_CONFIG=/run/astrid-deck/screen.json QSG_RHI_BACKEND=opengl QSG_ATLAS_WIDTH=1024 QSG_ATLAS_HEIGHT=512 QT_QPA_EGLFS_ALWAYS_SET_MODE=1
+# this chip can do the operation behind smooth edges, its driver only does not say so
+Environment=MESA_EXTENSION_OVERRIDE=+GL_OES_standard_derivatives
+ExecStartPre=/opt/astrid/screen.sh
+ExecStart=/usr/bin/python3 app.py
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=8
+Nice=3
+OOMScoreAdjust=600
+# it may use this much and no more, so that the small screen and its collecting always have theirs (system.slice.d in 00-run.sh)
+Slice=deck.slice
+MemoryHigh=250M
+MemoryMax=280M
+MemorySwapMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/astrid/deck
+InaccessiblePaths=-/astrid/sync -/etc/NetworkManager/system-connections

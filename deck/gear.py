@@ -5,7 +5,8 @@ import glob, json, os, re, select, sys, termios, threading, time, zlib
 import link
 
 PORTS = ('/dev/cu.usbmodemASTRID*', '/dev/serial/by-id/*ASTRID*')
-FOLDERS = ('Drives/', 'Memory/', 'Sound/', 'Words/')
+FOLDERS = ('Drives/', 'Memory/', 'Sound/', 'Words/', 'Photos/')
+SHOT = re.compile(r'Pictures/((?:photo|video)-\d{9,11}\.(?:jpg|mp4))')  # what a camera in a device made. It comes over this cable only, never through GitHub
 
 
 def ports(): return [] if os.environ.get('DECK_NO_USB') else sorted(p for g in PORTS for p in glob.glob(g))
@@ -44,7 +45,7 @@ class Wire:
         l, out = self.ask('list'), {}
         while l != 'end':
             m = re.fullmatch(r'file (\d+) (.+)', l)
-            if m and link.wanted(m[2]) and m[2].startswith(FOLDERS): out[m[2]] = int(m[1])
+            if m and (link.wanted(m[2]) and m[2].startswith(FOLDERS) or SHOT.fullmatch(m[2])): out[m[2]] = int(m[1])
             l = self.line()
         return out
     def get(self, name, at):
@@ -58,7 +59,7 @@ class Wire:
 
 def sync(wire, who, say=lambda *_: None):
     """Fetches what is new since last time; files only ever grow. True when that changed anything here. `gear` in settings.json remembers how much of each file is already here."""
-    had = link.settings().get('gear', {}).get(who, {}); there = wire.files(); new = False; now = {n: s for n, s in had.items() if n in there}
+    had = link.settings().get('gear', {}).get(who, {}); there = wire.files(); shots = {n: there.pop(n) for n in list(there) if SHOT.fullmatch(n)}; new = False; now = {n: s for n, s in had.items() if n in there}
     todo = [(n, size, had.get(n, 0) if had.get(n, 0) <= size and (link.DATA / n).exists() else 0) for n, size in there.items()]
     for n, size, at in todo:
         got = b''
@@ -70,6 +71,16 @@ def sync(wire, who, say=lambda *_: None):
         if got: new = link.keep(n, got) or new; now[n] = end
         if wire.ask(f'got {end} {n}') == 'gone': now.pop(n, None)  # it was short of space and let go of what is safe here
         if now != had: had = dict(now); link.settings(gear={**link.settings().get('gear', {}), who: had})
+    for n, size in sorted(shots.items(), reverse=True):  # the newest first
+        p = link.PHOTOS / SHOT.fullmatch(n)[1]; part = p.with_name(p.name + '.part'); at = part.stat().st_size if part.exists() else 0
+        if p.exists() or not size: continue
+        with part.open('ab') as f:
+            while at < size:
+                say(f'Copying {p.name}, {at * 100 // size}%'); b = wire.get(n, at)
+                if not b: break
+                f.write(b); at += len(b)
+        if at == size: part.replace(p); new = True
+        elif at > size: part.unlink()  # another file than the one begun
     return new
 
 
@@ -138,6 +149,7 @@ elif __name__ == '__main__':  # self-check with a made-up device on a pretend ca
     asked.clear(); disk['Drives/drive-a.csv'] += b'row two\n'; assert sync(w, 'test-01') and [q for q in asked if q.startswith('get')] == ['get 13 Drives/drive-a.csv'] and read('Drives/drive-a.csv') == b'head\nrow one\nrow two\n'  # only what is new travels
     link.keep('Memory/2026-12-26.jsonl', b'{"t":2}\n'); disk['Memory/2026-12-26.jsonl'] += b'{"t":3}\n'; sync(w, 'test-01'); assert read('Memory/2026-12-26.jsonl') == b'{"t":1}\n{"t":2}\n{"t":3}\n'  # the phone writes the same day's file
     full[0] = True; assert not sync(w, 'test-01') and not disk; full[0] = False; disk['Drives/drive-a.csv'] = b'head\nrow three and more\n'; assert sync(w, 'test-01') and read('Drives/drive-a.csv') == b'head\nrow one\nrow two\nrow three and more\n'  # begun again after it was let go
+    link.PHOTOS = home / 'photos'; link.PHOTOS.mkdir(); disk['Pictures/photo-1798300000.jpg'] = pic = os.urandom(150000); (link.PHOTOS / 'photo-1798300000.jpg.part').write_bytes(pic[:70000]); asked.clear(); assert sync(w, 'test-01') and (link.PHOTOS / 'photo-1798300000.jpg').read_bytes() == pic and [q.split()[1] for q in asked if q.startswith('get') and 'photo' in q] == ['70000', '135536'] and not sync(w, 'test-01')  # goes on where it was cut off
     disk['Drives/drive-b.csv'] = b'x\n'; hurt[0] = 1
     try: sync(w, 'test-01'); raise SystemExit('a damaged file was taken')
     except OSError: assert not (link.DATA / 'Drives/drive-b.csv').exists()

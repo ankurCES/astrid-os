@@ -1,0 +1,19 @@
+# the camera, with video and sound in one file
+rpicam-apps-encoder
+# the Deck
+python3-pyqt6
+python3-pyqt6.qtquick
+python3-pyqt6.qtmultimedia
+python3-numpy
+python3-scipy
+python3-sklearn
+qt6-qpa-plugins
+qt6-svg-plugins
+qml6-module-qtquick
+qml6-module-qtquick-window
+qml6-module-qtquick-shapes
+qml6-module-qtquick-dialogs
+qml6-module-qtmultimedia
+libgl1-mesa-dri
+libegl1
+libgles2

@@ -1,19 +1,20 @@
 """Works out where and when everything was, from times and positions alone, and shapes it into one world of metres: x east, y up, z south.
 No model and no guessing beyond what is written here; the same data always gives the same world."""
-import csv, glob, json, math, struct, zlib
+import csv, glob, json, math, os, struct, zlib
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
 import town
 
-R = 6371000.0
+R = 6371000.0; SMALL = bool(os.environ.get('DECK_SMALL'))  # on the CardputerZero, for its 512 MB of memory: only what the flat map needs (flat.py)
 RAMP = [(0, 0x123B66), (.2, 0x2A6FB0), (.38, 0x5B62D0), (.52, 0x9A4FC0), (.64, 0xE0508C), (.76, 0xFF6A42), (.88, 0xFFA640), (1, 0xFFF0C4)]  # as on the phone
 SAFE = {'Open': 0xFFB454, 'WEP': 0xF0686C, 'WPA': 0xF0686C, 'WPA2': 0x82A9F2, 'WPA3': 0x5FD3C9, 'Enterprise': 0xA9ABFF}
 SOUNDS = {'Quiet': 0x5C6B8A, 'Traffic': 0xFF8A4C, 'Construction': 0xF6D743, 'Wind': 0xBFEDEA, 'Water': 0x3FA9FF, 'People': 0xFF7DB4, 'Nature': 0x6FDD8B, 'Music': 0xB48CFF, 'Trains': 0xC98F6B, 'Aircraft': 0xE8ECF5, 'Sirens': 0xFF5560, 'Machines': 0x8F96B8}
 MOMENTS = {'talk': 0xD8B56A, 'place': 0xF2F2F3, 'photo': 0xF2F2F3, 'drive': 0x99A1B3, 'sound': 0xE0508C, 'mesh': 0x5FD08A, 'world': 0x8FB4DC, 'threat': 0xF0686C}
 KINDS = [('light bulb', 0xF6E37E), ('tv screen projector', 0xF48FCB), ('sonos speaker headphone buds', 0xBE90FA), ('esp32 board meshtastic mesh', 0x62E08C), ('phone tablet watch', 0x79D5F3), ('computer keyboard mouse game controller', 0xA9ABFF), ('tesla car printer', 0xD5DCE8), ('camera drone glasses', 0xFF9C8A), ('tracker beacon tag tile airtag', 0xFFB454), ('flipper hacking', 0xFF5560), ('climate sensor thermometer', 0x5FD3C9), ('vacuum appliance plug lock switch', 0xB7D870)]
 ALWAYS, NEVER = -1e9, 1e12
+REAL = 1577836800  # 2020: a clock that shows less was never set
 PLOT = 4  # metres: the room a network takes up on a roof
 
 
@@ -38,18 +39,18 @@ class Mesh:
     """Triangles waiting to be drawn. A corner is x y z, r g b a, (when it appears, the height it grows from), (place across its face, up its face)."""
     def __init__(self): self.v, self.i, self.n = [], [], 0
     def add(self, pos, col, t, base, uv, idx):
-        n = len(pos); v = np.empty((n, 11), np.float32); v[:, :3] = pos; v[:, 3:7] = col; v[:, 7] = t; v[:, 8] = base; v[:, 9:] = uv; self.v.append(v); self.i.append(np.asarray(idx, np.uint32).ravel() + self.n); self.n += n
+        n = len(pos); v = np.empty((n, 11), np.float32); v[:, :3] = pos; v[:, 3:7] = col; v[:, 7] = t; v[:, 8] = base; v[:, 9:] = uv; self.v.append(v); self.i.append(np.asarray(idx, np.uint32).ravel() + np.uint32(self.n)); self.n += n
     def many(self, shape, uv, idx, at, size, col, t, base):
         """The same shape at many places. shape: (k,3), at and size: (n,3), col: (n,4), t and base: (n,)"""
         n, k = len(at), len(shape)
-        if not n: return
+        if not n or SMALL: return  # the flat map draws them itself, from `things`
         self.add((at[:, None] + shape[None] * size[:, None]).reshape(-1, 3), np.repeat(col, k, 0), np.repeat(t, k), np.repeat(base, k), np.tile(uv, (n, 1)), (np.asarray(idx).ravel()[None] + np.arange(n)[:, None] * k).ravel())
     def ribbon(self, p, half, col, t, y=0.0):
         """A flat strip along points (n,2)."""
         p = np.asarray(p, np.float32); d = np.gradient(p, axis=0) if len(p) > 1 else np.zeros_like(p); ln = np.hypot(d[:, 0], d[:, 1]) + 1e-6; s = np.stack([-d[:, 1] / ln, d[:, 0] / ln], -1) * half
         n = len(p); pos = np.zeros((2 * n, 3), np.float32); pos[0::2, 0], pos[0::2, 2] = (p - s).T; pos[1::2, 0], pos[1::2, 2] = (p + s).T; pos[:, 1] = np.repeat(np.broadcast_to(y, n), 2); far = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
         a = np.arange(n - 1)[:, None] * 2; self.add(pos, np.repeat(np.broadcast_to(col, (n, 4)), 2, 0), np.repeat(np.broadcast_to(t, n), 2), pos[:, 1], np.stack([np.tile([0, 1], n), np.repeat(far, 2)], -1), a + [0, 1, 2, 1, 3, 2])
-    def done(self): return (np.concatenate(self.v).tobytes(), np.concatenate(self.i).tobytes(), self.n) if self.n else (b'', b'', 0)
+    def done(self): return (b''.join(self.v), b''.join(self.i), self.n) if self.n else (b'', b'', 0)  # joined in one step: on the CardputerZero there is no room for a copy of a copy
 
 
 def prism(sides=6):
@@ -108,7 +109,7 @@ class World:
         for c in rows('Drives/drive-*.csv', self.data):
             if len(c) != 11: continue
             la, lo, dbm = num(c[6]), num(c[7]), num(c[5])
-            try: t = datetime.strptime(c[3], '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp()
+            try: t = datetime.fromisoformat(c[3]).replace(tzinfo=timezone.utc).timestamp()
             except ValueError: continue
             if not (abs(la) <= 85 and abs(lo) <= 180 and dbm == dbm): continue
             fixes.append((t, la, lo)); into = cells if c[10] == 'LTE' else nets; o = into.get(c[0])
@@ -122,21 +123,27 @@ class World:
             if any(x != x for x in v): continue
             k = (c[1], c[2]); fixes.append((v[0], v[1], v[2]))
             if k not in sound or v[5] >= sound[k][5]: sound[k] = v + [c[6]]
-        sound = sorted(sound.values()); moments = []
-        for f in sorted(glob.glob(str(self.data / 'Memory/*.jsonl'))):
-            for l in open(f, encoding='utf-8', errors='replace'):
-                try: m = json.loads(l)
-                except ValueError: continue
-                if isinstance(m, dict) and isinstance(m.get('t'), (int, float)): moments.append(m)
-                if isinstance(m, dict) and isinstance(m.get('at'), list) and len(m['at']) == 2: fixes.append((m['t'], *m['at']))
-        pics = [c for c in rows('Photos/photos.csv', self.data) if len(c) >= 10 and num(c[0]) == num(c[0])]
+        sound = sorted(sound.values())
+        def moments():  # one after the other, never all at once in memory
+            for f in sorted(glob.glob(str(self.data / 'Memory/*.jsonl'))):
+                for l in open(f, encoding='utf-8', errors='replace'):
+                    try: m = json.loads(l)
+                    except ValueError: continue
+                    if isinstance(m, dict) and isinstance(m.get('t'), (int, float)): yield m
+        fixes += [(m['t'], *m['at']) for m in moments() if isinstance(m.get('at'), list) and len(m['at']) == 2]
+        pics = self.shots()
         for c in pics:
             if num(c[4]) == num(c[4]): fixes.append((num(c[0]), num(c[4]), num(c[5])))
         self.empty = len(fixes) < 2
+        good, lost = [q[0] for q in fixes if q[0] > REAL], [q[0] for q in fixes if q[0] <= REAL]; self.shift = min(good) - 60 - max(lost) if good and lost else 0.0  # the phone did not know the time yet: that was before everything else
+        fixes = [(self.real(t), *p) for t, *p in fixes]
+        for q in (*nets.values(), *cells.values()): q[2] = self.real(q[2])
+        for q in sound: q[0] = self.real(q[0])
         fixes = np.array(sorted(set(fixes)) if fixes else [(0, 0, 0), (1, 0, 0)], np.float64); self.t0 = float(fixes[0, 0]); self.la0, self.lo0 = float(np.median(fixes[:, 1])), float(np.median(fixes[:, 2])); self.k = math.cos(math.radians(self.la0))
         self.ft = fixes[:, 0] - self.t0; self.fx, self.fz = self.flat(fixes[:, 1], fixes[:, 2]); self.trips()
-        self.houses(houses); self.streets(); self.noise(sound); self.plots(); self.towers(nets, cells); self.rise(); self.memory(moments); self.words(); self.photos(pics); self.track(); self.index()
+        self.houses(houses); self.streets(); self.noise(sound); self.plots(); self.towers(nets, cells); self.rise(); self.memory(moments()); self.words(); self.photos(); self.pin(); self.track(); self.index()
 
+    def real(self, t): return t if t > REAL else t + self.shift
     def flat(self, la, lo): return np.radians(np.asarray(lo) - self.lo0) * R * self.k, -np.radians(np.asarray(la) - self.la0) * R
     def where(self, t):
         """Where the phone was at this moment (seconds since the start), or None when nothing near that time says."""
@@ -169,6 +176,7 @@ class World:
     def streets(self):
         m, self.named, self.places = Mesh(), [], []; x0, x1, z0, z1 = self.fx.min() - 1500, self.fx.max() + 1500, self.fz.min() - 1500, self.fz.max() + 1500
         look = {0: (9, 0x3A3E49), 1: (6.5, 0x363A44), 2: (4.5, 0x2A2D35), 3: (2.6, 0x1D2026), 4: (1.6, 0x2B2632), 5: (2.2, 0x123049), 6: (2.0, 0x17405F), 7: (1.4, 0x16301F)}
+        block = lambda x, z: set(zip(np.round(x / 500).astype(int).tolist(), np.round(z / 500).astype(int).tolist())); near = {(a + i, b + j) for a, b in block(self.path[:, 1], self.path[:, 2]) for i in (-1, 0, 1) for j in (-1, 0, 1)} if SMALL else ()
         for f in glob.glob(str(self.data / 'maps/streets/*.map')):
             b = open(f, 'rb').read(); a = Path(f).stem.split('_'); i = 5
             if b[:5] != b'AMAP1': continue
@@ -179,7 +187,7 @@ class World:
                 n, = struct.unpack_from('<H', b, i); i += 2; q = np.frombuffer(b, '<u2', min(n * 2, (len(b) - i) // 2), i).reshape(-1, 2) if n else np.zeros((0, 2)); i += n * 4; x, z = self.flat(la0 + q[:, 0] / 65535 * .15, lo0 + q[:, 1] / 65535 * .15)
                 if not len(x): continue
                 if kind in (8, 9): self.places.append((name, float(x[0]), float(z[0]))); continue
-                if len(x) < 2 or x.max() < x0 or x.min() > x1 or z.max() < z0 or z.min() > z1: continue
+                if len(x) < 2 or x.max() < x0 or x.min() > x1 or z.max() < z0 or z.min() > z1 or SMALL and not block(x, z) & near: continue
                 w, c = look.get(kind, look[3]); m.ribbon(np.stack([x, z], -1), w, rgb(c), ALWAYS, .05 + .02 * (8 - kind))
                 if name and kind < 4:
                     s = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(z)))]); g = np.arange(0, s[-1] + 20, 20.0); self.named.append((name, np.stack([np.interp(g, s, x), np.interp(g, s, z)], -1)))
@@ -248,17 +256,17 @@ class World:
 
     def noise(self, sound):
         """The landscape: every stay spreads over 24 metres around it, loud over quiet; where nothing was heard there is no land."""
-        self.sound = np.array([(s[0] - self.t0, s[3], s[4]) for s in sound], np.float32).reshape(-1, 3); self.sound_kind = [s[6] for s in sound]; m = Mesh(); G = 4.0
+        self.sound = np.array([(s[0] - self.t0, s[3], s[4]) for s in sound], np.float32).reshape(-1, 3); self.sound_kind = [s[6] for s in sound]; m = Mesh(); G = 8.0 if SMALL else 4.0
         if sound:
             x, z = self.flat([s[1] for s in sound], [s[2] for s in sound]); db, t = self.sound[:, 1], self.sound[:, 0]; x0, z0 = x.min() - 90, z.min() - 90; W, H = int((x.max() - x0 + 90) / G) + 1, int((z.max() - z0 + 90) / G) + 1
-            n, d, tm = np.zeros((H, W), np.float32), np.zeros((H, W), np.float32), np.full((H, W), 1e9, np.float32); r = 14; o = np.arange(-r, r + 1)
+            n, d, tm = np.zeros((H, W), np.float32), np.zeros((H, W), np.float32), np.full((H, W), 1e9, np.float32); r = round(56 / G); o = np.arange(-r, r + 1)
             for i in np.argsort(db):
                 cx, cz = (x[i] - x0) / G, (z[i] - z0) / G; ix, iz = int(cx), int(cz); xs, zs = np.clip(ix + o, 0, W - 1), np.clip(iz + o, 0, H - 1); w = np.exp(-(((xs - cx) * G) ** 2 + (((zs - cz) * G) ** 2)[:, None]) / (2 * 20.0 ** 2)); q = np.ix_(zs, xs); n[q] += w * db[i]; d[q] += w; tm[q] = np.minimum(tm[q], np.where(w > .06, t[i], 1e9))
             lv = loud(np.where(d > 1e-4, n / np.maximum(d, 1e-4), 0)); edge = np.clip((d - .07) / .55, 0, 1); hgt = (1.0 + (34 if self.home is None else 9) * np.clip((lv - .12) / .88, 0, 1) ** 1.7) * edge * edge * (3 - 2 * edge)
             for _ in range(5): p = np.pad(hgt, 1, 'edge'); hgt = (p[1:-1, 1:-1] * 4 + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 8
             use = d > .07; quad = use[:-1, :-1] & use[1:, :-1] & use[:-1, 1:] & use[1:, 1:]; keep = np.zeros((H, W), bool); keep[:-1, :-1] |= quad; keep[1:, :-1] |= quad; keep[:-1, 1:] |= quad; keep[1:, 1:] |= quad; num_ = np.full((H, W), -1); num_[keep] = np.arange(keep.sum()); jz, jx = np.nonzero(keep)
             col = hue(lv[keep]); col[:, 3] = np.clip((d[keep] - .07) / .35, 0, 1); a = num_[:-1, :-1][quad]; b = num_[:-1, 1:][quad]; c = num_[1:, :-1][quad]; e = num_[1:, 1:][quad]
-            m.add(np.stack([x0 + jx * G, hgt[keep] + .4, z0 + jz * G], -1), col, np.minimum(tm[keep], self.end), .4, np.stack([jx, jz], -1), np.stack([a, c, b, b, c, e], -1)); self.land = (hgt, x0, z0, G)
+            m.add(np.stack([x0 + jx * G, hgt[keep] + .4, z0 + jz * G], -1), col, np.minimum(tm[keep], self.end), .4, np.stack([jx, jz], -1), np.stack([a, c, b, b, c, e], -1)); self.land = (hgt.astype(np.float32), x0, z0, G)
             v = loud(db); y = np.array([self.height(a, b) for a, b in zip(x, z)], np.float32); bar = Mesh(); pv, puv, pi = prism(4); c = hue(v); c[:, 3] = .8  # and each stay as a bar of light, as tall as it was loud
             bar.many(pv, puv, pi, np.stack([x, y, z], -1).astype(np.float32), np.stack([np.full(len(x), .32), 3 + 46 * v ** 2.2, np.full(len(x), .32)], -1), c, t, y); self.meshes['bars'] = bar.done()
             for s, xx, zz in zip(sound, x, z): self.things.append(('sound', s[6], f'{s[3]:.0f} dB on average, {s[4]:.0f} at the loudest', float(xx), float(self.height(xx, zz)), float(zz), s[0] - self.t0, SOUNDS.get(s[6], 0x8A8A94)))
@@ -271,7 +279,7 @@ class World:
     def memory(self, moments):
         m, dv = Mesh(), {}; v, uv, i = GEM; self.moments = []; pv, puv, pi = prism(4); count = defaultdict(int)
         for q in moments:
-            t = q['t'] - self.t0; at = q.get('at'); p = tuple(map(float, self.flat(*at))) if isinstance(at, list) and len(at) == 2 else self.where(t)
+            t = self.real(q['t']) - self.t0; at = q.get('at'); p = tuple(map(float, self.flat(*at))) if isinstance(at, list) and len(at) == 2 else self.where(t)
             if p is None: continue
             k = (round(p[0] / 25), round(p[1] / 25)); n = count[k]; count[k] += 1; a = n * 2.39996; r = 3.2 * math.sqrt(n); x, z, y = p[0] + r * math.cos(a), p[1] + r * math.sin(a), 62 + (n % 5) * 5; kind = q.get('kind', ''); c = MOMENTS.get(kind, 0x99A1B3); s = 2.6 if kind in ('signal', '') else 4.2
             one = lambda *a: [np.array([b], np.float32) for b in a]
@@ -315,25 +323,30 @@ class World:
         self.clouds = {}
         for c in rows('Words/words-*.csv', self.data):
             if len(c) < 8 or num(c[0]) != num(c[0]) or num(c[1]) != num(c[1]): continue
-            t, n = num(c[0]) - self.t0, int(num(c[7], 1)); x, z = map(float, self.flat(num(c[1]), num(c[2]))); g = self.clouds.setdefault((round(x / 60), round(z / 60)), dict(t=t, x=x, z=z, words={}, place=None, langs={}, said={})); g['t'] = min(g['t'], t)
+            t, n = self.real(num(c[0])) - self.t0, int(num(c[7], 1)); x, z = map(float, self.flat(num(c[1]), num(c[2]))); g = self.clouds.setdefault((round(x / 60), round(z / 60)), dict(t=t, x=x, z=z, words={}, place=None, langs={}, said={})); g['t'] = min(g['t'], t)
             if c[4] == 'place': g['place'] = (c[5] if c[6] == 'confirmed' else 'Probably: ' + c[5].lower(), n) if not g['place'] or n >= g['place'][1] else g['place']  # confirmed: a network nearby fits what was announced
             else: w = g['words'].setdefault(c[5], [0, c[6]]); w[0] = max(w[0], n); g['langs'][c[3]] = g['langs'].get(c[3], 0) + 1; o = c[8].strip() if len(c) > 8 else ''; g['said'].update({c[5]: o} if o and o != c[5] else {})  # as it was said, in another language
         self.clouds = sorted(self.clouds.values(), key=lambda g: g['t'])
         for g in self.clouds: g['laid'] = lay(g['words'], g['said'])
         for g in self.clouds: self.things.append(('words', g['place'][0] if g['place'] else ', '.join(sorted(g['words'], key=lambda w: -g['words'][w][0])[:3]), f'{len(g["words"])} words heard here', g['x'], 40.0, g['z'], g['t'], 0xFF7DB4))
 
-    def photos(self, pics):
-        self.pictures, had = [], set()
-        for c in sorted(pics):
-            t = num(c[0]) - self.t0
+    def shots(self): return sorted(c for c in rows('Photos/photos.csv', self.data) if len(c) >= 10 and num(c[0]) == num(c[0]))
+    def photos(self):
+        """Which pictures there are and where they stand. The CardputerZero asks again for each new one, long before it lays out the world anew."""
+        out, had = [], set()
+        for c in self.shots():
+            t = self.real(num(c[0])) - self.t0
             if c[1] in had: continue
-            had.add(c[1]); la, lo = num(c[4]), num(c[5]); p = tuple(map(float, self.flat(la, lo))) if la == la and lo == lo else self.where(t); f = self.photo_dir / (Path(c[1]).stem + '.png') if self.photo_dir else None
-            self.pictures.append(dict(file=c[1], path=str(f) if f and f.exists() else '', t=t, kind=c[2], camera=c[3], w=num(c[7], 3), h=num(c[8], 4), seen=c[10] if len(c) > 10 else '', x=p[0] if p else None, z=p[1] if p else None))
+            had.add(c[1]); la, lo = num(c[4]), num(c[5]); p = tuple(map(float, self.flat(la, lo))) if la == la and lo == lo else self.where(t); f = next((f for n in (Path(c[1]).stem + '.png', Path(c[1]).name) if (f := self.photo_dir / n).exists()), None) if self.photo_dir and c[2] != 'video' else None
+            out.append(dict(file=c[1], path=str(f) if f else '', t=t, kind=c[2], camera=c[3], w=num(c[7], 3), h=num(c[8], 4), seen=c[10] if len(c) > 10 else '', x=p[0] if p else None, z=p[1] if p else None))
         near = defaultdict(int)
-        for p in self.pictures:
+        for p in out:
             if p['x'] is None: continue
             k = (round(p['x'] / 40), round(p['z'] / 40)); n = near[k]; near[k] += 1; dx, dz = self.side(p['t']); p['x'] += -dz * 17 + dx * 15 * n; p['z'] += dx * 17 + dz * 15 * n
-            if p['kind'] != 'screen': self.things.append(('photo', 'Photo', p['seen'].replace(';', ', ') or 'Nothing was recognised', p['x'], 22.0, p['z'], p['t'], 0xF2F2F3))
+        self.pictures = out
+    def pin(self):
+        for p in self.pictures:
+            if p['x'] is not None and p['kind'] != 'screen': self.things.append(('photo', 'Video' if p['kind'] == 'video' else 'Photo', p['seen'].replace(';', ', ') or ('' if p['kind'] == 'video' or p['file'].endswith('.jpg') else 'Nothing was recognised'), p['x'], 22.0, p['z'], p['t'], 0xF2F2F3))
 
     def track(self):
         m = Mesh()
@@ -345,12 +358,13 @@ class World:
         w = np.sort([q[6] for q in self.things if q[0] in ('wifi', 'cell', 'device')]); self.line['new'] = np.diff(np.searchsorted(w, t), prepend=0).astype(float); self.line['t'] = t
 
     def index(self):
+        self.way = self.path[:, 0].copy()
         self.xyz = np.array([q[3:6] for q in self.things], np.float32).reshape(-1, 3); self.when = np.array([q[6] for q in self.things], np.float64); self.layer = np.array([q[0] for q in self.things]); self.sorted = {k: np.sort(self.when[self.layer == k]) for k in set(self.layer)}
         h = self.home; t = h['t'][np.unique(h['who'], return_index=True)[1]] if h else np.zeros(0); self.sorted['town'] = np.sort(t[t < 1e11])
     def count(self, layer, t): return int(np.searchsorted(self.sorted.get(layer, np.zeros(0)), t, 'right'))
     def pose(self, s):
         """Position on the path after `s` metres: exact x z, the time then, and the calm x z a camera should follow."""
-        p = self.path; return [float(np.interp(s, p[:, 0], p[:, k])) for k in (1, 2, 3, 4, 5)]
+        p = self.path; i = min(max(int(np.searchsorted(self.way, s)), 1), len(p) - 1); a, b = p[i - 1], p[i]; f = min(max((s - a[0]) / ((b[0] - a[0]) or 1), 0), 1); return (a[1:6] + (b[1:6] - a[1:6]) * f).tolist()
 
 
 def demo():
@@ -373,6 +387,7 @@ def demo():
     np.savez(h / f'{x}-{y}.npz', pts=np.array(box(300, 30) + box(300, 700), np.float32), start=np.array([0, 4, 8]), tri=np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]), low=np.zeros(2, np.float32), high=np.array([8, 5], np.float32), who=np.array([1, 2])); q = World(d, houses=h); g = q.home
     assert (x, y) in q.squares and q.meshes['town'][2] == 40 and g['t'][0] < 1e4 and g['t'][1] == NEVER and len(g['tints'][0]) > 2 and abs(g['at'][0, 0] - 30) < 1; v = np.frombuffer(q.meshes['wifi'][0], np.float32).reshape(-1, 11); assert np.isclose(v[:, 8], g['foot'][0] + 8).sum() == len(g['tints'][0]) * (len(v) // 60)  # they grow from its roof
     for k, (v, i, n) in [*w.meshes.items(), *q.meshes.items()]: assert len(v) == n * 44 and (not n or np.frombuffer(i, np.uint32).max() < n and np.isfinite(np.frombuffer(v, np.float32)).all()), k
+    (d / 'Drives/drive-b.csv').write_text('\n'.join([r[0], 'cc:1,Early,[ESS],1970-01-04 05:44:00,6,-40,%.6f,-98.1,200,5,WIFI' % la(10)])); q = World(d); assert REAL < q.t0 < w.t0 and (np.diff(q.ft) >= 0).all() and min(q.things, key=lambda k: k[2] if isinstance(k[2], float) else 1e18) is not None and q.t0 + q.ft[-1] == w.t0 + w.ft[-1], (q.t0, w.t0)  # a clock that was never set
     print('intel ok')
 
 
