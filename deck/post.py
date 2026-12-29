@@ -203,11 +203,19 @@ class Box:
         l = self.d.get('learned', {}); l[m['who']] = k; self.keep(learned=l)
         for q in self.mails.values(): q['kind'] = kind(q, l, q.get('gmail', ''), self.friends)
     def send(self, d):
-        m = made(d, self.d['who'], self.d.get('name', ''))
+        """Hands a letter to the server. Gives the addresses that it refused: all the others have the letter then."""
+        m = made(d, self.d['who'], self.d.get('name', '')); s, whole = None, []
         try:
-            with smtp(self.d.get('smtp', 'smtp.gmail.com')) as s: s.login(self.d['who'], self.d['key']); s.send_message(m)
-        except smtplib.SMTPRecipientsRefused: raise Trouble('The server does not know this address') from None
-        except (OSError, smtplib.SMTPException) as e: raise Trouble(f'It was not sent: {plain(getattr(e, "smtp_error", b"") or e)[:110]}') from None
+            s = smtp(self.d.get('smtp', 'smtp.gmail.com')); put = s.send; s.send = lambda b: (put(b), isinstance(b, bytes) and whole.append(True))  # commands go out as text, only the letter itself as bytes
+            s.login(self.d['who'], self.d['key']); bad = list(s.send_message(m))
+            try: s.quit()
+            except Exception: pass  # the server has the letter, whatever comes of the goodbye
+            return bad
+        except smtplib.SMTPRecipientsRefused as e: raise Trouble(f'It was not sent: the server refused {", ".join(e.recipients)}') from None
+        except (OSError, smtplib.SMTPException) as e:
+            if whole and not (isinstance(e, smtplib.SMTPDataError) and 400 <= e.smtp_code < 600): raise Trouble('It may have gone out: the server gave no clear answer at the end. Look in your sent mail before you send it again') from None
+            t = getattr(e, 'smtp_error', '') or str(e); raise Trouble(f'It was not sent: {plain(t.decode("utf-8", "replace") if isinstance(t, bytes) else t)[:110]}') from None
+        finally: s and s.close()
 
 
 def people(t):
@@ -221,12 +229,12 @@ def made(d, who, name=''):
 def drafts():
     out = []
     for p in sorted(DRAFTS.glob('*.txt'), key=lambda p: -p.stat().st_mtime) if DRAFTS.is_dir() else []:
-        h, _, t = p.read_text(errors='replace').partition('\n\n'); d = dict(q.split(': ', 1) for q in h.split('\n') if ': ' in q); out.append(dict(file=p, to=d.get('To', ''), subject=d.get('Subject', ''), re=d.get('Answers', ''), refs=d.get('Thread', ''), text=t))
+        h, _, t = p.read_text(errors='replace').partition('\n\n'); d = dict(q.split(': ', 1) for q in h.split('\n') if ': ' in q); out.append(dict(file=p, to=d.get('To', ''), subject=d.get('Subject', ''), re=d.get('Answers', ''), refs=d.get('Thread', ''), note=d.get('Note', ''), text=t))
     return out
-def draft(to='', subject='', text='', re='', refs='', file=None):
-    """A letter that is not sent yet: a plain file, so that the editor can open it. First the lines about it, an empty one, then the text."""
+def draft(to='', subject='', text='', re='', refs='', file=None, note=''):
+    """A letter that is not sent yet: a plain file, so that the editor can open it. First the lines about it, an empty one, then the text. `note`: what came of sending it."""
     DRAFTS.mkdir(parents=True, exist_ok=True); DRAFTS.chmod(0o700); p = file or DRAFTS / f'{time.strftime("%Y-%m-%d %H.%M.%S")}.txt'; one = lambda t: plain(t)
-    with os.fdopen(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f: f.write(''.join(f'{k}: {one(v)}\n' for k, v in (('To', to), ('Subject', subject), ('Answers', re), ('Thread', refs)) if v or k in ('To', 'Subject')) + '\n' + text)
+    with os.fdopen(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f: f.write(''.join(f'{k}: {one(v)}\n' for k, v in (('To', to), ('Subject', subject), ('Answers', re), ('Thread', refs), ('Note', note)) if v or k in ('To', 'Subject')) + '\n' + text)
     return p
 
 
@@ -251,7 +259,7 @@ class Post:
         b = self.mail_()
         if not b.ready: yield from self.join_mail(); return
         l = sorted(b.mails.values(), key=lambda m: -m['at']); self.note_ = 'Looking' if 'mail' in self.busy else many(sum(not m['seen'] for m in l), 'unread', 'unread') if l else ''; self.px = ('Write', self.write_)
-        for d in drafts()[:3]: yield R(d['file'], d['subject'] or 'Without a subject', f'Not sent yet, to {d["to"]}' if d['to'] else 'Not sent yet', tint=GOLD, ok=lambda d=d: self.sub(self.letter, d['file']), does='Go on')
+        for d in drafts()[:3]: yield R(d['file'], d['subject'] or 'Without a subject', d.get('note') or (f'Not sent yet, to {d["to"]}' if d['to'] else 'Not sent yet'), tint=GOLD, ok=lambda d=d: self.sub(self.letter, d['file']), does='Go on')
         for k in FIRST:
             if q := [m for m in l if m['kind'] == k]: yield head(NAMES[k]); yield from map(self.mail_row, q[:12]); (yield R('all ' + k, f'{len(q) - 12} more', ok=lambda k=k: self.sub(self.pile, k))) if len(q) > 12 else None
         rest = [(k, n, [m for m in l if m['kind'] == k]) for k, n in KINDS if k not in FIRST]; yield head('Can wait')
@@ -300,14 +308,16 @@ class Post:
     def answer(self, m, r):
         t = bare_lines(r['text']) if r else m['text']; self.sub(self.letter, draft(m['back'], m['subject'] if re.match('re:', m['subject'], re.I) else 'Re: ' + m['subject'], f'\n\n{m["name"]} wrote on {time.strftime("%B %-d, %Y", time.localtime(m["at"]))}:\n' + '\n'.join('> ' + q for q in t.splitlines()[:60]), m['id'], m['refs']))
     def letter(self, p):
-        self.title_ = 'A mail to send'; d = next((q for q in drafts() if q['file'] == p), None)
+        self.title_ = 'A mail to send'; mine = lambda: next((q for q in drafts() if q['file'] == p), None); d = mine()
         if not d: yield say('It is not there any more.'); return
+        if d.get('note'): yield say(d['note'], 'note')
         put = lambda k: lambda t: draft(**{**d, k: t}); fine = bool(d['to'] and d['text'].strip()); yield R('to', d['to'] or 'To whom?', 'To', tint=GOLD if d['to'] else FOG, ok=lambda: self.want('To whom?', put('to'), d['to'], hint='An address, or several with a comma between them'), does='Write'); yield R('subject', d['subject'] or 'What is it about?', 'Subject', tint=GOLD if d['subject'] else FOG, ok=lambda: self.want('What is it about?', put('subject'), d['subject']), does='Write')
         yield head('Text'); l = paragraphs(d['text']); yield from (R(f'p{n}', t, kind='para', ok=lambda: self.edit(p, 5), does='Write') for n, t in enumerate(l[:12])); yield R('text', 'Write the text' if not l else 'Change the text', 'In the editor. Ctrl+S keeps it, Ctrl+Q closes it', ok=lambda: self.edit(p, d['file'].read_text().partition('\n\n')[0].count('\n') + 3), does='Write')
         def go():
             if not fine or not self.certain('send', f'send it to {d["to"]}'): return
             def then(r):
-                if r: return self.say_(r)
+                if r:  # it stays, with what came of it, and only for those who do not have it
+                    new = dict(note=r) if isinstance(r, str) else dict(note=f'The others got it, but the server refused {", ".join(r)}', to=', '.join(r)); self.say_(new['note']); q = mine(); q and draft(**{**q, **new}); return
                 p.unlink(missing_ok=True); self.say_('Sent'); self.leave()
             self.say_('Sending'); self.job('send', lambda: (people(d['to']), self.box.send(d))[1], then)
         yield head('Then'); yield R('send', 'Sending' if 'send' in self.busy else 'Send', f'To {d["to"]}' if fine else 'It needs an address and a text', tint=GOOD if fine else FOG, ok=go, does='Send'); yield R('drop', 'Throw it away', ok=lambda: self.certain('drop', 'throw this mail away') and (p.unlink(missing_ok=True), self.leave()), does='Throw away')
@@ -359,7 +369,43 @@ def demo():
     for bad in ('ana', '', 'a@b', 'Ana <ana>'):
         try: people(bad); raise AssertionError(bad)
         except Trouble: pass
-    p = paragraphs('a' * 1300 + '\n\n' + 'Word. ' * 200); assert all(len(q) <= 520 for q in p) and ''.join(p).count('a') == 1300; assert host('https://google.com@evil.example/x') == 'evil.example'; print('mail ok')
+    p = paragraphs('a' * 1300 + '\n\n' + 'Word. ' * 200); assert all(len(q) <= 520 for q in p) and ''.join(p).count('a') == 1300; assert host('https://google.com@evil.example/x') == 'evil.example'; demo_send(); print('mail ok')
+def demo_send():
+    """Sending, with a mail server that is made up."""
+    import tempfile
+    global smtp, DRAFTS
+    says, asked, shown = {}, [], []; usual = dict(ehlo=(250, b'x\nAUTH PLAIN'), auth=(235, b''), data=(354, b''), quit=(221, b'')); d = dict(to='Ana <ana@example.org>, b@example.org', subject='Hi', text='Yes.')
+    class Fake(smtplib.SMTP):
+        """`says` holds what it answers to a command, to an address or to the letter itself. None: the line breaks there."""
+        def send(self, b): self.put = 'letter' if isinstance(b, bytes) else b.partition('<')[2].partition('>')[0] if b[:4] == 'rcpt' else b[:4].strip().lower(); asked.append(self.put)
+        def getreply(self):
+            r = says.get(self.put, usual.get(self.put, (250, b'')))
+            if r is None: raise smtplib.SMTPServerDisconnected('Connection unexpectedly closed')
+            return r
+        def close(self): asked.append('closed')
+    def sent(**k):
+        says.clear(); says.update(k); asked.clear()
+        try: return b.send(d)
+        except Trouble as e: return str(e)
+        finally: assert asked[-1] == 'closed', asked
+    real = smtp, DRAFTS; smtp = lambda host: Fake(local_hostname='localhost'); b = Box('/nonexistent/mail.json'); b.d = dict(who='me@example.com', key='x'); no, odd = (550, b'Unknown'), (421, b'Too slow')
+    try:
+        r = sent(quit=odd); assert not r and 'letter' in asked, r  # the letter is there, whatever comes of the goodbye
+        r = sent(**{'b@example.org': no}); assert r == ['b@example.org'], r
+        r = sent(**{'ana@example.org': no, 'b@example.org': no}); assert r == 'It was not sent: the server refused ana@example.org, b@example.org' and 'letter' not in asked, r
+        r = sent(auth=(535, b'Wrong password'), quit=odd); assert r == 'It was not sent: Wrong password', r
+        r = [sent(**{k: None}).partition(':')[0] for k in ('mail', 'data', 'letter')]; assert r == ['It was not sent'] * 2 + ['It may have gone out'], r  # before the letter was handed over, and after
+        r = sent(letter=(554, b'Spam')), sent(letter=(-1, b'?')); assert r[0] == 'It was not sent: Spam' and r[1].startswith('It may have gone out'), r
+        with tempfile.TemporaryDirectory() as t:  # the page: whoever has the letter does not get it again
+            DRAFTS = Path(t); p = draft(d['to'], d['subject'], d['text']); s = Post(); s.box, s.busy = b, set(); s.certain = lambda *a: True; s.say_ = shown.append; s.leave = lambda: shown.append('left'); go = lambda: next(r for r in s.letter(p) if r['id'] == 'send')['ok'](); page = lambda: [r['text'] for r in s.letter(p)]
+            def job(n, f, then):
+                try: r = f()
+                except Trouble as e: r = str(e)
+                then(r)
+            s.job = job; sent(); says['b@example.org'] = no; go(); q = drafts(); assert len(q) == 1 and q[0]['to'] == 'b@example.org' and q[0]['text'] == 'Yes.' and shown[-1] == 'The others got it, but the server refused b@example.org' and shown[-1] in page(), (q, shown)
+            says.update({'b@example.org': (250, b''), 'letter': None}); go(); assert drafts()[0]['to'] == 'b@example.org' and shown[-1].startswith('It may have gone out') and shown[-1] in page(), shown
+            del says['letter']; asked.clear(); go(); assert not drafts() and shown[-2:] == ['Sent', 'left'] and 'b@example.org' in asked and 'ana@example.org' not in asked, (shown, asked)
+    finally: smtp, DRAFTS = real
 
 
 if __name__ == '__main__': demo()
