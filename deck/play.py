@@ -49,7 +49,7 @@ class Play:
         if isinstance(r, str): self.say_({'The person has to sign in first: music signin': 'Sign in first, in the window of YouTube Music', 'The person has to sign in first: video signin': 'Sign in to YouTube first'}.get(r, r)); return self.draw()
         if isinstance(r, list): self.page == dict(music='music', video='videos')[name] and not self.front and self.sub(self.tracks if name == 'music' else self.clips, self.wanted, r)
         else:
-            if 'signed' in r: self.mine = dict(signed=r.pop('signed'), new=r.pop('new'))
+            if 'new' in r: self.mine = dict(signed=r.pop('signed'), new=r.pop('new'))  # only the videos say what is new; music says `signed` too, and keeps it
             r = r | dict(t=time.time()) if r else {}
             if name == 'music': self.tune = r
             else: self.film = r
