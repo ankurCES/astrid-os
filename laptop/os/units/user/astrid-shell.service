@@ -1,0 +1,18 @@
+[Unit]
+Description=The Line
+PartOf=graphical-session.target
+After=graphical-session.target astrid-pieces.socket astrid-sheets.socket
+# Not by sockets.target: that is long reached when an update brings the socket and the person only signs out and in
+Wants=astrid-pieces.socket astrid-sheets.socket
+StartLimitIntervalSec=0
+
+[Service]
+Slice=session.slice
+# One pool of memory, not one for each core: 80 MB, not 130
+Environment=QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 MALLOC_CONF=narenas:1
+ExecStart=/usr/bin/qs -n --no-color -p /usr/share/astrid/shell/shell.qml
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

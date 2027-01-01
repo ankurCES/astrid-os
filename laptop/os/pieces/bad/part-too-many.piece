@@ -1,0 +1,5 @@
+# piece 1
+# says a: Stat takes no more than Stat(label, value, note?)
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down", n.down, "x", "y")

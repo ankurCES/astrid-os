@@ -1,0 +1,6 @@
+# piece 1
+# says root: at can not be given: it is a point
+root = Box("x", {at: h.at})
+h = Source("here")
+--- page
+<p data-from="at"></p>

@@ -1,0 +1,22 @@
+[Unit]
+Description=The clerk of the sheets: mail, files, notes, code
+Requires=astrid-sheets.socket
+After=astrid-sheets.socket
+# Who signs in again gets a new engine, and the old one's address answers nothing
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+# The mail service answers this unit and the shell, and nobody else of the person's
+Slice=session.slice
+WorkingDirectory=/usr/share/astrid/sheets
+ExecStart=/usr/bin/python3 -s -c "import clerk; clerk.main()"
+# It ends by itself a minute after nothing needs it
+Restart=on-failure
+RestartSec=100ms
+NoNewPrivileges=yes
+# A thread for each question to a source: one pool of memory for all of them, not one for each
+Environment=MALLOC_ARENA_MAX=2
+# A page or a photo that eats memory ends alone
+MemoryMax=1G
+OOMPolicy=continue

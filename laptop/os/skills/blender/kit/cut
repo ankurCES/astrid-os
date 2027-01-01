@@ -1,0 +1,393 @@
+#!/usr/bin/python3
+"""Makes a film out of a folder with film.json. Read film.md beside the kit for how.
+
+cut new DIR "Title"             a folder with a film.json to fill in
+cut plan DIR                    the one page for the person, plan.html, and what is odd about the plan
+cut make DIR STAGE [SHOT...]    renders what is missing or has changed. STAGE: animatic, anim, light (3 frames a shot in final quality), final
+                                goes on by itself, and is followed for --wait 90 seconds.   --minutes N  ends after so long   --again  builds and renders anew, also what somebody changed by hand
+cut status DIR                  how far each shot is, how long the rest takes, what went wrong      cut stop DIR
+cut sheet DIR [STAGE] [--each 3]           all shots in order, as pictures to look at: sheets/STAGE.png
+cut sheet DIR [STAGE] --shot 030 [--each 12] [--from S] [--to S]        one shot, many frames: the movement
+cut film DIR [--stage STAGE] [--upright]   sound, cut, titles, subtitles: out/NAME.mp4 and a poster. Without --stage the best there is of every shot
+cut sound DIR                   only the sound: sound/mix.wav and its layers
+cut check DIR                   measures the film and every cut, and says what to look at"""
+import argparse, glob, html, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time
+
+sys.dont_write_bytecode = True; KIT = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, KIT); import film as F
+from film import Wrong
+ORDER = ['animatic', 'anim', 'final']; LIB = '/usr/lib/astrid'
+HOLD = 'w=; for t in "powerprofilesctl launch --profile performance" "systemd-inhibit --what=sleep --who=Film --why=Rendering"; do $t true 2>/dev/null && w="$w $t"; done; exec $w "$@"'      # the fast power mode, and no sleep in the middle of it, if that is allowed
+
+def sh(*a, **k): return subprocess.run([str(x) for x in a], capture_output=True, text=True, stdin=subprocess.DEVNULL, **k)
+def ff(*a, cwd=None):
+    r = sh('ffmpeg', '-hide_banner', '-v', 'error', '-y', *a, cwd=cwd)
+    if r.returncode: raise Wrong('ffmpeg: ' + ' '.join(r.stderr.strip().split('\n')[-4:])[:700])
+def blender(*a, **k):
+    """By the command `blender`, which limits the memory of all renders together (app-blender.slice): above it Blender ends, not the desktop."""
+    b = os.environ.get('BLENDER') or f'{LIB}/blender'
+    if not os.access(b, os.X_OK) or not os.environ.get('BLENDER') and not os.access('/usr/bin/blender', os.X_OK): raise Wrong('Blender is not installed: os-sys install blender')
+    return subprocess.Popen([b, '-b', '--factory-startup', '-noaudio', '-P', f'{KIT}/film.py', '--', *map(str, a)], stdin=subprocess.DEVNULL, env={**os.environ, 'ASTRID_TURN': 'film'}, **k)
+def span(s): return f'{s:.0f} s' if s < 90 else f'{s / 60:.0f} min' if s < 5400 else f'{s // 3600:.0f} h {s % 3600 // 60:02.0f} min'
+def slug(t): return re.sub(r'[^\w]+', '-', t.lower()).strip('-') or 'film'
+def seen(film): return [s for s in film['shots'] if 'card' not in s]
+def pick(film, ids): return [F.shot_of(film, i) for i in ids] if ids else seen(film)
+
+
+# ---------------------------------------------------------------- the plan
+
+def new(o):
+    d = o.dir
+    if os.path.exists(f'{d}/film.json'): raise Wrong(f'There is a film in {d} already')
+    for q in ('cast', 'sets', 'shots', 'sound/lines'): os.makedirs(f'{d}/{q}', exist_ok=True)
+    first = {'title': o.title or 'Untitled', 'logline': 'Who wants what, what is in the way, and how it turns', 'fps': 24, 'size': [1920, 1080], 'key': 'D', 'final': {'engine': 'eevee', 'samples': 64},
+        'cast': {'hero': {'height': 1.0, 'color': '#d98e4a'}}, 'sets': {'place': {'bed': 'wind', 'ground': 'grass'}}, 'music': [{'mood': 'tender', 'from': 0, 'to': 'end'}],
+        'shots': [{'id': '010', 'set': 'place', 'seconds': 4, 'size': 'wide', 'see': 'What one sees', 'why': 'What one knows or feels after it', 'cast': {'hero': {'at': [-1.5, 0, 0], 'to': [0, 0, 0], 'turn': 90}}, 'camera': {'around': -60}, 'join': 'black 24'},
+                  {'id': '020', 'set': 'place', 'seconds': 2.5, 'size': 'close', 'see': '', 'why': '', 'cast': {'hero': {'at': [0, 0, 0]}}, 'camera': {'around': 20, 'to': {'push': .08}}}], 'end': 'black 36'}
+    with open(f'{d}/film.json', 'w') as f: json.dump(first, f, indent=1, ensure_ascii=False)
+    print(f'{d}/film.json is there, with two shots as an example. The fields are described in film.md. Then: cut plan {d}')
+
+def odd(film):
+    """What experience says against a plan. Remarks, not laws."""
+    l = seen(film); out = F.typos(film); sec = [s['seconds'] for s in l]; line, total = F.timeline(film)
+    if not l: return ['There is no shot yet']
+    if (w := [s['id'] for s in l if not s.get('why')]): out.append(f'Without a "why": {", ".join(w)}. A shot nobody needs can go')
+    if len(l) > 3 and max(sec) < 1.6 * min(sec): out.append('All shots are nearly the same length. Give the turn time, and make others shorter')
+    for a, b in zip(l, l[1:]):
+        if a.get('set') == b.get('set') and a.get('size') == b.get('size') and set(a['cast']) == set(b['cast']) and a.get('camera', {}).get('on') == b.get('camera', {}).get('on') and abs(a.get('camera', {}).get('around', 25) - b.get('camera', {}).get('around', 25)) < 30: out.append(f'{a["id"]} and {b["id"]} show the same from nearly the same place: the cut will look like a mistake. Another size, or 30 degrees around')
+        x, y = (s.get('camera', {}).get('around') for s in (a, b))
+        if x and y and x * y < 0 and abs(x) > 15 and abs(y) > 15 and set(a['cast']) & set(b['cast']) and len(a['cast']) > 1: out.append(f'From {a["id"]} to {b["id"]} the camera goes to the other side: left and right change places')
+    for s in l:
+        if s['seconds'] < 1: out.append(f'{s["id"]} is only {s["seconds"]} s long: nobody recognizes a new picture in that')
+        if s['seconds'] > 8: out.append(f'{s["id"]} lasts {s["seconds"]} s. Does something happen the whole time?')
+        for t in s.get('lines', []):
+            if (n := len(t['text'].split()) / 2.6 + .3 + float(t.get('at', 0))) > s['seconds'] + s.get('tail', 0) + .3: out.append(f'{s["id"]}: "{t["text"][:30]}" needs until {n:.1f} s')
+    if not any(s.get('size') in ('close', 'detail') for s in l): out.append('There is no close picture. What somebody feels is in the face')
+    if len(film['sets']) > 1 + total / film['fps'] / 25: out.append(f'{len(film["sets"])} sets for {total / film["fps"]:.0f} s are a lot of work for little time on screen')
+    if len(film['cast']) > 2 + total / film['fps'] / 40: out.append(f'{len(film["cast"])} in the cast is much for {total / film["fps"]:.0f} s')
+    return out
+
+def best(d, film, s, stage=None):
+    """The stage to show of a shot: the finest one that is complete and up to date, otherwise the finest one that is complete."""
+    old = None
+    for q in [stage] if stage else reversed(ORDER):
+        have, now, _ = F.have(d, film, q, s)
+        if len(have) == len(F.wanted(s, F.stage_of(film, q))):
+            if now: return q, True
+            old = old or q
+    return (old, False) if old else (None, False)
+
+def plan(o):
+    d, film = o.dir, F.load(o.dir); line, total = F.timeline(film); fps = film['fps']; rows = []; e = lambda s: html.escape(str(s or '')); paint = lambda t: t and '<p>' + re.sub('#[0-9a-fA-F]{6}(?![0-9a-fA-F])', lambda m: f'<b style="background:{m[0]}"></b>', e(t)) + '</p>' or ''
+    os.makedirs(f'{d}/sheets', exist_ok=True); widest = max((s['frames'] for s in film['shots']), default=1)
+    print(f'{film["title"]}: {total / fps:.1f} s, {len(film["shots"])} shots, {total / fps / max(1, len(film["shots"])):.1f} s each on average. {film.get("logline", "")}')
+    for l, s in zip(line, film['shots']):
+        q = None if 'card' in s else best(d, film, s)[0]; pic = ''
+        if q: n = F.wanted(s, F.stage_of(film, q)); pic = f'sheets/plan-{s["id"]}.jpg'; ff('-i', f'{F.frames_dir(d, q, s["id"])}/{n[len(n) // 2]:04}.png', '-vf', 'scale=480:-2', '-q:v', 4, f'{d}/{pic}')
+        sees = s.get('see') or (f'Title: {s["card"].get("text", "")}' if 'card' in s else ''); hears = ', '.join([c.get('do', c.get('file', '')) for c in s.get('sound', [])]); says = ' '.join(f'“{F.plain(t)}”' for t in s.get('lines', []))
+        rows.append(f'<li><figure>{f"<img src={chr(34)}../{pic}{chr(34)} alt=>" if pic else f"<div>{e(s.get(chr(115)+chr(105)+chr(122)+chr(101), str()))}</div>"}</figure><p class=n>{e(s["id"])}<span>{l["at"] / fps:.1f} s</span></p><div class=t><h2>{e(sees)}</h2><p>{e(s.get("why"))}</p>{paint(s.get("light"))}<p class=s>{e(" ".join(x for x in (says, hears) if x))}</p></div><p class=d>{l["frames"] / fps:.1f} s<i style="width:{100 * s["frames"] / widest:.0f}%"></i></p></li>')
+        print(f'{s["id"]:>5}  {l["at"] / fps:6.1f}  {l["frames"] / fps:4.1f} s  {s.get("size", "card" if "card" in s else "full"):9} {s.get("join", "cut"):12} {sees}')
+    page = f'''<!doctype html><meta charset=utf-8><title>{e(film["title"])}</title><style>
+body{{background:#14151a;color:#ece6da;font:17px/1.5 "Schibsted Grotesk",Adwaita Sans,sans-serif;margin:0 auto;padding:7vh 5vw;max-width:1080px}}h1{{font-size:64px;line-height:1;letter-spacing:-.02em;margin:0 0 18px;font-weight:600}}
+header p{{font-size:21px;max-width:34em;margin:0 0 6px}}header .k{{color:#9a968c;font-size:15px;margin-bottom:6vh}}ol{{list-style:none;margin:0;padding:0}}li{{display:grid;grid-template-columns:216px 62px 1fr 92px;gap:22px;padding:18px 0;border-top:1px solid #2b2c34;align-items:start}}
+figure{{margin:0}}figure img{{width:100%;display:block;border-radius:3px}}figure div{{aspect-ratio:{film["size"][0]}/{film["size"][1]};background:#1e2028;color:#6f6c66;display:grid;place-items:center;border-radius:3px;font-size:15px}}
+.n{{margin:0;font-weight:600}}.n span{{display:block;color:#9a968c;font-weight:400;font-size:14px}}h2{{font-size:18px;font-weight:500;margin:0;line-height:1.4}}.t p{{margin:4px 0 0;color:#a9a498;font-size:15px;max-width:40em}}.t .s{{color:#d9a35b}}.t b{{display:inline-block;width:26px;height:12px;border-radius:2px;margin:0 6px 0 0;vertical-align:-1px}}.d{{margin:0;text-align:right;color:#a9a498;font-size:15px}}.d i{{display:block;height:3px;background:#d9a35b;margin:8px 0 0 auto;border-radius:2px}}</style>
+<header><h1>{e(film["title"])}</h1><p>{e(film.get("logline"))}</p><p class=k>{total / fps:.0f} seconds, {len(film["shots"])} shots{", " + e(film["look"]) if isinstance(film.get("look"), str) else ""}</p></header><ol>{"".join(rows)}</ol>'''
+    open(f'{d}/plan.html', 'w').write(page.replace('../sheets', 'sheets')); print(f'For the person: {os.path.abspath(d)}/plan.html')
+    for t in odd(film): print('  ? ' + t)
+
+
+# ---------------------------------------------------------------- rendering
+
+def todo(d, film, stage, ids):
+    """The shots with something missing, and which frames."""
+    q = 'final' if stage == 'light' else stage; o = F.stage_of(film, q); out = []
+    for s in pick(film, ids):
+        want = F.three(s, o) if stage == 'light' else F.wanted(s, o); have, now, _ = F.have(d, film, q, s); miss = [n for n in want if n not in have] if now else want
+        if miss: out.append((s, miss, want))
+    return out
+def unit(d): return f'film-{F.digest([os.path.realpath(d)])}'
+def going(d):
+    w = F.read(f'{d}/work.json', {}); p = w.get('pid')
+    try: return bool(p) and 'ended' not in w and b'_work' in open(f'/proc/{p}/cmdline', 'rb').read() and w
+    except OSError: return False
+
+def make(o):
+    d, film = os.path.abspath(o.dir), F.load(o.dir)
+    if (w := going(d)): raise Wrong(f'This film is still rendering {w["stage"]}. Look: cut status {d}. End it: cut stop {d}')
+    for t in F.typos(film): print('  ? ' + t)
+    for s in pick(film, o.shots) if o.again else ():        # what somebody changed by hand is put aside, never thrown away
+        if F.by_hand(d, s['id']): n = next(n for n in range(1, 999) if not os.path.exists(f'{d}/blend/{s["id"]}.by-hand-{n}.blend')); os.rename(f'{d}/blend/{s["id"]}.blend', f'{d}/blend/{s["id"]}.by-hand-{n}.blend'); print(f'{s["id"]} was changed by hand. That version is kept as blend/{s["id"]}.by-hand-{n}.blend')
+    if o.again: [os.path.exists(f) and os.unlink(f) for s in pick(film, o.shots) for f in (f'{d}/blend/{s["id"]}.blend', f'{d}/blend/{s["id"]}.json', f'{F.frames_dir(d, "final" if o.stage == "light" else o.stage, s["id"])}/made.json')]
+    l = todo(d, film, o.stage, o.shots)
+    if not l: print(f'Nothing to do: {o.stage} is complete and up to date'); return
+    print(f'{o.stage}: {", ".join(s["id"] for s, _, _ in l)}, {sum(len(m) for _, m, _ in l)} frames'); sys.stdout.flush(); F.write(f'{d}/work.json', dict(stage=o.stage, asked=time.time()))
+    cmd = [sys.executable, os.path.realpath(__file__), '_work', d, o.stage, *o.shots, '--minutes', str(o.minutes or 0)]; keep = [f'--setenv={k}' for k in ('BLENDER', 'PATH') if k in os.environ]
+    if sh('systemd-run', '--user', '--quiet', '--collect', f'--unit={unit(d)}', '--property=Nice=10', '--property=TimeoutStopSec=8', *keep, 'sh', '-c', HOLD, 'sh', *cmd).returncode: subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    end = time.time() + o.wait; time.sleep(1)
+    while time.time() < end and (going(d) or 'began' not in F.read(f'{d}/work.json', {})): time.sleep(.5)
+    status(o, ids=o.shots)
+    if going(d): print(f'It goes on by itself. Look again: cut status {o.dir}')
+    elif F.read(f'{d}/work.json', {}).get('wrong'): return 1
+
+def work(o):
+    d = o.dir; film = F.load(d); began = time.time(); until = began + 60 * o.minutes if o.minutes else 0; w = dict(stage=o.stage, pid=os.getpid(), began=began, wrong={}); F.write(f'{d}/work.json', w); os.makedirs(f'{d}/log', exist_ok=True); child = None
+    def end(*_):
+        if child and child.poll() is None: child.terminate()
+        F.write(f'{d}/work.json', {**w, 'ended': time.time(), 'stopped': True}); os._exit(0)
+    signal.signal(signal.SIGTERM, end)
+    for s, miss, _ in todo(d, film, o.stage, o.shots):
+        if until and time.time() > until: break
+        w['now'] = s['id']; F.write(f'{d}/work.json', w); log = f'{d}/log/{o.stage}-{s["id"]}.txt'
+        go = 0
+        while go < 2:        # a crash of the driver gets a second chance, a mistake in the script or too little memory does not
+            with open(log, 'w') as f: child = blender('shot', d, s['id'], 'final' if o.stage == 'light' else o.stage, until, json.dumps(miss) if o.stage == 'light' else 'null', stdout=f, stderr=subprocess.STDOUT); code = child.wait()
+            if code == 6 and not (until and time.time() > until): continue        # another Blender had waited. Now this one waits behind it
+            if code in (0, 3, 4, 6, -9): break
+            go += 1
+        if code == 6: break
+        if code == -9: w['wrong'][s['id']] = 'Blender was ended by the system, most likely because it needed more memory than renders may take, 60 % of it. Less fur, smaller pictures on the surfaces or a smaller set'; continue
+        if code: t = open(log, errors='replace').read().strip().split('\n'); m = next((x for x in reversed(t) if x.startswith('WRONG ')), None); w['wrong'][s['id']] = m[6:] if m else ' / '.join(x.strip() for x in t[-9:] if x.strip() and not x.startswith(('Blender', 'WRONG')))[-600:]
+    w.pop('now', None); F.write(f'{d}/work.json', {**w, 'ended': time.time()})
+
+def status(o, ids=None):
+    d, film = o.dir, F.load(o.dir); w = F.read(f'{d}/work.json', {}); on = going(d); left = known = 0; per = []; rows = []
+    for s in pick(film, ids or getattr(o, 'shots', None)):
+        r = []
+        for q in ORDER:
+            a, now, m = F.have(d, film, q, s); n = len(F.wanted(s, F.stage_of(film, q))); r.append((len(a), n, now)); t = sorted(m.get('secs', {}).values())
+            if q == 'final' and t: per.append(t[len(t) // 2])
+            if q == 'final': rows.append([s['id'], s['frames'] / film['fps'], r, (t[len(t) // 2] if t else None), n - len(a) if now else n])
+    show = lambda a, n, now: '-' if not a else ('ready' if a == n else f'{a} of {n}') + ('' if now else ', old')
+    print(f'{"shot":>5} {"long":>6}  ' + ''.join(f'{q:16}' for q in ORDER) + 'a frame'); mean = sum(per) / len(per) if per else None
+    for id, sec, r, t, n in rows: print(f'{id:>5} {sec:5.1f}s  ' + ''.join(f'{show(*x):16}' for x in r) + (f'{t:.1f} s' if t else '-') + ('   changed by hand' if F.by_hand(d, id) else ''))
+    rest = sum(n * (t or mean or 0) for *_, t, n in rows)
+    if rest: print(f'What is missing of final takes about {span(rest)}' + ('' if len(per) == len(rows) else ', guessed from the shots that have a picture') + '. ')
+    elif not per: print(f'How long final takes, one knows after: cut make {o.dir} light')
+    if on: print(f'Rendering {on["stage"]}, shot {on.get("now", "")}, for {span(time.time() - on["began"])}')
+    f = f'{d}/log/{on["stage"]}-{on.get("now", "")}.txt' if on else ''; quiet = time.time() - os.path.getmtime(f) if os.path.exists(f) else 0
+    words = re.findall(r'^(WAITS|GOES ON)$', open(f, errors='replace').read(), re.M) if f and os.path.exists(f) else []
+    if words[-1:] == ['WAITS']: print(f'  It waits for its turn, another Blender is at work')
+    elif quiet > max(180, 10 * (mean or 0)): print(f'  ? Nothing new for {span(quiet)}. Another program may have the graphics chip, or its driver hangs: then nvidia-smi does not answer either')
+    for s in pick(film, ids or getattr(o, 'shots', None)):
+        for t in F.read(f'{d}/blend/{s["id"]}.json', {}).get('said', [])[:4]: print(f'  ? {s["id"]}: {t}')
+    for id, t in w.get('wrong', {}).items(): print(f'Shot {id} went wrong: {t}\n   everything: {d}/log/{w["stage"]}-{id}.txt')
+
+def stop(o):
+    w = going(o.dir)
+    if not w: print('Nothing is rendering'); return
+    os.kill(w['pid'], signal.SIGTERM); print(f'Stopped. What is done stays, and cut make {o.dir} {w["stage"]} goes on from there')
+
+
+# ---------------------------------------------------------------- pictures to judge by
+
+def label(t): return re.sub(r"[^\w .,/()-]", ' ', t)
+def grid(files, out, cols, wide, size):
+    """Pictures with a word under each, in one that is at most 1280 wide."""
+    w = wide // cols // 2 * 2 - 4; h = round(w * size[1] / size[0] / 2) * 2; a = []; g = []
+    for i, (f, t) in enumerate(files): a += ['-i', f]; g.append(f"[{i}]scale={w}:{h}:flags=lanczos,setsar=1,format=rgb24,pad={w + 4}:{h + 24}:2:2:color=0x14151a,drawtext=text='{label(t)}':x=5:y={h + 6}:fontsize=13:fontcolor=0xd8d2c6[p{i}]")
+    n = len(files); g.append(''.join(f'[p{i}]' for i in range(n)) + f'concat=n={n}:v=1:a=0,tile={min(cols, n)}x{math.ceil(n / cols)}:color=0x14151a[o]' if n > 1 else '[p0]null[o]'); ff(*a, '-filter_complex', ';'.join(g), '-map', '[o]', '-frames:v', 1, '-update', 1, out)
+def mean(f, cols=1):
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-vf', f'scale={cols}:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, stdin=subprocess.DEVNULL).stdout; return [tuple(r[i:i + 3]) for i in range(0, len(r), 3)]
+
+def sheet(o):
+    d, film = o.dir, F.load(o.dir); os.makedirs(f'{d}/sheets', exist_ok=True); size = film['size']; stage = o.stage
+    def frames_of(s):
+        q = 'final' if stage == 'light' else stage or best(d, film, s)[0]
+        if not q: return None, []
+        return q, F.have(d, film, q, s)[0]
+    if o.shot:
+        s = F.shot_of(film, o.shot); q, l = frames_of(s); fps = film['fps']; l = [n for n in l if (o.start or 0) <= (n - 1) / fps <= (o.to if o.to is not None else 1e9)]; k = min(o.each or 12, len(l))
+        if not l: raise Wrong(f'There is no frame of {o.shot} yet')
+        l = sorted({l[round(i * (len(l) - 1) / max(1, k - 1))] for i in range(k)}); out = f'{d}/sheets/{o.shot}.png'; cols = 3 if size[0] >= size[1] and k <= 9 else 4 if size[0] >= size[1] else 6
+        grid([(f'{F.frames_dir(d, q, s["id"])}/{n:04}.png', f'{(n - 1) / fps:.2f} s   frame {n}') for n in l], out, min(cols, k), 1280, size); print(f'{os.path.abspath(out)}: {o.shot} in {q}, frames {", ".join(map(str, l))}'); return
+    cells = []; bars = []; each = o.each or 1
+    for s in seen(film):
+        q, l = frames_of(s)
+        if not l: print(f'{s["id"]} has no pictures yet'); continue
+        now = F.have(d, film, q, s)[1]; at = sorted({l[round((i + .5) * len(l) / each - .5)] for i in range(each)}) if each > 1 else [l[len(l) // 2]]
+        for n in at: cells.append((f'{F.frames_dir(d, q, s["id"])}/{n:04}.png', f'{s["id"]}  {(n - 1) / film["fps"]:.1f} of {s["seconds"]:g} s  {q}{"" if now else ", OLD"}'))
+        bars.append((s['frames'], [mean(f'{F.frames_dir(d, q, s["id"])}/{n:04}.png')[0] for n in sorted({l[len(l) // 8], l[len(l) // 2], l[-1 - len(l) // 8]})]))
+    if not cells: raise Wrong('No shot has pictures yet: cut make DIR animatic')
+    cols = each if 3 <= each <= 5 else 4 if len(cells) > 9 else 3 if len(cells) > 4 else 2; page = cols * 7; name = stage or 'best'
+    for i in range(0, len(cells), page): out = f'{d}/sheets/{name}{"" if len(cells) <= page else f"-{i // page + 1}"}.png'; grid(cells[i:i + page], out, cols, 1280, size); print(os.path.abspath(out))
+    total = sum(n for n, _ in bars); row = b''.join(bytes(c[min(len(c) - 1, int(k / max(1, w) * len(c)))]) for n, c in bars for w in [round(1280 * n / total)] for k in range(w)); row = (row + row[-3:] * 1280)[:3840]; ppm = f'{d}/sheets/{name}-colors.ppm'
+    open(ppm, 'wb').write(b'P6 1280 90 255\n' + row * 90); ff('-i', ppm, ppm[:-4] + '.png'); os.unlink(ppm); print(f'{os.path.abspath(ppm[:-4])}.png: the average color over the whole film, each shot as wide as it is long')
+
+
+# ---------------------------------------------------------------- sound and cut
+
+def make_sound(d, film, force=False):
+    for s in seen(film):
+        if F.deaf(d, film, s):
+            t = blender('shot', os.path.abspath(d), s['id'], 'build', 0, 'null', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).communicate()[0]
+            if w := next((l[6:] for l in t.split('\n') if l.startswith('WRONG ')), None): raise Wrong(f'Shot {s["id"]}: {w}')
+            print(f'{s["id"]} has other sounds now. Its pictures stay')
+    key = F.digest(film, *['@' + f for f in sorted(glob.glob(f'{d}/cues/*.json') + glob.glob(f'{d}/sound/lines/*') + [f'{KIT}/film.py'])]); note = f'{d}/sound/key.json'
+    if not force and F.read(note) == key and os.path.exists(f'{d}/sound/mix.wav'): return
+    if F.np: r = sh(sys.executable, f'{KIT}/film.py', 'sound', d); text, code = r.stdout + r.stderr, r.returncode
+    else: p = blender('sound', d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); text = p.communicate()[0]; code = p.returncode
+    if code: raise Wrong('The sound: ' + next((l[6:] for l in text.split('\n') if l.startswith('WRONG ')), text[-600:]))
+    F.write(note, key); [print('Music: ' + l) for l in text.split('\n') if ' a minute, ' in l]
+def loudness(f):
+    t = sh('ffmpeg', '-hide_banner', '-nostats', '-i', f, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-').stderr.split('Summary:')[-1]; g = lambda k: float((re.search(k + r':\s+(-?[\d.]+|-inf)', t) or [0, '-99'])[1].replace('-inf', '-99')); return g('I'), g('Peak'), g('LRA')
+def level(d, target=-16):
+    """The mix at -16 LUFS, with nothing above -1.5 dB."""
+    out = f'{d}/sound/master.wav'; gain = target - loudness(f'{d}/sound/mix.wav')[0]
+    if gain > 60: ff('-i', f'{d}/sound/mix.wav', out); return
+    for _ in range(3):
+        ff('-i', f'{d}/sound/mix.wav', '-af', f'volume={gain:.2f}dB,aresample=192000,alimiter=limit=0.82:attack=4:release=80:level=false,aresample=48000', '-c:a', 'pcm_s24le', out); now = loudness(out)[0]
+        if abs(now - target) < .3: break
+        gain += target - now
+
+def ears(d, film):
+    """The sound as a picture, for those who cannot hear it: every layer over the time, with the cuts and what happens."""
+    line, total = F.timeline(film); L = ['steps and things', 'voices', 'music', 'places']; w, h = 1240, 96; px = lambda t: round(20 + t * film['fps'] / total * (w - 40)); a = []; g = []; os.makedirs(f'{d}/sheets', exist_ok=True)
+    for i, n in enumerate(L): a += ['-i', f'{d}/sound/{n}.wav']; g.append(f"[{i}]aformat=channel_layouts=mono,showwavespic=s={w - 40}x{h}:scale=cbrt:colors=0x{('d9a35b', 'e58a7b', '8fb7d9', '7f9a86')[i]}[w{i}];color=0x14151a:s={w}x{h + 22}[c{i}];[c{i}][w{i}]overlay=20:20:shortest=1,drawtext=text='{n}':x=20:y=2:fontsize=13:fontcolor=0xd8d2c6[l{i}]")
+    x = []; names = []; row = [-99] * 5
+    for l, s in zip(line, film['shots']):
+        x += [f'drawbox=x={px(l["at"] / film["fps"])}:y=0:w=1:h=ih:color=white@0.35:t=fill', f"drawtext=text='{s['id']}':x={px(l['at'] / film['fps']) + 4}:y=h-15:fontsize=12:fontcolor=white@0.7"]
+        names += [((l['at'] - l['head']) / film['fps'] + float(c['at']), str(c.get('do') or os.path.basename(c.get('file', '')))) for c in F.read(f'{d}/cues/{s["id"]}.json', {}).get('cues', []) + s.get('sound', [])]
+    for t, n in sorted(names): k = next((k for k in range(5) if row[k] < px(t)), 4); row[k] = px(t) + 7 * len(n) + 4; x.append(f"drawtext=text='{label(n)}':x={px(t)}:y={4 * (h + 22) + 4 + 15 * k}:fontsize=12:fontcolor=0xd9a35b")
+    ff(*a, '-filter_complex', ';'.join(g) + ';' + ''.join(f'[l{i}]' for i in range(4)) + f'vstack=4,pad=iw:ih+98:0:0:color=0x14151a,' + ','.join(x), '-frames:v', 1, '-update', 1, f'{d}/sheets/sound.png'); print(f'{os.path.abspath(d)}/sheets/sound.png: the layers over the time')
+def clock(t, c): t = max(0, t); return f'{int(t // 3600):02}:{int(t // 60 % 60):02}:{int(t % 60):02}{c}{round(t % 1 * 1000) % 1000:03}'
+def follow(d, film, s, l):
+    """What the upright version cuts out of the picture. Left edge as a formula: steady, or along a line when one walks through. Or (left edge, width), when several stand too far apart: wider, on a blurred ground."""
+    c = s.get('crop'); w = F.read(f'{d}/cues/{s["id"]}.json', {}).get('watch', {}); a = film['size'][0] / film['size'][1]; half = 9 / 16 / a / 2
+    if c == 'fit': return 0, 1
+    if isinstance(c, (int, float)): return f'{max(half, min(1 - half, c)) - half}*iw'
+    here = [[q for q in v if -.05 < q[1] < 1.05 and q[2] > 0 and q[3] < 1 and 0 <= q[0] - 1 - l['head'] < l['frames']] for v in w.values()]; here = [v for v in here if v]
+    if c is None and len(here) > 1:        # everybody who is in the picture belongs to the story
+        side = lambda v, k: (x := sorted(q[1] + k * min(.3, .02 + .55 * (q[2] - q[3]) / a) for q in v))[int((len(x) - 1) * (.1 if k < 0 else .9))]; x0, x1 = max(0, min(side(v, -1) for v in here)), min(1, max(side(v, 1) for v in here)); wide = min(1, x1 - x0)
+        if wide <= 2.05 * half: return f'{max(half, min(1 - half, (x0 + x1) / 2)) - half:.4f}*iw'
+        return max(0, min(1 - wide, x0)), wide
+    p = [(q[0] - 1 - l['head'], q[1]) for q in w.get(c, w.get(next(iter(w), ''), [])) if -.2 < q[1] < 1.2 and 0 <= q[0] - 1 - l['head'] < l['frames']]
+    if not p: return f'{.5 - half}*iw'
+    xs = sorted(q[1] for q in p); m = len(p) // 4 or 1; x0, x1 = (sum(q[1] for q in part) / len(part) for part in (p[:m], p[-m:])); mid = xs[len(xs) // 2]; cl = lambda v: max(half, min(1 - half, v)) - half
+    return f'{cl(mid):.4f}*iw' if abs(x1 - x0) < half * .7 else f'({cl(x0):.4f}+({cl(x1) - cl(x0):.4f})*min(1,n/{l["frames"]}))*iw'
+
+def tall(d, film, s, l, i=0, at=None):
+    c = follow(d, film, s, l)
+    if isinstance(c, str): return "crop=w=floor(ih*9/16/2)*2:h=ih:x='" + (c if at is None else c.replace('n/', f'{at}/')) + "':y=0,scale=1080:1920:flags=lanczos"
+    return f'format=gbrp,split[a{i}][b{i}];[a{i}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=40,eq=brightness=-0.08,format=gbrp[c{i}];[b{i}]crop=floor(iw*{c[1]:.4f}/2)*2:ih:iw*{c[0]:.4f}:0,scale=1080:-2:flags=lanczos[e{i}];[c{i}][e{i}]overlay=0:(H-h)/2:format=gbrp'
+
+def pictures(d, film, size):
+    """All titles as pictures, made in Blender when their words or their size have changed."""
+    out = {}
+    for s in film['shots']:
+        for i, c in enumerate([s['card']] if 'card' in s else s.get('text', [])):
+            f = f'made/type/{F.digest([c, size, film["font"]])}.png'; out[s['id'], i] = f
+            if not os.path.exists(f'{d}/{f}'):
+                p = blender('card', d, f'{os.path.abspath(d)}/{f}', f'{size[0]}x{size[1]}', json.dumps({'paper': film.get('paper', '#0c0d12'), **c} if 'card' in s else c), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); t = p.communicate()[0]
+                if p.returncode or not os.path.exists(f'{d}/{f}'): raise Wrong('The title: ' + t[-500:])
+    return out
+
+def assemble(o):
+    d, film = os.path.abspath(o.dir), F.load(o.dir); line, total = F.timeline(film); fps = film['fps']; W, H = film['size']; stage = 'final' if o.stage == 'light' else o.stage; use = {}
+    for s in seen(film):
+        q, now = best(d, film, s, stage)
+        if not q: raise Wrong(f'Shot {s["id"]} has not all its frames{" in " + stage if stage else ""} yet: cut make {o.dir} {stage or "animatic"} {s["id"]}')
+        use[s['id']] = q
+        if not now: print(f'{s["id"]} was changed since its pictures were made ({q})')
+    real = all(q == 'final' for q in use.values()); name = slug(film['title']) + ('-upright' if o.upright else '') + ('' if real else '-draft'); size = (1080, 1920) if o.upright else (W, H) if real else (960, round(960 * H / W / 2) * 2); w, h = size
+    make_sound(d, film); level(d); type_ = pictures(d, film, size); a = []; g = []; k = 0; last = len(line) - 1; end, _, endn = str(film.get('end', 'black 24')).partition(' ')
+    for i, (l, s) in enumerate(zip(line, film['shots'])):
+        n = l['frames']; x = []
+        if 'card' in s: a += ['-loop', 1, '-framerate', fps, '-t', n / fps + .5, '-i', type_[s['id'], 0]]; x = [f'trim=end_frame={n}']
+        else:
+            q = use[s['id']]; step = F.stage_of(film, q)['step']; a += ['-framerate', f'{fps}/{step}', '-pattern_type', 'glob', '-i', f'frames/{q}/{s["id"]}/[0-9]*.png']; x = [f'fps={fps}', f'tpad=stop_mode=clone:stop=2', f'trim=start_frame={l["head"]}:end_frame={l["head"] + n}']
+        x += ['setpts=PTS-STARTPTS', 'setsar=1']
+        if o.upright and 'card' not in s:
+            x += [tall(d, film, s, l, i)]
+        x += [f'scale={w}:{h}:flags=lanczos', 'setsar=1', 'format=gbrp', f'settb=1/{fps}']; dark = lambda s_: s_ in ('black', 'white')
+        if dark(l['kind']): m = l['n'] if i == 0 else l['n'] // 2; x.append(f'fade=t=in:s=0:n={m}:color={l["kind"]}')
+        if i < last and dark(line[i + 1]['kind']): m = line[i + 1]['n'] - line[i + 1]['n'] // 2; x.append(f'fade=t=out:s={n - m}:n={m}:color={line[i + 1]["kind"]}')
+        if i == last and dark(end): m = int(endn or 24); x.append(f'fade=t=out:s={n - m}:n={m}:color={end}')
+        g.append(f'[{k}]' + ','.join(x) + f'[s{i}]'); k += 1; at = f's{i}'
+        for j, t in enumerate(s.get('text', []) if 'card' not in s else []):
+            sec = t.get('seconds', 2.5); b = float(t.get('at', .5)) - l['head'] / fps; a += ['-loop', 1, '-framerate', fps, '-t', sec, '-i', type_[s['id'], j]]; f = min(t.get('fade', .4), sec / 3)
+            g.append(f'[{k}]format=gbrap,fade=t=in:st=0:d={f}:alpha=1,fade=t=out:st={sec - f:.3f}:d={f}:alpha=1,setpts=PTS+{b:.3f}/TB[t{k}];[{at}][t{k}]overlay=0:0:format=gbrp:eof_action=pass,format=gbrp,settb=1/{fps}[o{k}]'); at = f'o{k}'; k += 1
+        line[i]['pad'] = at
+    groups = []        # hard cuts run on, a dissolve joins two runs
+    for l in line: groups.append([l]) if l['over'] or not groups else groups[-1].append(l)
+    for i, q in enumerate(groups): g.append(''.join(f'[{l["pad"]}]' for l in q) + (f'concat=n={len(q)}:v=1:a=0,' if len(q) > 1 else '') + f'fps={fps},settb=1/{fps}[g{i}]')
+    v = 'g0'; long = sum(l['frames'] for l in groups[0])
+    for i, q in enumerate(groups[1:], 1): m = q[0]['over']; g.append(f'[{v}][g{i}]xfade=transition=fade:duration={m / fps:.5f}:offset={(long - m) / fps:.5f},settb=1/{fps}[x{i}]'); v = f'x{i}'; long += sum(l['frames'] for l in q) - m
+    x = []; spoken = F.read(f'{d}/sound/sound.json', {}).get('spoken', []); subs = f'{d}/out/{name}'; os.makedirs(f'{d}/out', exist_ok=True)
+    if (gr := film.get('grain', 3)) and real: x.append(f'noise=c0s={gr}:c1s={gr}:c2s={gr}:allf=t')
+    if not real and not o.clean:        # so that one can talk about a place in it
+        for l in line: x.append(f"drawtext=text='{l['id']}':x=10:y=8:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.45:boxborderw=5:enable='between(n,{l['at'] + l['over']},{l['at'] + l['frames'] - 1})'")
+        x.append(f"drawtext=text='%{{eif\\:n/{fps}\\:d}}.%{{eif\\:mod(n,{fps})*10/{fps}\\:d}} s':x=w-70:y=8:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.45:boxborderw=5")
+    if spoken:
+        open(subs + '.srt', 'w').write('\n'.join(f'{i}\n{clock(t["start"], ",")} --> {clock(t["end"], ",")}\n{t["text"]}\n' for i, t in enumerate(spoken, 1))); open(subs + '.vtt', 'w').write('WEBVTT\n\n' + '\n'.join(f'{clock(t["start"], ".")} --> {clock(t["end"], ".")}\n{t["text"]}\n' for t in spoken))
+        if film.get('subtitles') == 'burn' or o.upright: x.append(f"subtitles='out/{name}.srt':force_style='FontName={film['font']},FontSize={14 if o.upright else 17},Outline=0.8,Shadow=0,MarginV={48 if o.upright else 20}'")
+    x += ['scale=in_range=pc:out_range=tv:out_color_matrix=bt709', 'format=yuv420p', 'setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709']; g.append(f'[{v}]' + ','.join(x) + '[v]'); out = f'out/{name}.mp4'
+    soft = ['-i', f'out/{name}.srt'] if spoken and film.get('subtitles') != 'burn' and not o.upright else []
+    with tempfile.NamedTemporaryFile('w', suffix='.txt') as t:
+        t.write(';\n'.join(g)); t.flush()
+        ff(*a, '-i', 'sound/master.wav', *soft, '-/filter_complex', t.name, '-map', '[v]', '-map', f'{k}:a', *(['-map', f'{k + 1}:s', '-c:s', 'mov_text'] if soft else []), '-c:v', 'libx264', '-preset', 'slow' if real else 'veryfast', '-crf', film.get('crf', 17) if real else 22, '-profile:v', 'high', '-x264-params', f'aq-mode=3:keyint={fps * 2}', '-c:a', 'aac', '-b:a', '192k', '-ar', 48000, '-frames:v', total, '-movflags', '+faststart', '-metadata', f'title={film["title"]}', f'out/{name}.part.mp4', cwd=d)
+    got = int(sh('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', f'{d}/out/{name}.part.mp4').stdout.strip().strip(',') or 0)
+    if abs(got - total) > 1: os.unlink(f'{d}/out/{name}.part.mp4'); raise Wrong(f'The film came out with {got} pictures instead of {total}' + (f': shots are being rendered anew right now. Wait for cut status {o.dir}, then once more' if going(d) else ''))
+    os.replace(f'{d}/out/{name}.part.mp4', f'{d}/{out}')
+    p = str(film.get('poster') or f'{max(seen(film), key=lambda s: (s.get("size") in ("close", "medium"), s["seconds"]))["id"]}'); id, _, t = p.partition('@'); s = F.shot_of(film, id); t = float(t or s['seconds'] * .6); q = use[id]; l = F.wanted(s, F.stage_of(film, q)); n = min(l, key=lambda n: abs(n - 1 - t * fps))
+    li = next(x for x in line if x['id'] == id); ff('-i', f'{F.frames_dir(d, q, id)}/{n:04}.png', *([] if not o.upright else ['-vf', tall(d, film, s, li, 0, n)]), '-q:v', 2, '-update', 1, f'{d}/out/{name}.jpg')
+    print(f'{d}/{out}: {total / fps:.1f} s, {w}x{h}, {os.path.getsize(f"{d}/{out}") / 1e6:.1f} MB. {"Everything in final quality" if real else "A draft: " + ", ".join(f"{i} {q}" for i, q in use.items() if q != "final")}. Poster: out/{name}.jpg'); return f'{d}/{out}'
+
+def check(o):
+    d, film = os.path.abspath(o.dir), F.load(o.dir); line, total = F.timeline(film); fps = film['fps']; name = slug(film['title']); f = next((q for q in (f'{d}/out/{name}.mp4', f'{d}/out/{name}-draft.mp4') if os.path.exists(q)), None); say = []
+    if not f: raise Wrong(f'There is no film yet: cut film {o.dir}')
+    p = json.loads(sh('ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', f).stdout); v = next(s for s in p['streams'] if s['codec_type'] == 'video'); a = next((s for s in p['streams'] if s['codec_type'] == 'audio'), {}); I, peak, lra = loudness(f)
+    print(f'{f}\n{v["codec_name"]} {v.get("profile")} {v["width"]}x{v["height"]} {v["pix_fmt"]} {v["r_frame_rate"]}, {a.get("codec_name")} {a.get("sample_rate")} Hz, {float(p["format"]["duration"]):.2f} s of {total / fps:.2f} planned, {int(p["format"]["size"]) / 1e6:.1f} MB\nLoudness {I:.1f} LUFS, highest {peak:.1f} dB, range {lra:.1f}')
+    for t in F.read(f'{d}/sound/sound.json', {}).get('tempo', []): print('Music: ' + t)
+    if abs(float(p['format']['duration']) - total / fps) > .1: say.append('The film is not as long as the plan')
+    if abs(I + 16) > 1: say.append(f'The loudness is {I:.1f} instead of -16')
+    r = sh('ffmpeg', '-hide_banner', '-nostats', '-i', f, '-an', '-vf', 'scale=160:-2,signalstats,metadata=print:file=-', '-f', 'null', '-').stdout; get = lambda k: [float(x) for x in re.findall(rf'signalstats\.{k}=([\d.]+)', r)]; Y, D, lo, hi = get('YAVG'), get('YDIF'), get('YLOW'), get('YHIGH')
+    for l, s in zip(line, film['shots']):
+        z = slice(l['at'] + l['over'], l['at'] + l['frames']); y, m = Y[z], D[z][1:]
+        if not y or 'card' in s: continue
+        y_ = sum(y) / len(y); still = k = 0
+        for q in m: k = k + 1 if q < .02 else 0; still = max(still, k)
+        print(f'{s["id"]:>5}  light {y_ / 2.55:3.0f} %   dark and bright parts {sum(lo[z]) / len(y) / 2.55:3.0f} to {sum(hi[z]) / len(y) / 2.55:3.0f} %   movement {sum(m) / max(1, len(m)):.2f}')
+        if still > .5 * fps: say.append(f'{s["id"]}: nothing at all moves for {still / fps:.1f} s. A held pose still breathes and blinks')
+        if sum(hi[z]) / len(y) - sum(lo[z]) / len(y) < 38: say.append(f'{s["id"]} is flat: hardly a difference between dark and bright')
+        if sum(hi[z]) / len(y) < 60: say.append(f'{s["id"]} is so dark that a phone in the sun shows nothing')
+    W = {s['id']: F.read(f'{d}/cues/{s["id"]}.json', {}).get('watch', {}) for s in film['shots']}
+    for s in seen(film):
+        w = W[s['id']]
+        for n, t in w.items():
+            out = [q for q in t if not (0 < q[1] < 1 and 0 < q[2] < 1 and q[4] > 0)]
+            on = s.get('camera', {}).get('on') or list(s['cast'])[:1]; main = n in ([on] if isinstance(on, str) else on); near = s.get('size') in ('medium', 'close', 'detail')
+            if t and len(out) == len(t):
+                if main or not near: say.append(f'{s["id"]}: {n} is never in the picture')
+            elif t and not s.get('camera', {}).get('at') and .15 < len(out) / len(t): say.append(f'{s["id"]}: the head of {n} is outside the picture from {(out[0][0] - 1) / fps:.1f} s on, {len(out) / len(t):.0%} of the shot')
+            elif t and s.get('size') != 'detail' and max(q[2] for q in t) > .97: say.append(f'{s["id"]}: the head of {n} touches the upper edge')
+            back = [q for q in t if len(q) > 5 and q[5] < -.1]
+            if main and near and len(back) > .3 * len(t): say.append(f'{s["id"]}: one sees the back of the head of {n} from {(back[0][0] - 1) / fps:.1f} s on, {len(back) / len(t):.0%} of the shot. Put the camera on the side it looks to')
+    for a_, b_ in zip(film['shots'], film['shots'][1:]):
+        for n in W.get(a_['id'], {}):
+            u, w = W[a_['id']][n], W.get(b_['id'], {}).get(n)
+            if not u or not w: continue
+            (x0, y0, s0), (x1, y1, s1) = ((q[1], q[2], max(.01, q[2] - q[3])) for q in (u[-1], w[0]))
+            if all(0 < q < 1 for q in (x0, x1)):
+                if abs(x0 - x1) > .42: say.append(f'{a_["id"]} to {b_["id"]}: {n} jumps from {x0:.0%} to {x1:.0%} of the width, the eye has to search')
+                if .8 < s1 / s0 < 1.25 and abs(x0 - x1) < .12 and a_.get('set') == b_.get('set') and 'dissolve' not in str(b_.get('join')): say.append(f'{a_["id"]} to {b_["id"]}: {n} has nearly the same size and place. Is the angle different enough? Otherwise it looks like a jump')
+            go = lambda t: t[-1][1] - t[0][1]
+            if abs(go(u)) > .15 and abs(go(w)) > .15 and go(u) * go(w) < 0: say.append(f'{a_["id"]} to {b_["id"]}: {n} moves to the {"right" if go(u) > 0 else "left"} and then to the other side, as if it turned back')
+    for t in say or ['Nothing stands out. Now look yourself: cut sheet']: print('  ? ' + t if say else t)
+
+def main():
+    p = argparse.ArgumentParser('cut', usage=argparse.SUPPRESS); c = p.add_subparsers(dest='do'); yes = dict(action='store_true'); num = dict(type=float); stages = dict(choices=ORDER[:2] + ['light', 'final'])
+    def add(name, *a):
+        q = c.add_parser(name); q.add_argument('dir')
+        for n, k in a: q.add_argument(n, **k)
+    mk = [('stage', stages), ('shots', dict(nargs='*')), ('--minutes', num)]
+    add('new', ('title', dict(nargs='?'))); add('plan'); add('make', *mk, ('--wait', dict(type=float, default=90)), ('--again', yes)); add('_work', *mk); add('status'); add('stop'); add('sound'); add('check'); add('film', ('--stage', stages), ('--upright', yes), ('--clean', yes))
+    add('sheet', ('stage', dict(nargs='?', **stages)), ('--each', dict(type=int)), ('--shot', {}), ('--from', dict(type=float, dest='start')), ('--to', num))
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help', 'help'): print(__doc__); return 0
+    o = p.parse_args(); o.dir = os.path.expanduser(o.dir).rstrip('/')
+    if o.do == 'sound': film = F.load(o.dir); make_sound(o.dir, film, True); level(o.dir); ears(o.dir, film); print('{}/sound/master.wav: {:.1f} LUFS, highest {:.1f} dB'.format(o.dir, *loudness(f'{o.dir}/sound/master.wav')[:2])); return
+    r = dict(new=new, plan=plan, make=make, _work=work, status=status, stop=stop, sheet=sheet, film=assemble, check=check)[o.do](o); return r if isinstance(r, int) else 0
+
+if __name__ == '__main__':
+    try: sys.exit(main())
+    except Wrong as e: sys.exit(str(e))
+    except KeyboardInterrupt: sys.exit(130)

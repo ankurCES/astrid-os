@@ -1,0 +1,20 @@
+[Unit]
+Description=Locks when nobody is there
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+Slice=session.slice
+# Times count from the last key or movement, and stand still while a program plays a video (niri knows).
+# The lock screen itself turns the screens off, 30 s after it came.
+# With -w it waits for each command, so the one that goes on looking runs beside it
+ExecStart=/usr/bin/swayidle -w \
+    timeout 600 /usr/lib/astrid/lock-now \
+    timeout 1800 "/usr/lib/astrid/idle-sleep &" resume "pkill -x idle-sleep" \
+    before-sleep /usr/lib/astrid/lock-now after-resume /usr/lib/astrid/lock-now lock /usr/lib/astrid/lock-now
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

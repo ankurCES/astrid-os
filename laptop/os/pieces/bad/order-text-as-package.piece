@@ -1,0 +1,5 @@
+# piece 1
+# says a: names has to be a list of written names
+root = Card("x", [a])
+m = Source("media")
+a = Button("E", Do("system.install", {names: [m.title]}))

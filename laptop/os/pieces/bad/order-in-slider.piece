@@ -1,0 +1,5 @@
+# piece 1
+# says a: file.trash may not stand in a Slider, it needs a Button
+root = Card("x", [a])
+f = Source("files", {in: "~/Downloads"})
+a = Slider("V", 0, 9, 1, Do("file.trash", {file: f.first}))

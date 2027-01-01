@@ -1,0 +1,6 @@
+# piece 1
+# says w: address has to name its host in full
+root = Card("x", [a])
+q = Field("H", "text")
+w = Source("web", {address: "https://{q}/x", pick: "x"})
+a = Stat("t", w.value)

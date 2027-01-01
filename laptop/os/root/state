@@ -1,0 +1,114 @@
+#!/bin/bash
+# Undo for the system: keeps / together with the kernel it needs, and goes back to it. The person's own files (/home) are not part of it, nor are Flatpak programs and containers where
+# they have a place of their own: @flatpak and @containers, mounted by the entries in the menu (os/install), which are the same for every state
+#   state before [WHAT]   pacman runs this before every change (etc/pacman.d/hooks/00-astrid-state.hook). The ten newest stay
+#   state keep NAME       a state with a name stays until the name is used again
+#   state list            "running now|NAME", then "NAME UNIX WHY" for each, newest first
+#   state goback NAME     / becomes that state at the next start
+# /boot is not in the snapshots and pacman replaces the kernel there, so a state has its own copy in /boot/astrid/SET. States with the same kernel share one.
+# ponytail: a set is linux and linux-lts together, about 320 MB. Copying each by itself would save room when only one of them changed
+# The newest state from before a change can be started from the menu, for a look. That is a writable copy (NAME.start), so the state itself stays as it was.
+# Made for the disk of astrid-install: btrfs with @ as / and @snapshots as /.snapshots, systemd-boot with loader/entries/astrid.conf
+set -euo pipefail; shopt -s nullglob; export LC_ALL=C
+R=
+B=$R/boot SN=$R/.snapshots AUTO=10 NAMED=5 SETS=3 do=${1:-} n=${2:-} safe=- old=- run=now
+die() { echo "$*" >&2; exit 1; }
+b() { btrfs -q subvolume "$@" >/dev/null; }
+free() { df --output=avail -B1 "$B" | tail -1; }
+field() { cut -d' ' -f"$2" "$SN/$1.info" 2>/dev/null || true; }                                 # NAME 1: kernel set, 2: time
+named() { ls "$SN" | grep -xE '[a-z][a-z0-9-]{0,23}' || true; }
+autos() { local a t; for a in "$SN"/*; do a=${a##*/}; [[ $a =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue; t=$(field "$a" 2); echo "${t:-0} $a"; done | sort -n | cut -d' ' -f2; }    # oldest first; by time, as names jump with the time zone
+fresh() { [ -d "$SN/first" ] && [ ! -e "$SN/first.info" ] && [ "$(ls "$SN/first/usr/lib/modules")" = "$(ls "$1/usr/lib/modules")" ]; }     # the installer's state, and its kernel is still the one in /boot
+gone() { local d=${1:?}; rmdir "$d"/var/lib/{machines,portables} 2>/dev/null || true; b delete "$d" || echo "${d##*/} stays: something is still in it"; }     # systemd puts empty subvolumes there, and they are in the way. Full ones keep it from being deleted, on purpose
+drop() { local a=${1:?}; [ ! -d "$SN/$a" ] || gone "$SN/$a"; rm -f "${SN:?}/${a:?}.info"; }
+sweep() { local d; for d in "$B"/astrid/*/; do d=${d%/}; d=${d##*/}; grep -qx "$d" <<< "$(cut -d' ' -f1 "$SN"/*.info /dev/null)" || rm -rf "${B:?}/astrid/${d:?}"; done; }
+calm() { [ ! -e "$R/run/astrid-restart" ] || die "Restart first: the computer then goes back to $(< "$R/run/astrid-restart")"; }
+here() { [ "$run" = now ] || die "This is the state $run, started for a look. To stay with it: os-sys goback $run, then restart"; }
+
+why() { # what pacman was asked for, from its command line
+  local a x op='' names=''; mapfile -d '' -t a < "/proc/$PPID/cmdline"
+  for x in "${a[@]}"; do case $x in -S*u*|--sysupgrade) op=update;; -S*|--sync|-U*|--upgrade) op=${op:-install};; -R*|--remove) op=${op:-remove};; -*) ;; *) [ -z "$op" ] || names+=" ${x##*/}";; esac; done
+  [ "$op" != update ] || [ -z "$names" ] || op='update and install'
+  [[ $names != *' niri.pkg.tar.zst' ]] || { op='a new desktop' names=''; }        # os/install
+  x="before: ${n:-${op:-a change}$names}"; x=${x//[^a-zA-Z0-9@._+: -]/}; echo "${x:0:80}"
+}
+stamp() { # sets t and s: a time after the newest state even when the clock went back, and a free name for it
+  local l; l=$(field "$(autos | tail -1)" 2); t=$(date +%s); [ "$t" -gt "${l:-0}" ] || t=$((l + 1))
+  while s=$(date -d "@$t" +%Y%m%d-%H%M%S); [ -e "$SN/$s" ]; do t=$((t + 1)); done
+}
+used() { local f; for f in "$SN"/*.info; do [ "$f" = "$SN/$old.info" ] || cut -d' ' -f1 "$f"; done | sort -u; }     # the kernels that stay, without the one of a name that is used again
+room() { # BYTES for one more kernel. The kernel of the oldest state from before a change gives way, with all such states that need it; never one that a named state needs, or the one we go back to
+  local pinned loose f o d
+  while f=$(free); [ "$f" -le "$1" ] || [ "$(used | wc -l)" -ge $SETS ]; do
+    pinned=$(for o in $(named) "$safe"; do field "$o" 1; done); loose=()
+    for o in $(autos); do d=$(field "$o" 1); [ -z "$d" ] || grep -qx "$d" <<< "$pinned" || loose+=("$B/astrid/$d"); done
+    if [ ${#loose[@]} = 0 ] || [ $((f + $(du -cb "${loose[@]}" | tail -1 | cut -f1))) -le "$1" ]; then
+      [ "$f" -gt "$1" ] && break; die "There is no room on /boot to keep the kernel, so nothing was changed. Named states: $(named | xargs)"; fi
+    for o in $(autos); do [ "$(field "$o" 1)" != "${loose[0]##*/}" ] || drop "$o"; done; sweep
+  done
+}
+menu() { # the newest state from before a change, in the menu
+  local a e=loader/entries/astrid-before.conf c o; a=$(autos | tail -1)
+  if [ -z "$a" ]; then rm -f "${B:?}/$e"
+  elif ! grep -qs "@snapshots/$a.start " "$B/$e" || [ ! -d "$SN/$a.start" ]; then
+    o=$(sed -n 's/^options //p' "$B/loader/entries/astrid.conf" | sed -E "s#(rootflags=([^ ]*,)?subvol=)/?@([, ]|\$)#\1@snapshots/$a.start\3#")
+    [[ "$o " == *"subvol=@snapshots/$a.start"[,\ ]* ]] || die 'The start entry astrid.conf is not as the installer wrote it'
+    [ ! -d "$SN/$a.start" ] || gone "$SN/$a.start"; b snapshot "$SN/$a" "$SN/$a.start"; rm -f "${SN:?}/${a:?}.start/var/lib/pacman/db.lck"      # taken while pacman held its lock
+    printf 'title Astrid OS (before the last change)\nlinux /astrid/%s/vmlinuz-linux\ninitrd /astrid/%s/initramfs-linux.img\noptions %s\n' "$(field "$a" 1)" "$(field "$a" 1)" "$o" > "$B/loader/before.tmp"
+    sync -f "$B/loader/before.tmp"; mv "$B/loader/before.tmp" "$B/$e"
+  fi
+  for c in "$SN"/*.start; do [ "$c" = "$SN/$a.start" ] || [ "$c" = "$SN/$run.start" ] || gone "$c"; done
+}
+load() { local f; for f in "${1:?}"/*; do cmp -s "$f" "$B/${f##*/}" || { cp "$f" "$B/new.tmp" && sync -f "$B/new.tmp" && mv "$B/new.tmp" "$B/${f##*/}"; } || return 1; done; sync -f "$B"; }     # a kernel into its place, file by file, each whole or not at all
+back() { # WHAT went wrong: the kernel that fits / again
+  rm -f "${B:?}/new.tmp"; if [ "$whole" ] && load "$B/astrid/$kernel"; then die "$1, so nothing was changed"; fi
+  die "$1. Try again before you restart. If the computer does not start, choose \"before the last change\" in the menu"
+}
+snap() { # NAME TIME WHY FROM
+  local f=("$B"/vmlinuz-linux* "$B"/initramfs-linux*.img) o
+  if [ ! -d "$B/astrid/$kernel" ]; then
+    sweep; room $(($(du -cb "${f[@]}" | tail -1 | cut -f1) + 100000000))        # and 100 MB for the change itself
+    mkdir -p "$B/astrid/tmp"; cp "${f[@]}" "$B/astrid/tmp/"; sync -f "$B/astrid/tmp"; mv "$B/astrid/tmp" "$B/astrid/$kernel"
+  fi
+  # under another name first: an older state with this name goes only when the new one is there
+  [ ! -d "$SN/$1.start" ] || gone "$SN/$1.start"; b snapshot -r "$4" "$SN/$1.start"; drop "$1"; mv -T "$SN/$1.start" "$SN/$1"; echo "$kernel $2 $3" > "$SN/$1.info"
+  ! fresh "$4" || echo "$kernel $(stat -c %Y "$SN/first") as installed" > "$SN/first.info"
+  for o in $(autos | head -n -$AUTO); do [ "$o" = "$safe" ] || drop "$o"; done
+  sweep; menu; sync -f "$SN"
+}
+
+case $do in before|list) ;; keep|goback) [[ $n =~ ^([a-z][a-z0-9-]{0,23}|[0-9]{8}-[0-9]{6})$ ]] || die 'A name is made of small letters, digits and -, such as before-trip';; *) sed -n '4,7s/^#   //p' "$0"; exit 2;; esac
+if [ "$(findmnt -no FSTYPE "$R/" | tail -1)" != btrfs ] || [ ! -d "$SN" ]; then [ "$do" = before ] || die 'This system is not set up to keep states'; echo 'This system keeps no states'; exit 0; fi
+mountpoint -q "$SN" && [ -f "$B/loader/entries/astrid.conf" ] || die '/.snapshots or /boot is not there, so nothing was changed'
+[[ $(< "$R/proc/cmdline") =~ subvol=@snapshots/([a-z0-9-]+)\.start ]] && run=${BASH_REMATCH[1]}
+if [ "$do" = list ]; then
+  echo "running $run"; { for a in $(autos) $(named); do [ ! -s "$SN/$a.info" ] || echo "$a $(cut -d' ' -f2- "$SN/$a.info")"; done; ! fresh "$R/" || echo "first $(stat -c %Y "$SN/first") as installed"; } | sort -k2,2nr; exit; fi
+
+exec 9> "$SN/.lock"; flock 9; chmod 700 "$SN"; calm        # old copies of programs with special rights are nobody's business
+[ "$do" = goback ] || here
+whole=yes; [ -s "$B/vmlinuz-linux" ] && [ -s "$B/initramfs-linux.img" ] || whole=''        # not whole: the power went in the middle of an update
+kernel=$(cd "$B"; sha256sum vmlinuz-linux* initramfs-linux*.img < /dev/null | sha256sum | cut -c1-16)
+case $do in
+  before) [ "$whole" ] || { echo 'The kernel in /boot is not complete, so the last state stays the one to go back to'; exit 0; }
+    stamp; snap "$s" "$t" "$(why)" "$R/";;
+  keep) [ "$whole" ] || die 'The kernel in /boot is not complete. Update first: os-sys update'
+    [[ $n =~ ^[a-z] ]] && [ "$n" != now ] || die 'Choose another name, starting with a letter'
+    others=$(named | grep -vx -e "$n" | xargs || true); [ "$(wc -w <<< "$others")" -lt $NAMED ] || die "There are $NAMED states with names. Use one of these names again to replace it: $others"
+    [ "$(for o in $others; do field "$o" 1; done | sort -u | grep -cvx -e "$kernel" || true)" -lt $((SETS - 1)) ] || die "The states with names hold $((SETS - 1)) other kernels, and there is no room for more. Use one of these names again to replace it: $others"
+    old=$n; stamp; snap "$n" "$t" kept "$R/"; echo "Kept as $n";;
+  goback) [ -s "$SN/$n.info" ] || { [ "$n" = first ] && fresh "$R/"; } || die "There is no state called $n"
+    top=$(mktemp -d "$R/run/astrid-top.XXXXXX"); trap 'umount "$top" 2>/dev/null || true; rmdir "$top" 2>/dev/null || true' EXIT
+    mount -o subvolid=5 "$(findmnt -nvo SOURCE "$SN" | tail -1)" "$top"; [ -d "$top/@" ] && [ -d "$top/@snapshots/$n" ] || die 'The disk is not as the installer made it, so nothing was changed'
+    safe=$n; stamp; to=$n; [[ $n != [0-9]* ]] || to=$(date -d "@$(field "$n" 2)" '+%b %-d, %-I:%M %p'); [ -z "$whole" ] || snap "$s" "$t" "before: going back to $to" "$top/@"        # so this step can be taken back too
+    k=$B/astrid/$(field "$n" 1); [ -s "$k/vmlinuz-linux" ] && [ -s "$k/initramfs-linux.img" ] || die 'The kernel of this state is missing, so nothing was changed'
+    [ "$(free)" -gt "$(du -b "$k"/* | sort -n | tail -1 | cut -f1)" ] || die 'There is no room on /boot, so nothing was changed'
+    [ ! -d "$top/@next" ] || gone "$top/@next"; b snapshot "$top/@snapshots/$n" "$top/@next"; rm -f "${top:?}/@next/var/lib/pacman/db.lck"
+    # kernel and / cannot change in one stroke. If the power goes between them, "before the last change" in the menu still starts
+    # whoever was put out stays out (root/out). Only that: how Tailscale was before is of the state that comes, as Tailscale's own file goes back with it. Without that line it is asked there
+    f=$top/@next/etc/astrid/nobody; [ ! -e "$R/etc/astrid/nobody" ] || [ ! -e "$top/@next/usr/lib/astrid/root/out" ] || { was=$(sed -n 2p "$f" 2>/dev/null || true); printf '%s\n%s\n' "$(head -1 "$R/etc/astrid/nobody")" "$was" | install -Dm644 /dev/stdin "$f"; } || die 'The disk could not be changed, so nothing was changed'
+    load "$k" || back 'The kernel could not be written'
+    mv --exchange -T "$top/@" "$top/@next" || back 'The disk could not be changed'; sync -f "$top"; echo "$n" > "$R/run/astrid-restart"
+    for f in "$B"/vmlinuz-linux* "$B"/initramfs-linux*.img; do f=${f##*/}; [ -e "$k/$f" ] || rm -f "${B:?}/${f:?}"; done
+    mv -T "$top/@next" "$top/@snapshots/was-$t.start"        # the running /, in use until the restart. The next change deletes it
+    echo "Restart to finish: the computer then is as it was in $n";;
+esac

@@ -1,0 +1,10 @@
+[Unit]
+Description=Looks every half hour whether the devices wrote something
+
+[Timer]
+OnActiveSec=3min
+OnUnitInactiveSec=30min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

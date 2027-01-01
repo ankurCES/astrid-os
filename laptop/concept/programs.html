@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Astrid OS: the sheet</title><meta name="viewport" content="width=1280">
+<style>
+@font-face{font-family:Grotesk;src:url(../../deck/fonts/SchibstedGrotesk.ttf);font-weight:400 900}
+@font-face{font-family:Mono;src:url(../../deck/fonts/JetBrainsMono-Regular.ttf);font-weight:100 800}
+:root{--ink:#f2f1ee;--soft:#9b9aa3;--faint:#55545e;--ground:#070709;--sheet:#111116;--raise:#1a1a21;--edge:#26262f;--line:#0d0d12;--gold:#d8b56a;--good:#5fe08f;--blue:#8fb0ff;--rose:#f07a9a}
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:var(--ink);font:400 15px/1.45 Grotesk,sans-serif;width:1280px;margin:0 auto}
+h2{font-weight:400;font-size:22px;padding:56px 16px 6px}h2+p{color:var(--soft);max-width:74ch;padding:0 16px 20px}
+/* one screen, 1280 x 800, with the measures of the field: the middle 896 x 720, things at rest 160 x 128 */
+.screen{position:relative;width:1280px;height:800px;background:var(--ground);overflow:hidden}
+.sheet{position:absolute;left:192px;top:16px;width:896px;height:720px;background:var(--sheet);border:1px solid var(--edge);padding:20px 18px 14px;display:flex;flex-direction:column}
+.half{width:440px}.half.b{left:648px}
+.here::before,.here::after{content:"";position:absolute;width:22px;height:22px;border:0 solid var(--gold)}
+.here::before{left:-7px;top:-7px;border-width:2px 0 0 2px}.here::after{right:-7px;bottom:-7px;border-width:0 2px 2px 0}
+.top{display:flex;justify-content:space-between;color:var(--faint);font-size:13px;padding:0 10px}
+.says{font-size:22px;line-height:30px;padding:4px 10px 18px}
+.row{height:38.5px;display:flex;align-items:center;gap:16px;padding:0 10px;white-space:nowrap}
+.row>*{overflow:hidden;text-overflow:ellipsis}.row .n{flex:none;width:148px}.row .w{flex:1;color:var(--soft)}.row .r{color:var(--soft);text-align:right}
+.on{background:var(--raise)}.on .w{color:var(--ink)}
+.head{color:var(--faint);font-size:13px;padding:14px 10px 4px}
+.keys{margin-top:auto;color:var(--faint);font-size:13px;padding:12px 10px 0;display:flex;gap:22px;white-space:nowrap}.keys b{font-weight:400;color:var(--soft)}
+.gold{box-shadow:inset 2px 0 var(--gold)}.mail{display:flex;gap:16px;padding:8px 10px;line-height:22px}.mail .n{flex:none;width:148px}.mail .w{flex:1;max-width:62ch}.mail .r{margin-left:auto;color:var(--soft)}
+.text{padding:3px 10px 3px 16px;line-height:24px;max-width:72ch}
+code,.code{font:400 14px/24px Mono,monospace}
+.code{white-space:pre;padding:0 10px 0 0;display:flex}.code i{font-style:normal;color:var(--faint);width:46px;text-align:right;padding-right:16px;flex:none}
+.k{color:var(--blue)}.s{color:var(--good)}.c{color:var(--faint)}.cur{display:inline-block;width:2px;height:18px;background:var(--gold);vertical-align:-4px}
+.rest{position:absolute;width:160px;height:128px;background:var(--sheet);border:1px solid var(--edge);padding:10px 12px;font-size:15px;line-height:19px}
+.rest small{display:block;color:var(--faint);font-size:11px;line-height:15px;padding-bottom:6px}.rest.new{border-top:2px solid var(--gold)}
+.rest.term{font:400 9px/13px Mono,monospace;color:var(--soft)}.empty{background:none}
+.l{left:16px}.rr{left:1104px}
+.mark{position:absolute;left:268px;top:748px;width:744px;height:24px;display:flex;align-items:center;gap:16px;color:var(--soft);font-size:13px}.mark::before,.mark::after{content:"";flex:1;height:1px;background:var(--edge)}
+.ask{position:absolute;z-index:2;left:260px;bottom:12px;width:760px;background:var(--line);border:1px solid var(--edge);padding:20px 22px 14px}
+.ask .t{font-size:20px;padding-bottom:12px}.ask .q{background:var(--raise);padding:9px 12px;margin-bottom:10px}.ask .foot{border-top:1px solid var(--edge);margin-top:14px;padding-top:12px;display:flex;justify-content:space-between;color:var(--soft);font-size:13px}
+.minus{color:var(--rose)}.plus{color:var(--good)}
+</style></head><body>
+<script>
+const mark = '<svg width="44" height="20" viewBox="0 0 44 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="#d9d8d5" stroke-width="2.6"/><path d="M26 2.5h11l5 7.5-5 7.5H26L21 10z" stroke="#77767f" stroke-width="2.4"/><path d="M19 5.5l4.5 4.5-4.5 4.5L14.500 10z" fill="#d8b56a"/></svg>'
+const row = (n, w, r, on) => `<div class="row${on ? ' on' : ''}">${n ? `<span class="n">${n}</span>` : ''}<span class="w">${w}</span><span class="r">${r || ''}</span></div>`
+const file = (n, w, r, on, gold) => `<div class="row${on ? ' on' : ''}${gold ? ' gold' : ''}"><span class="n" style="width:190px">${n}</span><span class="w" style="${gold ? 'color:var(--ink)' : ''}">${w}</span><span class="r">${r}</span></div>`
+const head = t => `<div class="head">${t}</div>`
+const keys = o => `<div class="keys">${Object.entries(o).map(([k, v]) => `<span><b>${k}</b> ${v}</span>`).join('')}</div>`
+const sheet = (cls, road, fact, says, body, k) => `<div class="sheet ${cls}"><div class="top"><span>${road}</span><span>${fact}</span></div><div class="says">${says}</div>${body}${keys(k)}</div>`
+const rest = (side, y, what, cls = '') => `<div class="rest ${side} ${cls}" style="top:${y}px">${what}</div>`
+const screen = (title, words, inner, say = '') => document.write(`<h2>${title}</h2><p>${words}</p><div class="screen">${inner}<div class="mark">${mark}${say ? `<span>${say}</span>` : ''}</div></div>`)
+const term = rest('rr', 164, '$ cargo test<br>running 41 tests<br>.........................<br>................<br><span style="color:var(--good)">ok. 41 passed</span>', 'term')
+const note = rest('l', 460, '<small>Rack 12</small>Two things are left to do'), away = rest('l', 164, '', 'empty')
+
+screen('Mail', 'One sentence says how things stand. People come first; everything that can wait is one line. No folders, no toolbar, no icons.',
+  away + note + term + rest('rr', 460, '<small>field-layout</small>41 tests passed') +
+  sheet('here', 'Mail', '2 accounts', 'Two people are waiting for you',
+    row('Ana Reyes', 'Can you look at the switch in rack 12 on Tuesday?', '4:42 PM', 1) + row('Theo Lind', 'The photos from the harbor, which one do you like?', '2:54 PM') +
+    head('From people') + row('Mara Quist', 'See you Friday, thank you', 'Sun') +
+    head('Worth a look') + row('City Power', 'Your payment was declined', '1:12 PM') +
+    head('Codes, dates') + row('North Bank', 'A code. Enter copies it', '1:10 PM') + row('Coast Air', 'Check-in is open, seat 14A', 'Sat') +
+    head('Can wait') + row('', 'Bills 4 &nbsp;&nbsp; Deliveries 2, 1 new &nbsp;&nbsp; Servers 31 &nbsp;&nbsp; Newsletters 12 &nbsp;&nbsp; Offers 40'),
+    { Enter: 'opens', Delete: 'archives', 'Ctrl+N': 'writes', 'Super+Space': 'more' }))
+
+const talk = row('You', 'The spare power supply is on its way.', 'Mon') +
+    `<div class="mail on"><span class="n">Ana Reyes</span><span class="w">Can you look at the switch in rack 12 on Tuesday? Port 14 loses its link every few hours. The door code comes on the day.</span><span class="r">4:42 PM</span></div>` + row('', '<span style="padding-left:164px">rack12.jpg</span>', '2.1 MB')
+const letter = '<div class="gold" style="margin:4px 8px"><div class="text">Yes, Tuesday works. I will be there at 10 AM and bring a console cable and the spare power supply. Please send me the door code in the morning.</div></div>'
+screen('A letter that Astrid drafted', 'Gold is hers until you take it. White is yours. She writes below the mail, never into a window of her own, and she cannot send.',
+  rest('l', 164, '<small>Rack 12, plan</small><span style="color:var(--soft)">rack12-plan.pdf</span>') + note + term + rest('rr', 460, '', 'empty') +
+  sheet('here', 'Mail &nbsp;&gt;&nbsp; Ana Reyes', '3 mails', 'Ana Reyes waits for your answer', talk + '<div class="head" style="padding-top:26px">To Ana Reyes, from you@example.org</div>' + letter,
+    { Tab: 'answers', 'Ctrl+Enter': 'takes Astrid’s words', 'Ctrl+Z': 'drops them', Delete: 'archives' }))
+
+screen('Sending', 'Every letter leaves by your hand alone: one second on Super+Y, on a real keyboard. No program can press that for you, and neither can Astrid.',
+  rest('l', 164, '<small>Rack 12, plan</small><span style="color:var(--soft)">rack12-plan.pdf</span>') + note + term +
+  sheet('', 'Mail &nbsp;&gt;&nbsp; Ana Reyes', '3 mails', 'Ana Reyes waits for your answer', talk + '<div class="head" style="padding-top:26px">To Ana Reyes, from you@example.org</div>' + letter.replace('gold', ''), {}) +
+  `<div class="ask"><div class="t">Send this letter</div><div class="q">To Ana Reyes &lt;ana@example.org&gt;</div><div>Rack 12 on Tuesday. 29 words, no files. From you@example.org</div><div style="color:var(--soft)">“Yes, Tuesday works. I will be there at 10 AM and bring a console cable …”</div><div class="foot"><span>Hold Super+Y to send</span><span>Esc refuses</span><span>52 seconds left</span></div></div>`)
+
+const L = (n, t, g) => `<div class="code${g ? ' gold' : ''}"><i>${n}</i><span>${t}</span></div>`
+screen('Code, beside a terminal', 'Any project opens. Her lines are gold in your file until you take them, one press for all or place by place. Tests, changes, commit and push are the same kind of sheet.',
+  rest('l', 164, '<small>field-layout</small>3 files changed', 'new') + note + rest('rr', 164, '<small>Mail</small>Two people are waiting for you') + rest('rr', 460, '', 'empty') +
+  sheet('half here', 'field-layout &nbsp;&gt;&nbsp; layout.py', 'Python, line 9', 'Astrid changed 3 lines here',
+    '<div>' + L(1, '<span class="k">def</span> places(focus, left, right):') + L(2, '    <span class="c"># left and right of what you work on</span>') + L(3, '    margin = focus.left - GAP') + L(4, '    <span class="k">for</span> side, column <span class="k">in</span> (') + L(5, '        (-1, left), (1, right)):') + L(6, '        y = focus.top') + L(7, '        room = focus.height / len(column)', 1) + L(8, '        <span class="k">for</span> item <span class="k">in</span> column:') + L(9, '            s = fits(item, margin, room)<span class="cur"></span>', 1) + L(10, '            <span class="k">yield</span> item, side, y, s') + L(11, '            y += item.height * s + GAP', 1) + L(12, '') + L(13, '<span class="k">def</span> fits(item, margin, room):') + L(14, '    <span class="s">"""Never larger than it is."""</span>') + L(15, '    <span class="k">return</span> min(1, margin / item.width,') + L(16, '               room / item.height)') + '</div>',
+    { 'Ctrl+Enter': 'takes the gold', 'Ctrl+Z': 'puts it back', F8: 'next' }) +
+  `<div class="sheet half b" style="font:400 14px/24px Mono;color:var(--ink)">~/Flares/field-layout $ pytest -q<br>.........................<br>................<br><span style="color:var(--good)">41 passed in 2.31s</span><br>~/Flares/field-layout $ </div>`)
+
+screen('Files', 'She read the photos and proposes names. Ctrl+Enter takes them all, Ctrl+Z brings every old name back.',
+  away + note + term + rest('rr', 460, '<small>Mail</small>Nobody is waiting for you') +
+  sheet('here', 'Home &nbsp;&gt;&nbsp; Downloads', '212 GB free', '3 new today, 1.2 GB in all',
+    head('Today') + file('rack12-plan.pdf', '', '2.4 MB &nbsp;&nbsp; 3:10 PM', 1) + file('IMG_2041.jpg', 'rack 12 front.jpg', '2.1 MB &nbsp;&nbsp; 2:58 PM', 0, 1) + file('IMG_2042.jpg', 'rack 12 port 14.jpg', '1.9 MB &nbsp;&nbsp; 2:58 PM', 0, 1) +
+    head('Earlier') + file('antenna photos', '', '24 things &nbsp;&nbsp; Sat') + file('firmware-4.2.zip', '', '88 MB &nbsp;&nbsp; Fri'),
+    { Enter: 'opens', Space: 'looks', Delete: 'to the trash', F2: 'renames', 'Ctrl+Enter': 'takes the names' }))
+</script>
+</body></html>

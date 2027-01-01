@@ -1,0 +1,5 @@
+# piece 1
+# says a: Progress shows only what is read or what is the person's, and 16000 is only written
+root = Card("x", [a])
+m = Source("memory")
+a = Progress("Memory", m.used, 16000)

@@ -1,0 +1,120 @@
+#!/bin/bash
+# docker exec -u tess astrid-lab bash /laptop/os/door/check-door.sh
+# The door in a headless sway, with small fakes for what the container does not have. Everything is copied to a folder of its own first
+os=$(dirname "$(readlink -f "$0")")/..; export T=$(mktemp -d /tmp/door-XXXXXX); bad=0; jobs=()
+export LANG=C.UTF-8 XDG_RUNTIME_DIR=$T/run XDG_STATE_HOME=$T/state WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 QT_QUICK_BACKEND=software QS_DISABLE_CRASH_HANDLER=1
+mkdir -p $T/{door,lib,pam,fake,state,cache,sys/panel/device}; mkdir -m700 $T/run; mkdir -m500 $T/closed; cp $os/door/*.qml $T/door
+sed -i 's|new Date()|new Date(2026, 0, 5, 9, 41)|' $T/door/Door.qml        # the clock stands still, or two pictures would differ when a minute is over between them
+trap 'kill -9 ${jobs[@]} $(cat $T/*.pid) 2>/dev/null; chmod 700 $T/closed; rm -rf $T' EXIT
+ok() { if eval "$2"; then echo "ok     $1"; else echo "WRONG  $1"; bad=1; fi; }
+put() { sed "s|/usr/share/astrid|$T|g; s|/usr/lib/astrid|$T/lib|g; s|/var/cache/astrid-greeter|$T/cache|g; s|/etc/greetd|$T|g; s|/sys/class/backlight|$T/sys|g; $3" $os/$1 > $T/$2; chmod +x $T/$2; }
+fake() { printf '#!/bin/bash\n%s\n' "$2" > $T/fake/$1; chmod +x $T/fake/$1; }
+put bin/greeter lib/greeter 's/sleep 15/sleep 1/; s/-gt 15/-gt 0/'; put etc/greetd/niri.kdl niri.kdl; put bin/lock-now lib/lock-now; put bin/light lib/light; put bin/line lib/line
+
+echo "The script that greetd starts"
+fake systemd-cat 'shift 2; exec "$@"'; fake tuigreet 'echo "$@" > $T/fell'; fake sh-of-the-person 'touch $T/shell'; fake niri-session 'sleep $LONG'
+fake qs '[ $MODE = broken ] && exit 255; [ $MODE = black ] && exec sleep 9; touch $XDG_RUNTIME_DIR/astrid-up; [ $MODE = crash ] && kill -SEGV $$; sleep .1'
+fake niri '[ $1 = msg ] && exec kill $(cat $T/niri.pid); [ $MODE = no-gpu ] && exit 1
+echo $$ > $T/niri.pid; sh -c "$(sed -n "s/^spawn-sh-at-startup \"\(.*\)\"$/\1/p" $T/niri.kdl)" & exec sleep 9'
+for m in signed-in broken crash black no-gpu no-niri; do
+    rm -f $T/fell; [ $m = no-niri ] && rm $T/fake/niri
+    MODE=$m PATH=$T/fake:$PATH $T/lib/greeter 2>/dev/null
+    [ $m = signed-in ] && ok "$m: no fallback" '[ ! -e $T/fell ]' || ok "$m: tuigreet takes over" 'grep -q "greeter session" $T/fell'
+done
+LONG=0 SHELL=$T/fake/sh-of-the-person PATH=$T/fake:$PATH $T/lib/greeter session >/dev/null; ok "a desktop that ends at once leaves a shell" '[ -e $T/shell ]'
+rm -f $T/shell; LONG=2 SHELL=$T/fake/sh-of-the-person PATH=$T/fake:$PATH $T/lib/greeter session; ok "a desktop that worked does not" '[ ! -e $T/shell ]'
+
+printf 'output * bg #08080a solid_color\n' > $T/sway; sway -c $T/sway 2>/dev/null & jobs+=($!)
+for i in $(seq 50); do export WAYLAND_DISPLAY=$(ls $T/run | grep -E '^wayland-[0-9]+$'); [ "$WAYLAND_DISPLAY" ] && break; sleep .1; done
+export SWAYSOCK=$(ls $T/run/sway-ipc*); swaymsg -q create_output; type() { wtype -s 300 $1 -k Return -s 700; }
+
+echo "The lock, on two screens"
+# instead of pam_unix a password that is "right"; pam_faillock is the real one
+sed "s|/run/astrid-lock|$T/closed/tally|; s|.success=2 default=bad.  pam_unix.so nodelay|[success=3 default=ignore] pam_exec.so quiet expose_authtok $T/fake/password\nauth [default=bad] pam_deny.so|; s|/usr/lib/astrid/root/unlocked|$T/fake/unlocked|" $os/etc/pam.d/astrid-lock > $T/pam/astrid-lock
+fake unlocked "[ ! -e $T/hangs ] || exec sleep 60"; fake password "read -r p; [ ! -e $T/slow ] || sleep 1; [ \$p = right ]"; fake niri 'echo "$@" >> $T/dark'
+sed -i "s|config: \"astrid-lock\"|&; configDirectory: \"$T/pam\"|; s/timeout: 30;/timeout: 2;/; s/id: door$/&; onUsedChanged: console.log(\"says: \" + used)/; s|/run/astrid/door/|$T/out/|; s|/run/astrid-root/|$T/out/|; s|/etc/astrid/door|$T/opened|" $T/door/lock.qml; mkdir $T/out; socat -u UNIX-LISTEN:$T/out/door.sock,fork OPEN:$T/seen,creat,append & jobs+=($!)
+fake systemctl '[ $NEVER ] || { qs -p $T/door/lock.qml >> $T/lock.log 2>&1 & echo $! > $T/lock.pid; }'; ln -s $(which true) $T/fake/busctl
+ask() { [ "$(qs ipc -p $T/door/lock.qml call lock $1 2>/dev/null)" = true ]; }; export -f ask; PATH=$T/fake:$PATH
+rm $T/fake/{qs,niri-session}
+s=$(date +%s%N); NEVER=1 $T/lib/lock-now 2>/dev/null; r=$?; ok "no lock process: says so within 4 s" '[ $r = 1 ] && [ $((($(date +%s%N) - s) / 1000000)) -lt 4000 ]'
+rm -f $T/run/astrid-locked; $T/lib/lock-now; r=$?; ok "lock-now starts it and waits until it covers" '[ $r = 0 ] && ask secure'
+ok "nothing but engage and secure can be asked" '[ "$(qs ipc -p $T/door/lock.qml show | grep -c function)" = 2 ]'
+# the Line keeps it in this file, and puts a new one in its place each time
+used() { printf %s "$1" > $T/used; mv $T/used $T/run/astrid-${2:-used}; sleep .5; grim -o HEADLESS-1 - | md5sum; }; before=$(used ""); on=$(used "Microphone on"); after=$(used "")
+ok "says that something listens while it does, on a locked screen too" '[ "$on" != "$before" ] && [ "$after" = "$before" ]'
+on=$(used "studio-mac is signed in here" visit); both=$(used "Microphone on"); used "" >/dev/null; after=$(used "" visit)
+long=$(used "Somebody is signed in here, from an unknown machine" visit); longer=$(used "Somebody is signed in here, from an unknown machine." visit); used "" visit >/dev/null; ok "a whole sentence has room" '[ "$long" != "$longer" ]'
+ok "and who is in here from outside, with it or alone" '[ "$on" != "$before" ] && [ "$both" != "$on" ] && [ "$both" != "$before" ] && [ "$after" = "$before" ]'
+gold() { grim -t ppm -o HEADLESS-1 - | python3 -c 'import sys; print(sys.stdin.buffer.read().count(b"\xd8\xb5\x6a"))'; }; none=$(gold); used "studio-mac is signed in here" visit >/dev/null; in=$(gold); on=$(used "Nobody gets in" visit); shut=$(gold); used "" visit >/dev/null
+ok "and that nobody gets in, which is no guest: the mark is gold only for one ($none, $in, $shut)" '[ "$on" != "$before" ] && [ $in -gt $none ] && [ $shut = $none ]'
+# from outside, below the clock: the door hears that the name of who looks is on this screen, the person hears what hangs on the password. Who only asks to be let in is not shown
+out() { printf %s "$2" > $T/w; mv $T/w $T/out/$1.json; }; page() { sleep 1.4; grim -g "0,420 1280x300" - | md5sum; }; before=$(page); late() { date +%s -d "$1"; }
+out who '{"who":[{"id":"v0","name":"Phone"}],"asks":null}'; sleep 1.4; ok "while no page is open it does not even look" '[ ! -s $T/seen ]'; echo x > $T/opened; sleep 1; ok "and it hears when one is opened" 'grep -q v0 $T/seen'; out who '{"who":[],"asks":null}'; sleep 1.2; : > $T/seen
+out who '{"who":[],"asks":{"id":"n1","name":"Phone","digits":"4172"}}'; asks=$(page); ok "who asks to be let in does not show on the lock, and is not told that it is seen" '[ "$asks" = "$before" ] && [ ! -s $T/seen ]'
+out who '{"who":[{"id":"v1","name":"Phone"}],"asks":null}'; sleep 2.4; ok "tells the door that who looks stands on the screen, each second" '[ $(grep -cx "{\"do\":\"seen\",\"id\":\"v1\"}" $T/seen) -ge 2 ]'; out who '{"who":[],"asks":null}'
+echo "Unlock with your password within 5 minutes, or Phone stays outside" > $T/out/waits; waits=$(page); shut=$(gold); echo "Unlock with your password within 5 minutes, or nothing changes for Phone" > $T/out/waits; more=$(page); rm $T/out/waits; gone=$(page)
+ok "says what hangs on the password as long as root says so, in its words ($none, $shut)" '[ "$waits" != "$before" ] && [ $shut = $none ] && [ "$more" != "$waits" ] && [ "$more" != "$before" ] && [ "$gone" = "$before" ]'
+# the person left the laptop open for one device: that stands there all the time, and who looks or works now, each until when. The door is told "seen" only for what stands there. Only root writes left.json, and one that is over says nothing
+left() { printf '{"id":"n1","name":"Phone","window":%s,"thing":"%s","work":%s,"since":%s,"until":%s}' "${1:-7}" "${2:-Blender}" "${3:-false}" "$(late "${4:-5 seconds ago}")" "$(late "${5:-6 PM tomorrow}")"; }; put_out() { out left "$1"; }; does() { echo "{\"who\":[{\"id\":\"v${3:-3}\",\"device\":\"${4:-n1}\",\"name\":\"${5:-Phone}\",\"does\":\"$1\",\"thing\":\"$2\"}],\"asks\":null}"; }; says() { sleep 1.4; grep -a 'says: ' $T/lock.log | tail -1 | sed 's/.*says: //; s/\x1b\[[0-9;]*m//g'; }
+all='"all"'; put_out "$(left)"; open_=$(page); dull=$(gold); s1=$(says); put_out "$(left "$all" "the whole screen")"; s2=$(says); out who "$(does looks Blender)"; put_out "$(left)"; s3=$(says); bright=$(gold); [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/lock-looks.png
+ok "left open: says for whom, until when and what ($s1 / $s2)" '[ "$open_" != "$before" ] && [ "$s1" = "Left open for Phone until 6:00 PM, only Blender" ] && [ "$s2" = "Left open for Phone until 6:00 PM, everything" ]'
+used "Phone looks at Blender" visit >/dev/null; s4=$(says); used "Phone and 1 more are in this computer" visit >/dev/null; s5=$(says); used "" visit >/dev/null; put_out "$(left 7 Blender true)"; out who "$(does works Blender)"; s6=$(says); [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/lock-works.png; put_out "$(left "$all" "the whole screen" true)"; out who "$(does works "the whole screen")"; s7=$(says); out who "$(does works Blender)"; s8=$(says); used "Phone works in Blender. 1 more is in this computer" visit >/dev/null; s9=$(says); used "" visit >/dev/null
+ok "and who is in there now, once, with the gold mark ($s3 / $s6 / $s7, $dull, $bright)" '[ "$s3" = "Phone looks at Blender. Left open for it until 6:00 PM" ] && [ "$s4" = "$s3" ] && [ "$s5" = "$s3. Phone and 1 more are in this computer" ] && [ "$s6" = "Phone works in Blender. Left open for it until 6:00 PM" ] && [ "$s7" = "Phone works on the whole screen. Left open for it until 6:00 PM" ] && [ "$s8" = "$s6" ] && [ "$s9" = "$s6. 1 more is in this computer" ] && [ $dull = $none ] && [ $bright -gt $none ]'
+out who "$(does looks Blender 4 n2 Tablet)"; put_out "$(left)"; s1=$(says); out who '{"who":[],"asks":null}'; l=""; for a in "$(left 7 Blender false "5 seconds ago" "1 second ago")" "$(left 7 Blender false "1 hour")" '{' '[]' 'null' '{}'; do put_out "$a"; l="$l$(says)"; done; rm $T/out/left.json; s2=$(says)
+ok "another device is not that one, and what is over, not yet so or no such file says nothing" '[ "$s1" = "Left open for Phone until 6:00 PM, only Blender" ] && [ -z "$l$s2" ] && [ "$(page)" = "$before" ]'
+put_out "$(left)"; out who "$(does looks "")"; s1=$(says); echo "Unlock with your password" > $T/out/waits; out who "$(does looks Blender)"; s2=$(says); rm $T/opened; s3=$(says); ok "who has not chosen a window yet looks at this computer ($s1)" '[ "$s1" = "Phone looks at this computer. Left open for it until 6:00 PM" ]'
+ok "the page is closed: nothing of all that stays there ($s2 / $s3)" '[ "$s2" = "Phone looks at Blender. Left open for it until 6:00 PM" ] && [ -z "$s3" ] && [ "$(page)" = "$before" ]'; rm $T/out/{left.json,waits}; out who '{"who":[],"asks":null}'; echo x > $T/opened; sleep 1
+put_out "$(left)"; out who "$(does looks Blender)"; used "Phone looks at Blender" visit >/dev/null; sleep 1; l=""; for d in works looks works looks works looks; do w="Phone works in Blender"; [ $d = works ] || w="Phone looks at Blender"; out who "$(does $d Blender)"; printf %s "$w" > $T/used; mv $T/used $T/run/astrid-visit; sleep .27; s=$(grep -a 'says: ' $T/lock.log | tail -1 | sed 's/.*says: //; s/\x1b\[[0-9;]*m//g'); [ "$s" = "$w. Left open for it until 6:00 PM" ] || l="$l$s / "; done
+ok "one who begins to work, or stops, is named once from the first moment ($l)" '[ -z "$l" ]'; rm $T/out/left.json; out who '{"who":[],"asks":null}'; used "" visit >/dev/null; sleep 1; since=$(stat -c %y $T/run/astrid-locked)
+type wrong; ok "a wrong password keeps it locked" 'ask secure'
+kill -9 $(cat $T/lock.pid); sleep .3; systemctl; sleep 1.5; ok "the next process locks again by itself, and the time since when stays" 'ask secure && [ "$(stat -c %y $T/run/astrid-locked)" = "$since" ]'
+# an engine that has closed its socket leaves the file there
+may() (WAYLAND_DISPLAY=$1; eval "$(sed -n "/^ExecCondition=/{s///; s|%t|\$XDG_RUNTIME_DIR|; s|[^ ]*socat|${2:-&}|; p}" $os/units/user/astrid-lock.service)" 2>/dev/null); python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' $T/run/gone
+ok "it is started again while the engine listens, and not once that has gone" 'grep -q "^Restart=always" $os/units/user/astrid-lock.service && may $WAYLAND_DISPLAY && ! may gone'
+ok "also when what asks for the engine is not there, or cannot run" 'may $WAYLAND_DISPLAY /none/socat && may $WAYLAND_DISPLAY false'
+touch $T/slow; wtype -s 300 right -k Return -s 100; ask engage; sleep 1.5; rm $T/slow; ok "locked again while the right one is being checked: stays locked" 'ask secure'
+rm -f $T/dark; sleep 2.5; ok "nobody there: the screens go dark" 'grep -q power-off-monitors $T/dark'
+type right; ok "the right one opens, even without a folder for the count" '! ask secure && [ ! -s $T/run/astrid-locked ]'
+$T/lib/lock-now; touch $T/hangs; type right; sleep 5; rm $T/hangs; ok "also when root's part, which only listens, hangs" '! ask secure'
+out who '{"who":[{"id":"v2","name":"Phone"}]}'; sleep 2; out who '{"who":[]}'; ok "an open screen: the lock says no longer that somebody was seen" '! grep -q v2 $T/seen'
+chmod 700 $T/closed; $T/lib/lock-now; for i in 1 2 3 4 5; do type wrong; done; type right; ok "after five wrong ones also the right one waits" 'ask secure && [ -s $T/run/astrid-locked ]'
+rm $T/closed/tally/*; type right; ok "and opens later" '! ask secure'
+kill -9 $(cat $T/lock.pid)
+
+echo "The sign-in"
+cat > $T/greetd.py <<'P'
+import json, socket, struct, sys, time    # a small greetd. Its "cancel" takes a while, as the real one may, and the first right password ends in an error of its own
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); c = s.accept()[0]; f = c.makefile("rb"); signed = False; right = 0
+def say(**o): b = json.dumps(o).encode(); c.sendall(struct.pack("=I", len(b)) + b)
+while h := f.read(4):
+    m = json.loads(f.read(struct.unpack("=I", h)[0])); t = m["type"]; print(t, m.get("username") or m.get("cmd") or "", flush=True)
+    if t == "create_session": say(type="auth_message", auth_message_type="secret", auth_message="Password: ")
+    elif t == "post_auth_message_response":
+        ok = m["response"] == "right"; right += ok; signed = right == 2; say(type="success") if signed else say(type="error", error_type="error" if ok else "auth_error", description="")
+    elif t == "cancel_session": time.sleep(.3); say(type="success")
+    elif t == "start_session": say(type="success") if signed else say(type="error", error_type="error", description="not ready")
+P
+greet() { rm -f $T/run/astrid-up; timeout 18 qs -p $T/door/greet.qml >> $T/greet.log 2>&1 & g=$!; sleep 2; }
+greet; wait $g; ok "without greetd it gives up" '[ $? != 0 ]'
+sed -i "s|/usr/lib/astrid/uses|$T/lib/uses|" $T/door/greet.qml; printf '#!/bin/sh\nexec tail -n1 -F %s\n' $T/visits > $T/lib/uses; chmod +x $T/lib/uses; echo '{"visit":""}' > $T/visits
+fake systemctl 'echo "$@" > $T/ended'
+export GREETD_SOCK=$T/greetd.sock; greet; wtype -s 300 -k Tab -s 100 -k Return -s 100 -M shift -k Tab -m shift; ok "Restart by keyboard" 'grep -qx reboot $T/ended'
+type any; wait $g; r=$?; ok "a greetd that does not answer: gives up" '[ $r != 0 ] && [ $r != 124 ]'
+python3 $T/greetd.py $GREETD_SOCK > $T/said & jobs+=($!); sleep .3
+greet; ok "says that it is on the screen" '[ -s $T/run/astrid-up ]'
+look() { echo "{\"visit\":\"$1\",\"nobody\":\"$2\"}" >> $T/visits; sleep 1.3; grim -o HEADLESS-1 - | md5sum; }; before=$(look ""); on=$(look "studio-mac is signed in here"); after=$(look "")
+ok "says who is in here already" '[ "$on" != "$before" ] && [ "$after" = "$before" ]'
+none=$(gold); on=$(look "" "Everybody is out: somebody unknown"); shut=$(gold); both=$(look "studio-mac is signed in here" "Everybody is out: somebody unknown"); look "" >/dev/null; ok "and that nobody gets in ($none, $shut)" '[ "$on" != "$before" ] && [ "$both" != "$on" ] && [ $shut = $none ]'
+wtype -s 300 wrong -k Return -s 60 right -k Return -s 1500 right -k Return -s 300; wait $g; r=$?
+ok "a wrong password, at once the right one, an error, and once more: signed in" '[ $r = 0 ] && [ "$(cut -d_ -f1 $T/said | xargs)" = "create post cancel create post cancel create post start" ]'
+ok "the name comes from the list of accounts and is kept" 'grep -qx "create_session $(id -un)" $T/said && [ "$(cat $T/state/last)" = "$(id -un)" ]'
+
+echo "Brightness and the Line"
+echo enabled > $T/sys/panel/device/enabled; echo 96000 > $T/sys/panel/max_brightness; rm $T/fake/busctl; fake busctl 'echo $9 > $T/sys/$8/brightness'
+raw() { echo $1 > $T/sys/panel/brightness; $T/lib/light $2; cat $T/sys/panel/brightness; }
+ok "small steps in the dark, never black" '[ "$(for i in 96000 1115 960; do raw $i down; done | xargs)" = "86642 960 960" ] && [ $(raw 0 up) = 1115 ] && [ $(raw 9 0%) = 960 ]'
+$T/lib/light "5; x" 2>/dev/null; ok "refuses anything else" '[ $? = 2 ]'
+$T/lib/line state; ok "the Line is not there: quiet, and 1" '[ $? = 1 ]'
+mkdir $T/run/astrid; socat UNIX-LISTEN:$T/run/astrid/line.sock EXEC:'head -1' & sleep .2; ok "one command, whatever is in the words" '[ "$($T/lib/line ask "a
+stop" "*")" = "ask a stop *" ]'
+[ $bad = 0 ] && echo "All good" || { cat $T/lock.log $T/greet.log; exit 1; }

@@ -1,0 +1,5 @@
+# piece 1
+# says a: nothing can be picked out with [ ]
+root = Card("x", [a])
+p = Source("programs", {by: "net"})
+a = Stat("First", p.rows[0].name)

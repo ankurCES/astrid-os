@@ -1,0 +1,11 @@
+[Unit]
+Description=Ends what was left open for a device, before the laptop sleeps
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f /run/astrid-root/left.json
+# root/rootd.py sees that it is gone, and would end it after waking too, a moment late
+
+[Install]
+WantedBy=sleep.target

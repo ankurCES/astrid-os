@@ -1,0 +1,5 @@
+# piece 1
+# says a: value has to be one value, h.at is a point
+root = Card("x", [a])
+h = Source("here")
+a = Stat("Here", h.at)

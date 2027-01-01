@@ -1,0 +1,19 @@
+[Unit]
+Description=Where the person's own devices look in
+# "Let a device in" makes the first file, and then `tailscale serve` hands over to page.sock. The second is there after Escape was held
+ConditionPathExists=/etc/astrid/door
+ConditionPathExists=!/etc/astrid/nobody
+
+[Socket]
+# Root alone may call here: whoever could, could say that they are any device
+ListenStream=/run/astrid/door/page.sock
+# The shell, the lock screen, the eye and rootd
+ListenStream=/run/astrid/door/door.sock
+# The window engine, once the eye has called it: what a guest types goes there. Only root and the door can put a socket at this place, so whoever the engine finds here is the door
+ListenStream=/run/astrid/door/hand.sock
+SocketMode=0600
+ExecStartPost=/usr/bin/chown root:wheel /run/astrid/door/door.sock /run/astrid/door/hand.sock
+ExecStartPost=/usr/bin/chmod 0660 /run/astrid/door/door.sock /run/astrid/door/hand.sock
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+"""make-places 2025_Gaz_place_national.zip > places.txt
+Each US town in one line, from a file of the US Census Bureau (www2.census.gov, public domain): NAME/as it is typed/another way|STATE|LATITUDE|LONGITUDE|SQUARE MILES"""
+import csv, io, re, sys, zipfile
+from sources import plainly
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for r in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), 'utf-8-sig'), delimiter='|'):
+        r = {k.strip(): v.strip() for k, v in r.items()}; whole = re.sub(r' \(balance\)$', '', r['NAME']); n = whole if whole == 'Carson City' else re.sub(r' (city and borough|consolidated government|(unified|metro|metropolitan) government|urban county|municipality|corporation|comunidad|zona urbana|city|town|village|borough|CDP)$', '', whole)
+        n = re.sub(r'^Urban (?=Honolulu)|[/ -]Jefferson County$', '', n); ways = dict.fromkeys(map(plainly, (n, re.split('[-/]', n)[0] if r['LSAD'] in ('00', 'UC') else n, 'Saint' + n[3:] if n.startswith('St. ') else n, 'New York City' if n == 'New York' else n)))
+        print('/'.join([n.replace('/', '-'), *ways]), r['USPS'], *(f'{float(r[k]):.3f}' for k in ('INTPTLAT', 'INTPTLONG')), f'{float(r["ALAND_SQMI"]):.1f}', sep='|')

@@ -1,0 +1,1 @@
+<h1>8 GB</h1><script>const k=[];let n=0;function more(){try{for(let i=0;i<4;i++){const b=new Uint8Array(64<<20);b.fill(1+n%250);k.push(b);n+=64}if(n%512==0)say("has MB",n);if(n<8192)setTimeout(more,0);else say("HAS ALL 8 GB")}catch(e){say("stopped at MB",n,String(e))}}setTimeout(more,200)</script>

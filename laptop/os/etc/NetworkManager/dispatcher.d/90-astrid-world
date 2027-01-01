@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wi-Fi has just connected, so the system has just looked around: the best moment to read its list. As that user, since the folder is its own and root would follow a link there
+[ "$2" = up ] && [ -e "/sys/class/net/$1/phy80211" ] && [ -d /run/astrid/world ] && exec setpriv --reuid=astrid-world --regid=astrid-world --clear-groups touch /run/astrid/world/near
+exit 0

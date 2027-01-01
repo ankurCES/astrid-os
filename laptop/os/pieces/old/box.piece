@@ -1,0 +1,8 @@
+# piece 1
+root = Box("A box of the first version", {picture: p.first, use: c.use}, {save: Do("picture.save", {name: "Drawing"})})
+p = Source("files", {in: "~/Pictures", kind: "picture", sort: "new", top: 1})
+c = Source("cpu", {}, 5)
+--- page
+<style>canvas { width: 100% }</style>
+<canvas></canvas> <b data-from="use"></b> <button data-do="save">Save</button>
+<script>document.querySelector("canvas").getContext("2d").fillRect(0, 0, 9, 9)</script>

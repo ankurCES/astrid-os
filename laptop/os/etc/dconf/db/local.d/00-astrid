@@ -1,0 +1,8 @@
+[org/gnome/desktop/interface]
+color-scheme='prefer-dark'
+accent-color='yellow'
+font-name='Schibsted Grotesk 11'
+monospace-font-name='JetBrains Mono 11'
+
+[org/gnome/desktop/wm/preferences]
+button-layout=':'

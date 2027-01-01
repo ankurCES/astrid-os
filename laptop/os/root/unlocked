@@ -1,0 +1,4 @@
+#!/bin/sh
+# The PAM of the lock screen starts this with the password on its input, after it was right (etc/pam.d/astrid-lock). Root wants to see it only while a device waits to be let in, and compares it itself (rootd.py, enters). While the laptop is left open it hears that somebody is back, and no password
+if [ -e /run/astrid-root/waits ]; then w=$(/usr/bin/base64 -w0); elif [ -e /run/astrid-root/left.json ]; then w==; else exit 0; fi
+printf '{"do":"unlocked","with":"%s"}\n' "$w" | /usr/bin/timeout 3 /usr/bin/socat -u - UNIX-CONNECT:/run/astrid/root.sock

@@ -1,0 +1,6 @@
+# All Blenders without a window together. Without this, several at once took everything, and the kernel ended the desktop
+[Unit]
+Description=Renders
+[Slice]
+MemoryMax=60%
+MemorySwapMax=0

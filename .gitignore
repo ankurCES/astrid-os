@@ -74,3 +74,4 @@ __pycache__/
 
 # Made-up data for trying the desktop app (deck/demo.py)
 demo-data/
+laptop/out/

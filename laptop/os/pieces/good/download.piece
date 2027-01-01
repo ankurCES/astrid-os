@@ -1,0 +1,6 @@
+# piece 1
+root = Card("Download", [left, size])
+f = Source("files", {in: "~/Downloads", kind: "unfinished"})
+left = Stat("Under way", f.count)
+size = Table(f.rows, ["name", "size"])
+done = Alert("The download is done", f.count, "below", 1)

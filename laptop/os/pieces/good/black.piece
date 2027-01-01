@@ -1,0 +1,5 @@
+# piece 1
+root = Box("Black out", {picture: p.first}, {save: Do("picture.save", {name: "Blacked out"})})
+p = Source("files", {in: "~/Pictures/Screenshots", kind: "picture", sort: "new", top: 1})
+--- page
+<img data-from="picture" hidden><canvas></canvas><button data-do="save">Save</button>

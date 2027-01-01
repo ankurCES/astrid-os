@@ -1,0 +1,3 @@
+# piece 1
+# says root: number 1 in its list is not a part
+root = Card("x", [{part: "Button", label: "Yes"}])

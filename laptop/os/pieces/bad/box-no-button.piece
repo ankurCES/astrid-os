@@ -1,0 +1,6 @@
+# piece 1
+# says root: the page has no button for save: <button data-do="save">
+root = Box("Black out", {picture: p.first}, {save: Do("picture.save", {name: "Blacked out"})})
+p = Source("files", {in: "~/Pictures", kind: "picture", sort: "new", top: 1})
+--- page
+<img data-from="picture" hidden><canvas></canvas><button id="undo">Undo</button>

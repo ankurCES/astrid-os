@@ -1,0 +1,2 @@
+# the NVIDIA chip may sleep when no program uses it. About 9 W less on battery
+ACTION=="add|bind", SUBSYSTEM=="pci", DRIVERS=="nvidia", ATTR{power/control}="auto"

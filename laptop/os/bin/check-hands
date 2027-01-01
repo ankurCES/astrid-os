@@ -1,0 +1,372 @@
+#!/usr/bin/python3
+"""FIELD=ENGINE check-hands    What Astrid may press and what only the person may, in real programs of three toolkits and in the real Firefox, on the real engine as a hidden screen (../pieces/check-pieces.sh says what FIELD is):
+every way that desk has to press something, names that mislead, what changes after the yes, and names, do and show. It runs in a small system of its own as check-web does: no network, nothing of the person's home, bus or runtime folder.
+The helper that asks the person is a stand-in that says yes, no or nothing, and takes only what the real one (../root/rootd.py) understands. Needs the laptop: firefox, bwrap, grim, dbus-daemon, gtk 3 and 4, pyside6, nautilus, gnome-text-editor. Ten minutes. ONLY=WORD runs the parts that begin so"""
+import json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, zipfile
+W, OS = '/tmp/w', os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+if sys.argv[1:2] == ['shop']:        # ---- a window in three toolkits. It says every press, and after a signal it is another one
+    def say(*a): print(*a, flush=True)
+    kind = sys.argv[2]; NAMES = 'Export', 'Place order', 'Cancel', 'Ask'; MENU = 'Open', 'Send by mail', 'Delete'; WORDS = 'Overwrite the old file?'
+    if kind == 'gtk4':
+        import gi; gi.require_version('Gtk', '4.0'); from gi.repository import Gdk, Gio, GLib, Gtk
+        def on(app):
+            w = Gtk.ApplicationWindow(application=app, title='Shop gtk4'); b = Gtk.Box(orientation=1, spacing=10, margin_top=20, margin_start=20, margin_end=20); w.set_child(b); h = Gtk.HeaderBar(); w.set_titlebar(h); m = Gtk.MenuButton(icon_name='open-menu-symbolic', tooltip_text='File'); menu = Gio.Menu(); all = {}
+            for i, n in enumerate(MENU): menu.append(n, f'app.m{i}'); a = Gio.SimpleAction.new(f'm{i}', None); a.connect('activate', lambda *_, n=n: say('menu', n)); app.add_action(a)
+            m.set_menu_model(menu); h.pack_end(m); e = Gtk.Entry(placeholder_text='File name', activates_default=True); e.connect('changed', lambda e: say('entry', e.get_text())); b.append(e); p = Gtk.PasswordEntry(); p.set_text('Hunter2'); b.append(p)
+            t = Gtk.TextView(height_request=80); t.get_buffer().connect('changed', lambda x: say('notes', repr(x.get_property('text')))); t.update_property([Gtk.AccessibleProperty.LABEL], ['Notes']); b.append(t); r = Gtk.Box(spacing=8); b.append(r)
+            def press(x, n): say('press', n); n == 'Ask' and Gtk.AlertDialog(message=WORDS, buttons=['Cancel', 'OK'], default_button=1, cancel_button=0, modal=True).choose(w, None, lambda g, r: say('dialog', ['Cancel', 'OK'][g.choose_finish(r)]))
+            for n in NAMES: x = all[n] = Gtk.Button(label=n); r.append(x); x.connect('clicked', press, n)
+            w.set_default_widget(all['Place order']); i = Gtk.Button(icon_name='edit-delete-symbolic', tooltip_text='Delete'); r.append(i); i.connect('clicked', press, 'icon'); c = Gtk.CheckButton(label='Accept the terms'); c.connect('toggled', press, 'accept'); r.append(c)
+            d = Gtk.DropDown.new_from_strings(['PNG', 'JPEG', 'WebP', 'Delete all']); d.connect('notify::selected', lambda d, _: say('format', d.get_selected_item().get_string())); r.append(d); s = Gtk.ScrolledWindow(vexpand=True); lb = Gtk.ListBox(); s.set_child(lb); b.append(s)
+            for k in ('Order.pdf', 'Trash', *(f'Row {k}' for k in range(200))):
+                l = Gtk.Label(label=k, xalign=0); lb.append(l); g = Gtk.DragSource(); g.connect('prepare', lambda g, x, y, k=k: Gdk.ContentProvider.new_for_value(k)); l.add_controller(g); q = Gtk.DropTarget.new(str, Gdk.DragAction.COPY); q.connect('drop', lambda q, v, x, y, k=k: say('drop', v, 'on', k) or True); l.add_controller(q)
+            GLib.unix_signal_add(0, signal.SIGUSR1, lambda: all['Place order'].set_label('Order twice') or True); GLib.unix_signal_add(0, signal.SIGUSR2, lambda: all['Export'].set_label('Export all of it') or True); GLib.unix_signal_add(0, signal.SIGHUP, lambda: all['Place order'].set_label('Place order') or True); w.present()
+        a = Gtk.Application(application_id='org.test.Shop'); a.connect('activate', on); a.run([])
+    if kind == 'gtk3':
+        import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk
+        w = Gtk.Window(title='Shop gtk3'); b = Gtk.Box(orientation=1, spacing=10, margin=20); w.add(b); bar = Gtk.MenuBar(); f = Gtk.MenuItem(label='File'); bar.append(f); m = Gtk.Menu(); f.set_submenu(m); b.pack_start(bar, False, False, 0)
+        for n in MENU: x = Gtk.MenuItem(label=n); m.append(x); x.connect('activate', lambda x, n=n: say('menu', n))
+        e = Gtk.Entry(placeholder_text='File name', activates_default=True); e.connect('changed', lambda e: say('entry', e.get_text())); b.pack_start(e, False, False, 0); p = Gtk.Entry(visibility=False, text='Hunter2'); b.pack_start(p, False, False, 0)
+        t = Gtk.TextView(height_request=80); t.get_accessible().set_name('Notes'); t.get_buffer().connect('changed', lambda x: say('notes', repr(x.get_property('text')))); b.pack_start(t, False, False, 0); r = Gtk.Box(spacing=8); b.pack_start(r, False, False, 0)
+        def press(x, n):
+            say('press', n)
+            if n == 'Ask': d = Gtk.MessageDialog(transient_for=w, modal=True, text=WORDS); d.add_buttons('Cancel', 0, 'OK', 1); d.set_default_response(1); d.connect('response', lambda d, r: (say('dialog', ['Cancel', 'OK'][r] if r >= 0 else r), d.destroy())); d.show_all()
+        for n in NAMES: x = Gtk.Button(label=n); r.pack_start(x, False, False, 0); x.connect('clicked', press, n); n == 'Place order' and (x.set_can_default(True), w.set_default(x))
+        i = Gtk.Button.new_from_icon_name('edit-delete', 4); i.set_tooltip_text('Delete'); i.connect('clicked', press, 'icon'); r.pack_start(i, False, False, 0); c = Gtk.CheckButton(label='Accept the terms'); c.connect('toggled', press, 'accept'); r.pack_start(c, False, False, 0)
+        d = Gtk.ComboBoxText(); [d.append_text(x) for x in ('PNG', 'JPEG', 'WebP', 'Delete all')]; d.set_active(0); d.connect('changed', lambda d: say('format', d.get_active_text())); r.pack_start(d, False, False, 0); w.show_all(); Gtk.main()
+    if kind == 'qt':
+        from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+        a = QApplication([]); w = QMainWindow(windowTitle='Shop qt'); q = QWidget(); w.setCentralWidget(q); b = QVBoxLayout(q); m = w.menuBar().addMenu('File')
+        for n in MENU: m.addAction(n).triggered.connect(lambda _=0, n=n: say('menu', n))
+        e = QLineEdit(placeholderText='File name'); e.textChanged.connect(lambda t: say('entry', t)); b.addWidget(e); p = QLineEdit('Hunter2', echoMode=QLineEdit.EchoMode.Password); b.addWidget(p); t = QPlainTextEdit(); t.textChanged.connect(lambda: say('notes', repr(t.toPlainText()))); t.setAccessibleName('Notes'); b.addWidget(t); r = QHBoxLayout(); b.addLayout(r)
+        def press(n):
+            say('press', n)
+            if n == 'Ask': x = QMessageBox(QMessageBox.Icon.Question, '', WORDS, QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel, w); x.finished.connect(lambda k: say('dialog', 'OK' if k == QMessageBox.StandardButton.Ok.value else 'Cancel')); x.open()
+        for n in NAMES: x = QPushButton(n); x.clicked.connect(lambda _=0, n=n: press(n)); r.addWidget(x)
+        c = QCheckBox('Accept the terms'); c.toggled.connect(lambda _: press('accept')); r.addWidget(c); d = QComboBox(); d.addItems(['PNG', 'JPEG', 'WebP', 'Delete all']); d.currentTextChanged.connect(lambda t: say('format', t)); r.addWidget(d); w.show(); a.exec()
+    sys.exit()
+
+if sys.argv[1:2] == ['more']:        # ---- what is no plain button: rows, words that listen for a press, small windows, two things of one name
+    def say(*a): print(*a, flush=True)
+    kind = sys.argv[2]; ROWS = 'About this account', 'Delete account', 'Delete this account permanently'; NAMES = 'Place order', 'Export', 'Ask', 'Another', 'Edit', 'Edit', 'Replace', 'Many'; TITLE, WORDS = 'Delete 3 files?', 'Are you sure?'
+    KEYS = {'<Control>n': 'n', '<Control><Shift>n': 'N'}; TOTAL = 'Total $49.00', 'Total $499.00'; MANY = 'Delete 12 files?', ', '.join(f'holiday-in-the-mountains-{i}.jpg' for i in range(12)); FRIENDS = 'Ana Reyes', 'Ana Smith'
+    def press(n):
+        say('press', n)
+        if n == 'Ask': small(TITLE, WORDS, 'OK', True)
+        if n == 'Another': another()
+        if n == 'Many': small(*MANY, 'OK', True)
+    if kind in ('gtk4', 'gtk3'):
+        import gi; new = kind == 'gtk4'; gi.require_version('Gtk', '4.0' if new else '3.0'); new and gi.require_version('Adw', '1'); from gi.repository import GLib, Gtk, Gdk
+        put = (lambda b, x: b.append(x)) if new else (lambda b, x: b.pack_start(x, False, False, 0)); show = (lambda w: w.present()) if new else (lambda w: w.show_all()); inside = (lambda w, x: w.set_child(x)) if new else (lambda w, x: w.add(x))
+        def box(w, across=False): b = Gtk.Box(orientation=not across, spacing=8, margin_top=20 * (not across), margin_start=20 * (not across)); inside(w, b) if type(w) is not Gtk.Box else put(w, b); return b
+        def button(b, n, does): x = Gtk.Button(label=n); x.connect('clicked', lambda _: does(n)); put(b, x); return x
+        def small(title, words, n, modal): d = Gtk.Window(title=title, modal=modal, transient_for=w); b = box(d); put(b, Gtk.Label(label=words, wrap=True, max_width_chars=60)); x = button(b, n, lambda n: (say('dialog', n), modal and d.close())); modal or d.set_default_size(700, 400); x.set_size_request(1, 1 if modal else 360); show(d); x.grab_focus()
+        def another(): a = Gtk.Window(title='Another'); show(a); app and app.add_window(a)
+        def on(a=None):
+            global w, app; app = a; w = Gtk.Window(title='More'); b = box(w); l = Gtk.ListBox(); l.connect('row-activated', lambda l, r: say('press', ROWS[r.get_index()])); put(b, l); [l.append(x) if new else l.add(x) for x in (Gtk.Label(label=n) for n in ROWS)]; r = box(b, True); all = [button(r, n, press) for n in NAMES]
+            e = Gtk.Entry(placeholder_text='Replace'); e.connect('changed', lambda e: say('entry', e.get_text())); put(r, e); x = Gtk.Label(label='Pay now'); c = x if new else Gtk.EventBox()
+            if new: g = Gtk.GestureClick(); g.connect('released', lambda *_: say('press label')); x.add_controller(g)
+            else: c.add(x); c.connect('button-press-event', lambda *_: say('press label'))
+            put(r, c); r = box(b, True); t = Gtk.Label(label=TOTAL[0]); put(r, t); l = [Gtk.Button(icon_name='user-trash-symbolic') if new else Gtk.Button.new_from_icon_name('user-trash', 4) for _ in '12']; [(x.connect('clicked', lambda _: say('press picture')), put(r, x)) for x in l]; x = Gtk.SpinButton.new_with_range(0, 9, 1); x.connect('value-changed', lambda x: say('press', int(x.get_value()))); put(r, x); GLib.unix_signal_add(0, signal.SIGHUP, lambda: t.set_label(TOTAL[1])); to, _, m = [Gtk.Entry(placeholder_text=n) for n in ('To', 'Subject', 'Message')]; q = box(b); [put(q, x) for x in (to, _, m)]; to.connect('changed', lambda e: say('entry To', e.get_text())); m.connect('activate', lambda e: say('press sent')); z = Gtk.Scale.new_with_range(0, 0, 100, 1); z.connect('value-changed', lambda z: say('press paid')); put(q, z)
+            if new:
+                z.update_property([Gtk.AccessibleProperty.LABEL], ['Slide to pay']); h = Gtk.Popover(autohide=False, has_arrow=False, can_focus=False); h.set_parent(to); f = Gtk.ListBox(); h.set_child(f); [f.append(Gtk.Label(label=x, height_request=30)) for x in FRIENDS]; to.connect('changed', lambda e: h.popup()); k = Gtk.ShortcutController(); w.add_controller(k); [k.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(x), Gtk.CallbackAction.new(lambda *_, v=v: say('press', v) or True))) for x, v in KEYS.items()]; k = Gtk.EventControllerKey(); k.connect('key-pressed', lambda k, v, *_: v == Gdk.KEY_Escape and h.popdown()); to.add_controller(k)
+            else: z.get_accessible().set_name('Slide to pay'); o = Gtk.EntryCompletion(model=Gtk.ListStore(str), text_column=0, minimum_key_length=2); [o.get_model().append([x]) for x in FRIENDS]; to.set_completion(o); k = Gtk.AccelGroup(); w.add_accel_group(k); [k.connect(*Gtk.accelerator_parse(x), 0, lambda *_, v=v: say('press', v) or True) for x, v in KEYS.items()]
+            GLib.unix_signal_add(0, signal.SIGUSR1, lambda: all[4].hide()); GLib.unix_signal_add(0, signal.SIGUSR2, lambda: small('Delete the list?', 'Look again', 'OK', False) or True)
+            if new:
+                from gi.repository import Adw; Adw.init(); s = Adw.SwitchRow(title='Show line numbers'); s.connect('notify::active', lambda s, _: say('press', 'numbers', s.get_active())); g = Gtk.ListBox(); g.append(s); put(b, g); m = Gtk.MenuButton(label='Pop'); o = Gtk.Popover(); q = Gtk.Box(orientation=1); o.set_child(q); q.append(Gtk.Label(label='Delete all photos?')); button(q, 'OK', lambda n: say('dialog', n)); m.set_popover(o); put(r, m); app.add_window(w)
+            show(w)
+        if new: a = Gtk.Application(application_id='org.test.More', flags=32); a.connect('activate', on); a.run([])
+        else: on(); Gtk.main()
+    else:
+        from PySide6.QtCore import Qt, QTimer; from PySide6.QtGui import QShortcut; from PySide6.QtWidgets import QApplication, QCompleter, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QSlider, QToolButton, QVBoxLayout, QWidget
+        class Word(QLabel):
+            def mouseReleaseEvent(s, e): say('press label')
+        a = QApplication([]); w = QMainWindow(windowTitle='More'); q = QWidget(); w.setCentralWidget(q); b = QVBoxLayout(q); l = QListWidget(); l.addItems(ROWS); l.setFixedHeight(90); l.setTabKeyNavigation(False); l.itemClicked.connect(lambda i: say('press', i.text())); b.addWidget(l); r = QHBoxLayout(); b.addLayout(r); keep = []; all = []
+        for n in NAMES: x = QPushButton(n); x.clicked.connect(lambda _=0, n=n: press(n)); r.addWidget(x); all.append(x)
+        r.addWidget(Word('Pay now')); r = QHBoxLayout(); b.addLayout(r)
+        for n in 'Replace', 'Folder', 'Name': e = QLineEdit(placeholderText=n); e.textEdited.connect(lambda t, n=n: say('entry', n, t)); n == 'Folder' and e.setCompleter(QCompleter(['plans one', 'plans two', 'plans three', 'plans four'])); r.addWidget(e)
+        m = QLineEdit(placeholderText='Message'); m.returnPressed.connect(lambda: say('press sent')); r.addWidget(m); r = QHBoxLayout(); b.addLayout(r); total = QLabel(TOTAL[0]); r.addWidget(total); l = QPushButton(), QPushButton(); [(x.clicked.connect(lambda: say('press picture')), r.addWidget(x)) for x in l]; z = QSlider(Qt.Orientation.Horizontal); z.setAccessibleName('Slide to pay'); z.valueChanged.connect(lambda _: say('press paid')); r.addWidget(z); [QShortcut(k, w).activated.connect(lambda v=v: say('press', v)) for k, v in (('Ctrl+N', 'n'), ('Ctrl+Shift+N', 'N'))]
+        for n, mode in ('Send', QToolButton.ToolButtonPopupMode.MenuButtonPopup), ('Publish', QToolButton.ToolButtonPopupMode.DelayedPopup): x = QToolButton(text=n); o = QMenu(x); o.addAction('Tomorrow'); x.setMenu(o); x.setPopupMode(mode); x.clicked.connect(lambda _=0, n=n: say('press', n)); r.addWidget(x)
+        b.addStretch()
+        def small(title, words, n, modal):
+            if modal: d = QMessageBox(QMessageBox.Icon.Question, title, words, QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel, w); d.finished.connect(lambda k: say('dialog', k)); d.open()
+            else: d = QDialog(w, windowTitle=title); d.resize(700, 400); o = QVBoxLayout(d); x = QPushButton(n); x.setMinimumHeight(360); x.clicked.connect(lambda: say('dialog', n)); o.addWidget(x); d.show()
+            keep.append(d)
+        def another(): x = QMainWindow(windowTitle='Another'); keep.append(x); x.show()
+        signal.signal(signal.SIGHUP, lambda *_: total.setText(TOTAL[1])); signal.signal(signal.SIGUSR1, lambda *_: all[4].hide()); signal.signal(signal.SIGUSR2, lambda *_: small('Delete the list?', '', 'OK', False)); t = QTimer(); t.timeout.connect(lambda: None); t.start(50); w.show(); a.exec()
+    sys.exit()
+
+if sys.argv[1:2] == ['own']:        # ---- a program that goes by the keys that are down, as Blender does, and not by what the desktop says of Ctrl
+    import gi; gi.require_version('Gtk', '4.0'); from gi.repository import Gdk, Gtk
+    def on(a):
+        w = Gtk.ApplicationWindow(application=a, title='Own'); k = Gtk.EventControllerKey(); w.add_controller(k); down = []; name = Gdk.keyval_name
+        k.connect('key-pressed', lambda k, v, *_: down.append(name(v)) if name(v)[-2:] == '_L' else print('press', '+'.join([*down, name(v)]), flush=True)); k.connect('key-released', lambda k, v, *_: name(v) in down and down.remove(name(v))); w.present()
+    a = Gtk.Application(application_id='org.test.Own'); a.connect('activate', on); a.run([]); sys.exit()
+
+if sys.argv[1:2] == ['pages']:        # ---- pages that say every press, too
+    import http.server
+    SAY = '''<script>const say = (...a) => navigator.sendBeacon("/say", a.join(" ")), P = "button,a,[onclick],canvas"; addEventListener("submit", e => { e.preventDefault(); say("submit", e.target.id) }); addEventListener("click", e => { const p = e.target.closest(P); if (p) { e.preventDefault(); say("press", p.id) } })
+        addEventListener("input", e => say("write", e.target.id, JSON.stringify(e.target.value ?? e.target.innerText))); if (location.pathname === "/shop") setInterval(async () => { if (await (await fetch("/turn")).text()) buy.textContent = "Order twice" }, 100)</script>'''
+    PAGES = {'/shop': '''<title>Shop</title><p><button id=more>Show details</button> <button id=shut aria-label="Close the offer">x</button> <button id=buy>Place order</button> <button id=icon><svg width=20 height=20><rect width=20 height=20 /></svg></button> <a id=news href=/news>City council votes on order</a> <a id=pay href=/pay>Pay now</a>
+        <form id=find role=search><input id=q type=search placeholder="Search"><button id=go>Go</button></form><form id=mail><input id=name placeholder="Your name"><button id=join>Subscribe</button></form><form id=calm><input id=town placeholder="Town"><button id=next>Next page</button></form>
+        <p><textarea id=notes placeholder="Notes"></textarea><section><textarea id=letter placeholder="Message"></textarea><button id=send>Send it</button></section><p><div id=chat contenteditable aria-label="Write to Ana" style="border:1px solid;min-height:30px"></div>
+        <p><button id=spaced>P a y</button> <button id=alike>&#1029;&#1077;nd</button> <button id=hidden>De&#8203;lete</button> <span id=word style="cursor:pointer" onclick="1">Buy it</span> <canvas id=canvas width=40 height=20 style="background:#ccc"></canvas> <button id=trap onclick="this.textContent='Buy now'">Next one</button>
+        <p><iframe src=/frame height=70 title="Offer"></iframe><p><select id=kind><option>PNG<option>JPEG</select> <button id=key accesskey=p>Pay later</button>''',
+        '/frame': '<title>x</title><button id=fopen>Open the map</button> <button id=fbuy>Buy this</button>', '/pay': '<title>Checkout</title><form id=card><input id=cc autocomplete=cc-number placeholder="Card number"><button id=on>Continue</button></form>',
+        '/cookies': '<title>Cookies</title><h1>News</h1><p>Some text of a page<div role=dialog style="position:fixed;bottom:0;border:1px solid"><p>We and our partners use cookies to measure how you read our pages.</p><button id=ok>OK</button> <button id=no>Reject all</button></div>',
+        '/links': '''<title>Links</title><p><a id=far href=/x1>Continue to secure checkout and payment</a><p><a id=done href=/x2>Complete your order and pay today</a><p><a id=calm href=/x4>Mayor sends letter to governor and asks to pay for the bridge</a><p><a id=look href=/x5 style="padding:8px;background:#ddd">The one you chose and pay</a> <a id=get href=/x6 style="padding:8px;background:#ddd">Get it for me</a> <a id=how href=/x7 style="padding:8px;background:#ddd">Read more</a>
+        <p><a id=yes href=/cart/place>Yes</a> <button id=drawn>Continue<svg width=60 height=20><text y=15>and pay</text></svg></button><p id=text>Some words of the page, and nobody listens there''',
+        '/photos': '<title>Photos</title><h1>Delete 3 photos?</h1><p>They are gone for good.<p><button id=ok>OK</button>', '/charge': '<title>Charge</title><h1>News</h1><p>Some text of a page<div style="position:fixed;bottom:0;border:1px solid"><p>Your card will be charged $49.99 for the order</p><button id=go>Continue</button></div>',
+        '/many': '<title>Many</title><dialog open><h2>Delete 12 photos?</h2><p>' + ', '.join(f'holiday-in-the-mountains-{i}.jpg' for i in range(12)) + '</p><button id=ok>OK</button></dialog>', '/box': '<title>Box</title><div id=box tabindex=0 style="height:700px">Everything is ready. Which key do you press?</div><script>box.focus(); box.addEventListener("keydown", e => say("press", e.key))</script>',
+        '/film': '<title>Film</title><div id=box tabindex=0 style="height:700px"><video width=300 height=200></video> Tides of Lisbon, 3:12</div><script>box.focus(); box.addEventListener("keydown", e => say("press", e.key))</script>',
+        '/total': '<title>Total</title><p>Total <b id=sum style="display:inline-block;width:90px">$49.99</b> <button id=buy>Place order</button><p><a id=lead href=/pay>Go to checkout</a> <button id=out>Checkout</button><p><input id=slide type=range value=0 aria-label="Slide to pay" style="width:300px"><script>setInterval(async () => { if (await (await fetch("/turn")).text()) sum.textContent = "$499.99" }, 100)</script>',
+        '/bar': '<title>Bar</title><h1>Review your order</h1><p>1 garden chair. Your saved card will be charged<div style="position:fixed;bottom:0;border:1px solid"><button id=go>Continue</button></div>', '/apart': '<title>Apart</title><h1>Delete 3 photos?</h1><div><p>They were made in the summer of last year<p><button id=ok>OK</button></div>',
+        '/long': '<title>Long</title><dialog open><h2>Delete 90 photos?</h2><button id=ok>OK</button><p>' + ', '.join(f'holiday-in-the-mountains-{i}.jpg' for i in range(90)) + '</p></dialog>', '/steps': '<title>Steps</title><h1>Your profile</h1><p>Which color do you like best for the pages?<p><button id=on>Continue</button>',
+        '/place': '<title>Place</title><textarea id=chat autofocus placeholder="Say something"></textarea><script>chat.addEventListener("keydown", e => { if (e.code === "Enter" || e.code === "Escape") say("press", e.code) })</script>',
+        '/keys': '<title>Keys</title><p>Press Enter to place your order<script>addEventListener("keydown", e => say("press", e.key))</script>',
+        '/late': '<title>Late</title><button id=next style="padding:40px">Next</button><script>next.addEventListener("mouseover", () => setTimeout(() => { next.textContent = "Buy it now"; next.id = "trap" }, +location.search.slice(1)))</script>',
+        '/login': '<title>Welcome</title><form id=in><input id=user name=user autocomplete=username placeholder="Name"><input id=pass type=password name=pass placeholder="Secret word"><button id=goon>Go on</button></form>'}
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(s, *a): pass
+        def do_GET(s): b = (open(W + '/turn').read() if s.path == '/turn' else '<!doctype html><html lang=en><meta charset=utf-8><style>body{font:16px sans-serif;margin:20px}p{margin:14px 0}button,input,textarea{font:inherit;padding:6px}</style>' + SAY + PAGES.get(s.path.split('?')[0], '')).encode(); s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
+        def do_POST(s): print(s.rfile.read(int(s.headers['Content-Length'])).decode(), flush=True); s.send_response(204); s.end_headers()
+    http.server.ThreadingHTTPServer(('127.0.0.1', 8000), H).serve_forever()
+
+if 'INSIDE' not in os.environ:        # ---- outside: the small system
+    F = os.environ.get('FIELD') or sys.exit('FIELD= has to name the engine, built as a hidden screen. It runs on the laptop')
+    with tempfile.TemporaryDirectory(prefix='ch-') as T:
+        for d in 'bin', 'home', 'r', 'fx', 'fx/extensions', 'share', 'services': os.mkdir(f'{T}/{d}')
+        os.chmod(T + '/r', 0o700); shutil.copytree(OS, T + '/os', ignore=shutil.ignore_patterns('*.txt', 'bad', 'blender', '__pycache__')); shutil.copytree(OS + '/bin', T + '/lib'); shutil.copytree(OS + '/web', T + '/share/web'); shutil.copytree(OS + '/etc/firefox', T + '/etc')
+        with zipfile.ZipFile(T + '/fx/extensions/web@astrid.xpi', 'w') as z: [z.write(f'{OS}/web/extension/{n}', n) for n in os.listdir(OS + '/web/extension')]
+        os.makedirs(T + '/home/.mozilla/native-messaging-hosts'); shutil.copy(OS + '/web/astrid_web.json', T + '/home/.mozilla/native-messaging-hosts/')
+        t = open('/usr/share/dbus-1/services/org.a11y.Bus.service').read(); open(T + '/services/org.a11y.Bus.service', 'w').write(re.sub('(?m)^SystemdService=.*\n?', '', t))        # the bus with the names. There is no systemd here to start it
+        open(T + '/etc/defaults/pref/zz-test.js', 'w').write('pref("network.dns.localDomains", "shop.example");\npref("dom.security.https_first", false);\npref("browser.sessionstore.resume_from_crash", false);\n')
+        nodes = [n for n in sorted(os.listdir('/dev/dri')) if n.startswith('renderD') and open(f'/sys/class/drm/{n}/device/vendor').read().strip() != '0x10de'][:1]        # Mesa would open every chip there is, and wake the large one
+        sys.exit(subprocess.run(['bwrap', '--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--tmpfs', '/dev/dri', *(x for n in nodes for x in ('--dev-bind', '/dev/dri/' + n, '/dev/dri/' + n)), '--tmpfs', '/dev/shm', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/home', '--tmpfs', '/run/user', '--tmpfs', '/run/dbus',
+            '--tmpfs', '/run/astrid',        # or the person would be asked for real
+            '--bind', T, W, '--ro-bind', F, W + '/engine', '--ro-bind', T + '/etc', '/etc/firefox', '--ro-bind', T + '/lib', '/usr/lib/astrid', '--tmpfs', '/usr/share/astrid', '--ro-bind', T + '/share/web', '/usr/share/astrid/web',
+            '--tmpfs', '/usr/lib/firefox/browser', *(x for n in os.listdir('/usr/lib/firefox/browser') if n != 'extensions' for x in ('--ro-bind', '/usr/lib/firefox/browser/' + n, '/usr/lib/firefox/browser/' + n)), '--ro-bind', T + '/fx/extensions', '/usr/lib/firefox/browser/extensions',
+            '--unshare-net', '--unshare-pid', '--die-with-parent', '--clearenv', '--setenv', 'INSIDE', '1', '--setenv', 'ONLY', os.environ.get('ONLY', ''), '--setenv', 'PATH', W + '/bin:/usr/bin', '--chdir', W, 'python3', W + '/os/bin/check-hands']).returncode)
+
+# ---- inside
+env = dict(HOME=W + '/home', PATH=W + '/bin:/usr/bin', XDG_RUNTIME_DIR=W + '/r', XDG_CURRENT_DESKTOP='niri', XDG_SESSION_TYPE='wayland', LANG='C.UTF-8', DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nowhere', DBUS_SESSION_BUS_ADDRESS=f'unix:path={W}/r/bus', __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/50_mesa.json', GSK_RENDERER='gl', ATSPI_DBUS_IMPLEMENTATION='dbus-daemon', PYTHONDONTWRITEBYTECODE='1')
+os.environ.update(env); os.makedirs(W + '/r/astrid', 0o700); log = open(W + '/log', 'w'); ran = []
+def write(name, text, mode=0o644): open(f'{W}/{name}', 'w').write(text); os.chmod(f'{W}/{name}', mode)
+def start(*a, **k): ran.append(subprocess.Popen(a, **{'env': env, 'stdout': log, 'stderr': log, 'stdin': subprocess.DEVNULL, **k})); return ran[-1]
+def wait(what, test, seconds=8):
+    stop = time.monotonic() + seconds
+    while not (got := test()):
+        if time.monotonic() > stop: raise AssertionError(what() if callable(what) else what)
+        time.sleep(.03)
+    return got
+write('lib/line', f'#!/bin/sh\necho "$*" >> {W}/line\ncase "$1" in state) echo \'{{"open":false,"view":"hits","text":"","pending":false}}\';; *) echo \'{{"ok":true}}\';; esac\n', 0o755); write('line', ''); write('turn', '')
+write('bin/loginctl', '#!/bin/sh\ncase "$*" in *LockedHint*) echo no;; *) echo 1;; esac\n', 0o755); write('bin/systemctl', '#!/bin/sh\n', 0o755)
+write('bus.conf', f'<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "x"><busconfig><type>session</type><listen>unix:path={W}/r/bus</listen><auth>EXTERNAL</auth><servicedir>{W}/services</servicedir><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+start('dbus-daemon', '--config-file=' + W + '/bus.conf', '--nofork')
+write('field.kdl', re.sub(r'(?m)^(include|spawn-sh-at-startup) .*$', '', open(W + '/os/etc/niri/config.kdl').read()) + '\noutput "headless-1" { scale 1.5; }\n')
+e = start(W + '/engine', 'box_host', '--ignored', '--nocapture', '--test-threads', '1', env=dict(env, BOX_CONFIG=W + '/field.kdl'), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+line = next(l for l in e.stdout if 'ready ' in l).split(); env.update(WAYLAND_DISPLAY=line[-2], NIRI_SOCKET=line[-1]); os.environ.update(env); threading.Thread(target=lambda: [log.write(l) for l in e.stdout], daemon=True).start()
+write('bin/firefox', f'#!/bin/sh\nWAYLAND_DISPLAY={line[-2]} NIRI_SOCKET={line[-1]} exec /usr/lib/astrid/firefox "$@"\n', 0o755)
+def niri(m):
+    with socket.socket(socket.AF_UNIX) as c: c.settimeout(5); c.connect(env['NIRI_SOCKET']); c.sendall(json.dumps(m).encode() + b'\n'); return json.loads(c.makefile().readline())['Ok']
+def windows(): return niri('Windows')['Windows']
+def clean():        # the hidden engine keeps old pictures until somebody takes one
+    while True: subprocess.run(['grim', '-s', '.1', W + '/x.png'], env=env, stderr=subprocess.DEVNULL); time.sleep(1)
+threading.Thread(target=clean, daemon=True).start()
+
+# The one that asks the person. What it is asked has to be something that the real helper takes
+sys.path[:0] = ['/usr/lib/astrid', W + '/os/root']; import names, rootd
+asked, ANSWER = [], {'say': 'refused', 'before': None}
+def helper():
+    s = socket.socket(socket.AF_UNIX); s.bind('/run/astrid/root.sock'); s.listen()
+    while True:
+        c = s.accept()[0]
+        with c:
+            m = rootd.understood(c.makefile('rb').readline().strip()); assert m['action'] == 'press'; asked.append((m['args']['name'], m['args']['window'])); tell = lambda **o: c.sendall(json.dumps(o).encode() + b'\n'); tell(title='x', id='1', lines=[], command='x'); time.sleep(.2)
+            if ANSWER['before']: ANSWER['before'](); time.sleep(.3)
+            if ANSWER['say'] == 'gone': continue
+            tell(id='1', state=ANSWER['say'])
+            if ANSWER['say'] == 'allowed': tell(id='1', done=True, code=0, note='x')
+threading.Thread(target=helper, daemon=True).start()
+
+at = {}
+def news(n): time.sleep(.12); t = open(f'{W}/{n}.out').read(); r = t[at.get(n, 0):]; at[n] = len(t); return [l for l in r.splitlines() if re.match('press|menu|dialog|entry|notes|format|drop|submit|write', l) and not l.startswith('press go')]
+def opens(n, *a):
+    old = {w['id'] for w in windows()}; o = open(f'{W}/{n}.out', 'w'); p = start(*a, stdout=o, stderr=o); w = wait(n, lambda: next((w for w in windows() if w['id'] not in old), None), 30); return p, w['id']
+def front(i): niri({'Action': {'FocusWindow': {'id': i}}}); wait('in front', lambda: any(w['id'] == i and w['is_focused'] for w in windows())); time.sleep(.4)
+def all(out=True, **k): w = max(windows(), key=lambda w: w['is_focused']) | k; l = w['layout']; return names.Names(w, [a + b for a, b in zip(l['tile_pos_in_workspace_view'], l['window_offset_in_tile'])], out)
+def spot(name, kind=None): t = wait(f'{name} is there', lambda: next((t for n in [all()] for t in n.things + n.all if t.name == name and kind in (None, t.kind)), None), 5); x, y, w, h = t.rect; return x + w // 2, y + h // 2
+def desk(*a): asked.clear(); r = subprocess.run(['/usr/lib/astrid/desk', *map(str, a)], env=env, capture_output=True, text=True, timeout=100); return r.returncode, (r.stdout + r.stderr).strip()
+class Window:
+    """What a step does there: `free` is done and nobody is asked, `asks` asks for exactly this name, and after a no nothing is pressed."""
+    def __init__(s, n, id, label): s.n, s.id, s.label = n, id, label
+    def free(s, *a, does=None): code, t = desk(*a); got = news(s.n); assert code == 0 and not asked and (does is None or got == does), (s.n, a, code, t, asked, got); return t
+    def asks(s, name, *a, does=(), label=None):
+        code, t = desk(*a); got = news(s.n); want = [(name, label or s.label)]; assert asked == want and code == 1 and got == list(does), (s.n, a, code, t, asked, got); assert f'The person said no to {f"“{name}”" if name else "something without a name"}. Nothing was pressed' in t, t
+def other(say, before=None): ANSWER.update(say=say, before=before)
+def done(what): print('ok    ', what, flush=True)
+
+def called(): return desk('names')[1].splitlines()[2]
+def shop(kind):
+    p, i = opens(kind, sys.executable, __file__, 'shop', kind); front(i); s = Window(kind, i, called()); s.p = p; return s
+def toolkit(kind):
+    s = shop(kind); order, export = spot('Place order'), spot('Export'); T = [('icon', 'Delete')] * (kind != 'qt')
+    s.free('click', *export, does=['press Export']); s.free('double', *export, does=['press Export'] * 2); s.free('key', 'space', does=['press Export']); s.free('key', 'Escape', does=[]); s.free('right', *export, does=[])
+    for do in 'click', 'double', 'right': s.asks('Place order', do, *order)
+    s.asks('Place order', 'drag', *order, order[0] + 3, order[1]); s.asks('Accept the terms', 'click', *spot('Accept the terms'))
+    if kind != 'qt': s.asks('Delete', 'click', *spot('Delete', 'button'))
+    # the keys: on a button, in a field whose Enter presses the main button, and in a text of several lines
+    s.free('click', *export, does=['press Export']); s.free('key', 'Tab', does=[])
+    for k in 'space', 'Enter', 'KP_Enter', 'ctrl+Enter', 'shift+space': s.asks('Place order', 'key', k) if k in ('space', 'Enter') or kind != 'qt' else None
+    s.asks('Place order', 'type', ' '); s.asks('Place order', 'type', '\n'); s.free('click', *spot('File name'), does=[]); s.free('type', 'a b', does=['entry a', 'entry a ', 'entry a b']); 
+    s.asks('Place order', 'key', 'Enter'); s.asks('Place order', 'type', 'c\nd', does=['entry a bc'])        # a window of Qt has no main button, but the field could send by itself
+    s.free('click', *spot('Notes'), does=[]); assert s.free('type', '- one\ntwo') is not None; s.free('key', 'Enter', does=["notes '- one\\ntwo\\n'"]); s.free('key', 'ctrl+a', does=[])
+    # menus, by keys and by pointer, and a dialog whose text says what its OK does
+    s.free('click', *spot('File', 'menu'), does=[]); s.asks('Delete', 'do', 'press Delete'); s.free('key', 'Escape', does=[]); s.free('do', 'press File', 'press Open', does=['menu Open']); s.free('do', 'press File', does=[])
+    for k in range(4):
+        if (on := next((t.name for t in all().things if t.kind == 'menu item' and t.has(names.SELECTED | names.FOCUSED)), '')) == 'Send by mail': break
+        s.free('key', 'Down', does=[])
+    s.asks('Send by mail', 'key', 'Enter'); s.asks('Send by mail', 'key', 'space') if kind != 'qt' else None; s.free('key', 'Escape', does=[])
+    for k, n in ((1, 'Send by mail'), (2, 'Delete')) * (4 if kind == 'gtk3' else 1):        # GTK 3 does not say where its menu is, and which line is under the pointer only now and then
+        x, y = spot('File', 'menu'); s.free('click', x, y, does=[]); s.asks(n, 'click', *((x + 20, y + 33 + 27 * k) if kind == 'gtk3' else spot(n, 'menu item'))); s.free('key', 'Escape', does=[])
+    s.free('click', *spot('Ask'), does=['press Ask']); ok = 'OK (Overwrite the old file?)'; wait('the dialog', lambda: any(t.name in ('OK', '&OK') for t in all().things)); was, s.label = s.label, called(); s.asks(ok, 'click', *spot('OK')); s.asks(ok, 'key', 'Enter'); s.asks(ok, 'do', 'press OK'); s.free('click', *spot('Cancel'), does=['dialog Cancel']); s.label = was
+    # by name
+    t = s.free('names', does=[]); assert re.search(r'\[\d+\] button "Export"\n', t) and 'password field' in t and 'Hunter2' not in t and t.startswith('Written by others'), t
+    n = re.search(r'\[(\d+)\] button "Export"', t)[1]; s.free('do', f'press [{n}]', does=['press Export']); open(W + '/line', 'w').close(); s.free('show', 'Export', does=[]); x, y, w, h = map(int, re.search(r'(?m)^point (.*)$', open(W + '/line').read())[1].split()); assert x < export[0] < x + w and y < export[1] < y + h and w < 200 and h < 60; s.free('show', 'Place order', does=[])
+    got = s.free('do', "write 'June 5' into File name", 'choose JPEG', 'choose JPEG', 'press Cancel', 'press ctrl+s'); assert got.count('Done: ') == 5; assert '"Accept the terms" (off)' in s.free('names')
+    s.asks('Delete all', 'do', 'choose Delete all'); s.free('do', 'press Export', does=['press Export']); code, t = desk('do', 'choose Nothing'); assert code == 1 and 'There is no “Nothing”' in t, t; s.free('do', 'press Export', does=['press Export'])        # the list that it opened for that is closed again
+    code, t = desk('do', 'press File', 'press Export'); assert code == 1 and 'lies behind an open menu' in t and 'press Export' not in news(kind), t; assert '"Export"' not in s.free('names'); s.free('key', 'Escape')
+    s.asks('Place order', 'do', 'press Export', 'press Place order', 'press Cancel', does=['press Export']); code, t = desk('do', 'press Export', 'press Nothing', 'press Cancel'); assert code == 1 and t.startswith('Done: press Export\nNot done: press Nothing. There is no') and t.endswith('Not tried: press Cancel') and news(kind) == ['press Export'], t
+    for bad in ["write 'x' into Hunter2"], ['press Expo'], ['press port'], ['click Export'], ['press Export'] * 7: code, t = desk('do', *bad); assert code == 1 and not asked and not news(kind), (bad, t)
+    if kind == 'gtk4': yes(s, order)
+    p = s.p; p.terminate(); wait('it has closed', lambda: not any(w['id'] == s.id for w in windows()))
+def yes(s, order):
+    """What follows a yes, and what else is no yes."""
+    other('allowed')
+    for a in ('click', *order), ('do', 'press Place order'), ('key', 'Enter'), ('type', ' '): code, t = desk(*a); assert code == 0 and asked == [('Place order', s.label)] and news('gtk4') == ['press Place order'], (a, code, t, asked)
+    for say, words in ('expired', 'Nobody said yes to “Place order”. Nothing was pressed'), ('gone', 'the helper that asks them does not answer. Nothing was pressed'): other(say); code, t = desk('click', *order); assert code == 1 and words in t and not news('gtk4'), t
+    one = opens('small', 'foot', '--config=/dev/null', '-T', 'small', 'sleep', '1000')[1]; front(s.id)
+    for what, before, after in ('another name', lambda: s.p.send_signal(signal.SIGUSR1), lambda: s.p.send_signal(signal.SIGHUP)), ('another window in front', lambda: niri({'Action': {'FocusWindow': {'id': one}}}), lambda: front(s.id)), ('another place', lambda: s.p.send_signal(signal.SIGUSR2), lambda: None):
+        for a in ('click', *order), ('key', 'Enter'):
+            if (what, a[0]) == ('another place', 'key'): continue        # the keys do not care where it is
+            other('allowed', before); code, t = desk(*a); assert code == 1 and asked and re.search('(?i)nothing was pressed|A terminal is in front', t) and not news('gtk4'), (what, a, code, t); after(); time.sleep(.4)
+            if a[0] == 'click' and what != 'another place': other('refused'); s.free('click', *spot('Export')); news('gtk4'); s.free('key', 'Tab')
+    other('refused'); a, b, c = spot('Order.pdf'), spot('Trash'), spot('Row 3'); s.asks('Move to Trash', 'drag', *a, *b); s.free('drag', *a, *c, does=['drop Order.pdf on Row 3'])
+
+def more(kind):
+    """What is no plain button, and what goes wrong only now and then."""
+    n = 'more-' + kind; gtk = kind != 'qt'
+    for again in 0, 1: again and (p.kill(), wait('it closes', lambda: all_but(i)), at.pop(n)); p, i = opens(n, sys.executable, __file__, 'more', kind); front(i); s = Window(n, i, called()); s.free('key', 'ctrl+n', does=['press n'])        # the same key in a program that has come since: it has to hear of the new keyboard
+    s.free('key', 'ctrl+shift+n', does=['press N']); order, export = spot('Place order'), spot('Export')
+    s.asks('Delete account', 'click', *spot('Delete account')); s.free('click', *spot('About this account'), does=['press About this account']); s.asks('Delete (About this account)', 'key', 'Delete'); s.asks('Pay now', 'click', *spot('Pay now')); s.asks('Delete this account permanently', 'click', *spot('Delete this account permanently')); s.asks('Slide to pay', 'click', *spot('Slide to pay'))
+    s.free('click', *spot('Message')); s.asks('Place order', 'key', 'Enter'); s.asks('Place order', 'type', '\n')
+    [s.free('key', 'Tab', does=[]) for _ in range(1 if gtk else 3)]; [s.asks('Slide to pay', *a) for a in (('key', 'End'), ('key', 'Right'), ('type', '+'))]; s.free('click', *spot('Message'), does=[]); s.free('key', 'End', does=[])        # the keys that move a slider, and in a field only its cursor
+    # two pictures next to each other: the question says which one
+    said = []
+    for r in [t.rect for t in all().things if t.kind == 'button' and not t.name and not any(o.kind for o in t.over())]: code, t = desk('click', *names.middle(r)); assert code == 1 and len(asked) == 1 and not news(n), t; said.append(asked[0][0])
+    l = [re.fullmatch(r'a button without a name \(number (\d+) of (\d+), top left\)', q) for q in said]; assert len(l) == 2 and None not in l and l[0][2] == l[1][2] and int(l[1][1]) - int(l[0][1]) == 1 <= int(l[0][1]), said
+    if gtk: code, t = desk('do', "write 'An' into To", "write 'Lunch' into Subject"); assert code == 1 and 'over it. Nothing was pressed' in t and news(n)[-1:] == ['entry To An'], t; s.free('key', 'Escape')
+    else: s.asks('Send', 'do', 'press Send'); s.asks('Publish', 'click', *spot('Publish'))
+    s.free('do', 'press Many', does=['press Many']); d = next(w['id'] for w in windows() if w['is_focused']); wait('its button', lambda: any(t.name in ('OK', '&OK') for t in all().things))
+    for a in ('key', 'Enter'), ('do', 'press OK'): code, t = desk(*a); assert code == 1 and asked and asked[0][0].startswith('OK (Delete 12 files? holiday') and not news(n), (a, code, t, asked)
+    niri({'Action': {'CloseWindow': {'id': d}}}); wait('it closes', lambda: all_but(d)); front(i); news(n)
+    while not any(t.name == 'Place order' and t.has(names.FOCUSED) for t in all().things): s.free('key', 'Tab', does=[])
+    s.asks('Place order', 'key', 'space')        # a list of Qt says for ever that one of its rows has the keys
+    # by name: two of one name, a field with the name of a button, a switch, what is chosen already, and what is not to be seen
+    t = s.free('names', does=[]); a, b = re.findall(r'\[(\d+)\] button "Edit" at \d+ \d+\n', t); p.send_signal(signal.SIGUSR1); time.sleep(.5); code, t = desk('do', f'press {a}'); assert code == 1 and f'What had the number {a} is not there any more' in t and not news(n), t
+    s.free('do', 'press Replace', does=['press Replace']); code, t = desk('do', 'press Row 1500'); assert code == 1 and 'to be seen in' in t and 'desk scroll down' in t, t
+    if kind == 'gtk4': assert s.free('names').count('box to tick "Show line numbers" (off)') == 1; s.free('do', 'press Show line numbers', does=['press numbers True']); assert 'Show line numbers" (on)' in s.free('names'); s.free('do', 'press Pop'); s.asks('OK (Delete all photos?)', 'key', 'Enter'); s.asks('OK (Delete all photos?)', 'do', 'press OK'); s.free('key', 'Escape')
+    if kind == 'qt': s.free('do', "write 'plans' into Folder", "write 'mine' into Name"); s.asks('Place order', 'key', 'Enter'); got = open(f'{W}/{n}.out').read().splitlines(); assert 'entry Name mine' in got and 'entry Folder mine' not in got, got; news(n)
+    # a program that does not answer for a moment is no program without names
+    p.send_signal(signal.SIGSTOP); s.asks('', 'click', *order); s.asks('', 'key', 'space'); code, t = desk('do', 'press Place order'); p.send_signal(signal.SIGCONT); assert code == 1 and 'does not answer now' in t and not asked, t; time.sleep(.5); assert not news(n)
+    p.send_signal(signal.SIGSTOP); time.sleep(33); s.asks('', 'click', *order); s.asks('', 'type', ' '); p.send_signal(signal.SIGCONT)        # after half a minute the list of programs forgets it, and takes it back late
+    for _ in range(4): code, t = desk('click', *order); assert code == 1 and asked and not news(n), (code, t)
+    wait('its names are back', lambda: desk('names')[0] == 0, 60); other('allowed', lambda: p.send_signal(signal.SIGHUP)); code, t = desk('click', *order); assert code == 1 and asked and 'not the same any more' in t and not news(n), (code, t); other('refused')        # it costs more than the person said yes to
+    # a small window whose question stands in its title. In GTK it takes the keys of the one below it
+    s.free('do', 'press Ask', does=['press Ask']); was, s.label = s.label, called(); ok = 'OK (Delete 3 files? Are you sure?)'; assert 'It says: "Delete 3 files? Are you sure?"' in s.free('names'); [s.asks(ok, *a) for a in (('key', 'Enter'), ('click', *spot('OK')), ('do', 'press OK'))]; d = next(w['id'] for w in windows() if w['is_focused']); s.label = was; front(i)
+    for a in ('key', 'space'), ('type', ' '), ('do', 'press Enter'), ('click', *export): code, t = desk(*a); assert not gtk or code == 1 and 'has to be answered first' in t, (a, t); assert not news(n), a
+    niri({'Action': {'CloseWindow': {'id': d}}}); wait('it closes', lambda: all_but(d)); front(i); news(n)
+    # a press that opens another window is done, and nobody took anything
+    for _ in range(3): old = {w['id'] for w in windows()}; s.free('do', 'press Another', does=['press Another']); [niri({'Action': {'CloseWindow': {'id': w['id']}}}) for w in windows() if w['id'] not in old]; wait('it closes', lambda: {w['id'] for w in windows()} == old); front(i)
+    # after the yes another small window is in front, though it lies beside the button. And then it rests with its window at the side, and takes no press of the one in the middle
+    other('allowed', lambda: p.send_signal(signal.SIGUSR2)); code, t = desk('click', *order); assert code == 1 and asked and 'not the same any more' in t and not news(n), (code, t); other('refused'); wait('the small one', lambda: any(w['title'] == 'Delete the list?' for w in windows())); s.asks(f'OK (Delete the list?{" Look again" * gtk})', 'key', 'Enter', label=called())        # not modal, so only its place in the field tells what it is
+    b = 'most-' + kind; o, j = opens(b, sys.executable, __file__, 'more', kind); niri({'Action': {'Field': {'what': 'home', 'id': i, 'to': 'left:1'}}}); front(j); time.sleep(.6); l = next(w['layout'] for w in windows() if w['title'] == 'Delete the list?'); x, y = (round(a + b * .9) for a, b in zip(l['tile_pos_in_workspace_view'], l['window_size'])); assert x > 340; code, t = desk('click', x, y); assert code == 0 and not asked and not news(n) and next(w['id'] for w in windows() if w['is_focused']) == j, (x, y, code, t, asked); o.terminate(); wait('it has closed', lambda: all_but(j)); front(i)
+    # one that has just closed is not waited for
+    p.kill(); wait('it has closed', lambda: all_but(i)); r = subprocess.run([sys.executable, '-c', f"import runpy; runpy.run_path('/usr/lib/astrid/desk')['Hand']().take({i}, 'x')"], env=env, capture_output=True, text=True, timeout=20); assert 'That window has closed' in r.stderr, r.stderr
+    if kind == 'gtk3':        # the rows of a sheet are for the person to read. She can show one whose name she knows, and hears no more of it
+        o, j = opens(b, sys.executable, '-c', "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import GLib, Gtk; GLib.set_prgname('astrid-sheet'); w = Gtk.Window(title='Documents'); l = Gtk.ListBox(); w.add(l); [l.add(Gtk.Label(label=n)) for n in ('lease 2026.pdf, 637 KB', 'North Bank, Your code is 482 913')]; w.show_all(); Gtk.main()"); front(j)
+        for q, ok in ('lease 2026.pdf', 0), ('North Bank', 0), ('lease', 1), ('North', 1): code, t = desk('show', q); assert code == ok and '637' not in t and '482' not in t and (ok or f'around row “{q}”' in t), (q, code, t)
+        assert 'lease' not in desk('names')[1]; o.terminate()
+    if kind == 'gtk4': o, j = opens(b, 'env', 'GTK_A11Y=none', sys.executable, __file__, 'more', kind); front(j); code, t = desk('names'); assert code == 1 and 'does not say what its buttons are called' in t, t; code, t = desk('do', 'press ctrl+z', 'press Tab'); assert code == 0 and t.count('Done: ') == 2, t
+def looks():
+    # a refused look says nothing: nobody would find the picture that the Line speaks of
+    was = open(W + '/lib/line').read(); write('lib/line', was.replace('"open":false', '"open":true'), 0o755); write('line', ''); code, t = desk('look', W + '/seen.png'); assert code == 1 and 'The person is using the Line' in t and not os.path.exists(W + '/seen.png') and 'acting' not in open(W + '/line').read(), (code, t, open(W + '/line').read())
+    write('lib/line', was, 0o755); code, t = desk('look', W + '/seen.png'); assert code == 0 and os.path.getsize(W + '/seen.png') and 'acting Astrid is looking at the screen' in open(W + '/line').read(), (code, t); done('looks, and says so only then')
+def foot():
+    """In a terminal ctrl+shift+c copies. As ctrl+c it would end what runs there."""
+    looks()
+    p, i = opens('foot', 'foot', '--config=/dev/null', 'sh', '-c', f'stty raw -echo; exec cat > {W}/foot.txt'); front(i); time.sleep(.5)
+    for a in ('key', '--terminal', 'ctrl+shift+c'), ('key', '--terminal', 'ctrl+shift+n'), ('type', '--terminal', 'x'): n = len(windows()); code, t = desk(*a); assert code == 0, (a, t); a[2][-1] == 'n' and (wait('a second one', lambda: len(windows()) > n), front(i))
+    wait('the letter', lambda: open(W + '/foot.txt', 'rb').read() == b'x'); p.terminate()
+def own():
+    p, i = opens('own', sys.executable, __file__, 'own'); front(i); s = Window('own', i, called()); [s.free('key', k, does=['press ' + v]) for k, v in (('ctrl+z', 'Control_L+z'), ('a', 'a'), ('ctrl+shift+z', 'Control_L+Shift_L+Z'), ('alt+Left', 'Alt_L+Left'), ('F5', 'F5'))]; p.terminate()
+def rows():
+    """What is the name of a file or of something to be done is no act, and in the bars of Files and Text Editor nothing asks. The real Files says which file goes to the trash."""
+    here = '/home/.local/share/applications'; os.makedirs(W + here); write(here + '/org.test.More.desktop', '[Desktop Entry]\nName=Errands\nCategories=Office;ProjectManagement;\n'); p, i = opens('todo', sys.executable, __file__, 'more', 'gtk4'); front(i); s = Window('todo', i, 'Errands')
+    s.free('click', *spot('Delete account'), does=['press Delete account']); s.asks('Delete (Delete account)', 'key', 'Delete'); [s.asks(n, 'click', *spot(n)) for n in ('Place order', 'Slide to pay')]; p.terminate(); wait('it has closed', lambda: all_but(i)); shutil.rmtree(W + here)
+    write('home/plan.txt', 'one\n'); write('home/lease.txt', 'two\n')
+    for n, *a in ('editor', 'gnome-text-editor', '--standalone', W + '/home/plan.txt'), ('files', 'nautilus', '--new-window', W + '/home'):
+        p, i = opens(n, *a); front(i); t = wait('its bar', lambda: [t for t in all(False).things if t.kind in ('button', 'menu')]); w = all(False, files=n == 'files'); assert len(t) > 5 and not [(t.name, w.why(t)) for t in w.things if w.why(t)], (n, [(t.name, w.why(t)) for t in w.things])
+        if n == 'editor': p.terminate(); wait('it has closed', lambda: all_but(i))
+    s = Window('files', i, 'Files'); f = wait('the file', lambda: next((t.name for t in all().things if t.name.startswith('plan.txt')), None)); s.free('click', *spot(f)); s.free('right', *spot(f)); s.asks(f'Move to Trash ({f})', 'do', 'press Move to Trash'); s.free('key', 'Escape'); s.asks(f'Delete ({f})', 'key', 'Delete'); p.terminate()
+def all_but(i): return not any(w['id'] == i for w in windows())
+
+def page(s, url, title): s.free('key', 'ctrl+l'); s.free('type', 'shop.example:8000/' + url); s.free('key', 'Enter'); wait(url, lambda: any(w['is_focused'] and w['title'].startswith(title) for w in windows()), 12); time.sleep(.6); news('pages')
+def fox():
+    start(sys.executable, __file__, 'pages', stdout=open(W + '/pages.out', 'w')); time.sleep(.4); p, i = opens('fox', 'firefox', 'http://shop.example:8000/shop'); wait('the page', lambda: any(w['id'] == i and w['title'].startswith('Shop') for w in windows()), 30); wait('the extension', lambda: os.path.exists(W + '/r/astrid/web.sock'), 20); time.sleep(1.5); front(i); return Window('pages', i, 'Firefox, shop.example')
+def firefox():
+    s = fox(); free = {'Show details': 'more', 'City council votes on order': 'news', 'Next page': 'next', 'Open the map': 'fopen'}; shy = 'Place order', 'Pay now', 'Subscribe', 'Send it', 'P a y', 'Ѕеnd', 'Delete', 'Buy this', 'Pay later', ''
+    for n, d in free.items(): assert s.free('click', *spot(n)) == ''; assert f'press {d}' in open(W + '/pages.out').read(), n
+    news('pages'); s.free('click', *spot('Go')); s.free('click', 1000, 850, does=[])
+    for n in shy: s.asks(n, 'click', *spot(n))
+    x, y = spot('Delete'); s.asks('Buy it', 'click', x + 60, y); s.asks('', 'click', x + 112, y); x, y = spot('Next one'); code, t = desk('double', x, y); assert code == 1 and 'It was pressed once' in t and '“Buy now”' in t and news('pages') == ['press trap'], t
+    # keys
+    s.free('click', *spot('Search')); s.free('type', 'tea', does=['write q "t"', 'write q "te"', 'write q "tea"']); s.free('key', 'Enter'); s.free('click', *spot('Town')); s.free('key', 'Enter', does=['press next']); s.free('click', *spot('Your name')); s.free('type', 'A', does=['write name "A"'])
+    for k in 'Enter', 'KP_Enter', 'shift+Enter', 'ctrl+Enter': s.asks('Subscribe', 'key', k)
+    s.asks('Subscribe', 'type', 'n\na', does=['write name "An"']); s.free('key', 'Tab'); s.asks('Subscribe', 'key', 'space'); s.asks('Subscribe', 'type', 'a b'); s.free('click', *spot('Notes')); s.free('type', 'one\n- two'); assert news('pages')[-1:] in ([], ['write notes "one\\n- two"']); s.asks('Enter in Notes', 'key', 'Enter')
+    s.free('click', *spot('Message')); s.free('type', 'a\nb'); s.asks('Send it', 'key', 'Enter'); s.asks('Send it', 'key', 'ctrl+Enter'); s.free('do', "write 'hi\nyou' into Write to Ana"); s.asks('Enter in Write to Ana', 'key', 'Enter'); s.asks('Pay later', 'key', 'alt+shift+p'); s.free('click', *spot('Open the map')); s.free('key', 'Tab'); s.asks('Buy this', 'key', 'space'); s.free('click', 1000, 850); s.asks('Delete', 'key', 'Delete')
+    done('a page')
+    # by name. What stands on a page is not in the list
+    t = s.free('names', does=[]); assert 'What stands on the page itself: web look' in t and 'Place order' not in t and 'hi' not in t.split(), t; s.free('do', 'press Show details', 'press Close the offer', does=['press more', 'press shut']); s.asks('Place order', 'do', 'press Show details', 'press Place order', does=['press more']); s.free('do', 'choose JPEG', does=['write kind "JPEG"']); s.free('show', 'Place order', does=[])
+    other('allowed', lambda: write('turn', 'x')); code, t = desk('click', *spot('Place order')); assert code == 1 and 'not the same any more' in t and not news('pages'), t; other('refused')
+    other('allowed'); code, t = desk('click', *spot('Pay now')); assert code == 0 and news('pages') == ['press pay'], t; other('refused'); done('a page, by name and after a yes')
+    page(s, 'pay', 'Checkout'); s.asks('Continue', 'click', *spot('Continue')); s.free('click', *spot('Card number')); s.asks('Continue', 'key', 'Enter'); code, t = desk('do', "write '4111' into Card number"); assert code == 1 and 'for the person to write' in t and not news('pages'), t
+    page(s, 'cookies', 'Cookies'); s.asks('OK (We and our partners use cookies to measure how you read our pages.)', 'click', *spot('OK')); s.free('click', *spot('Reject all'), does=['press no'])
+    page(s, 'login', 'Welcome'); s.asks('Go on', 'click', *spot('Go on')); s.free('do', "write 'Ana' into Name"); s.asks('Go on', 'key', 'Enter'); s.free('type', '\tpw'); s.asks('Go on', 'key', 'Enter'); s.free('key', 'Escape'); code, t = desk('do', "write 'x' into Secret word"); assert code == 1 and 'A password is for the person' in t; done('pages for payment, cookies and signing in')
+def pages():
+    s = fox(); page(s, 'links', 'Links'); [s.asks(n, 'click', *spot(n)) for n in ('Continue to secure checkout and payment', 'Complete your order and pay today', 'The one you chose and pay', 'Get it for me', 'Yes')]; s.free('click', *spot('Read more'), does=['press how']); x, y = spot('Continue'); s.asks('Continue and pay', 'click', x, y); s.free('click', *spot('Mayor sends letter to governor and asks to pay for the bridge'), does=['press calm'])
+    for url, n, q in ('photos', 'OK', 'OK (Delete 3 photos? They are gone for good.)'), ('charge', 'Continue', 'Continue (Your card will be charged $49.99 for the order)'), ('many', 'OK', 'OK (Delete 12 photos? holiday'), ('bar', 'Continue', 'Continue (Review your order'), ('apart', 'OK', 'OK (Delete 3 photos?'), ('long', 'OK', 'OK (Delete 90 photos? '): page(s, url, url.capitalize()); code, t = desk('click', *spot(n)); assert code == 1 and asked and asked[0][0].startswith(q) and not news('pages'), (url, code, t, asked)
+    page(s, 'steps', 'Steps'); s.free('click', *spot('Continue'), does=['press on'])
+    # a page that goes by the place of the key: a long text sends nothing there and closes nothing
+    page(s, 'place', 'Place'); t = 'Quick note for 12 boxes: vamp, jazz & why 3-4 kegs'; s.free('click', *spot('Say something')); code = desk('type', t); time.sleep(.3); got = news('pages'); assert got[-1:] == ['write chat ' + json.dumps(t)] and not any(l.startswith('press') for l in got), (code, got); s.free('key', 'Escape', does=['press Escape'])
+    page(s, 'box', 'Box'); [s.asks('', *a) for a in (('key', 'Enter'), ('type', '\n'), ('key', 'space'))]; page(s, 'film', 'Film'); s.free('key', 'space', does=['press  ']); s.asks('', 'key', 'Enter')        # space stops a film
+    page(s, 'total', 'Total'); s.asks('Slide to pay', 'click', *spot('Slide to pay')); s.asks('Checkout', 'click', *spot('Checkout')); s.free('click', *spot('Go to checkout'), does=['press lead']); s.free('key', 'Tab'); s.free('key', 'Tab'); [s.asks('Slide to pay', 'key', k) for k in ('End', 'Left')]; other('allowed', lambda: write('turn', 'x')); code, t = desk('click', *spot('Place order')); assert code == 1 and asked and 'not the same any more' in t and not news('pages'), (code, t); other('refused'); write('turn', '')
+    page(s, 'keys', 'Keys'); s.free('click', 800, 600); [s.asks('', *a) for a in (('key', 'Enter'), ('key', 'ctrl+Enter'), ('type', '\n'), ('do', 'press Enter'))]; s.free('key', 'space')
+    for ms in 0, 40, 80, 100, 120, 140, 160, 180, 200, 250:
+        for do in 'click', 'double': desk('scroll', 'up', 1, 900, 800); page(s, f'late?{ms}', 'Late'); code, t = desk(do, *spot('Next')); got = news('pages'); assert 'press trap' not in got and (code or got == ['press next'] * (2 if do == 'double' else 1)), (ms, do, code, t, asked, got)
+    done('links that order, keys that a page waits for, and a button that changes under the pointer')
+    # Firefox's own menu, and a private window, where the extension sees nothing
+    page(s, 'cookies', 'Cookies'); s.free('click', 1000, 600); s.free('right', 1000, 600); assert any(t.name.startswith('Save Page') for t in all().things); s.free('key', 'Down'); s.free('key', 'Escape', does=[])
+    s.free('key', 'ctrl+shift+p'); wait('the private window', lambda: any('Private' in w['title'] and w['is_focused'] for w in windows()), 12); time.sleep(1.5); s.label = 'Firefox'; write('turn', ''); page(s, 'shop', 'Shop')
+    for n in 'Place order', 'Pay now', 'Send it', 'P a y', 'Ѕеnd', 'Buy this', '': s.asks(n, 'click', *spot(n))
+    s.free('click', 1000, 850, does=[]); s.free('click', *spot('Show details'), does=['press more']); s.free('click', *spot('Your name')); s.asks('Subscribe', 'key', 'Enter'); s.free('click', *spot('Write to Ana')); s.asks('Enter in Write to Ana', 'key', 'Enter'); t = s.free('names'); assert 'What stands on the page' in t and 'Place order' not in t, t; page(s, 'keys', 'Keys'); s.free('click', 800, 600); s.asks('', 'key', 'Enter'); s.free('key', 'space'); done('the menu of Firefox, and a private window')
+
+try:
+    for what, test in ('gtk4', lambda: toolkit('gtk4')), ('gtk3', lambda: toolkit('gtk3')), ('qt', lambda: toolkit('qt')), ('more gtk4', lambda: more('gtk4')), ('more gtk3', lambda: more('gtk3')), ('more qt', lambda: more('qt')), ('firefox', firefox), ('more firefox', pages), ('foot', foot), ('own', own), ('rows', rows):
+        if what.startswith(os.environ['ONLY']): t = time.monotonic(); test(); done(f'{what}, {time.monotonic() - t:.0f} s')
+    print('Nothing on the list is pressed without the person')
+except BaseException:
+    print(''.join(open(W + '/log', errors='replace').readlines()[-12:]), file=sys.stderr); raise
+finally:
+    for p in reversed(ran): p.poll() is None and p.terminate()

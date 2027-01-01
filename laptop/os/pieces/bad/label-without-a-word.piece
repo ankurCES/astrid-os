@@ -1,0 +1,5 @@
+# piece 1
+# says ok: label needs a word, such as "Router"
+root = Card("Is it me or them", [ok])
+r = Source("reach", {host: "router"}, 10)
+ok = State("", r.ok, "ok", "no")

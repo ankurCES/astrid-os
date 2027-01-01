@@ -1,0 +1,1 @@
+{ "name": "astrid_web", "description": "Tabs, downloads and pages for the Line and for Astrid", "path": "/usr/share/astrid/web/host.py", "type": "stdio", "allowed_extensions": ["web@astrid"] }

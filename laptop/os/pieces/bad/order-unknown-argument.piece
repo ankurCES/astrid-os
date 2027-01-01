@@ -1,0 +1,4 @@
+# piece 1
+# says a: media.play takes no command
+root = Card("x", [a])
+a = Button("F", Do("media.play", {command: "x"}))

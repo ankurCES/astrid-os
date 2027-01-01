@@ -1,0 +1,9 @@
+# piece 1
+root = Card("Disk", [now, used, large])
+d = Source("disk", {}, 60)
+now = Row([free, all])
+free = Stat("Free", d.free)
+all = Stat("In all", d.total)
+used = Progress("Used", d.used, d.total)
+f = Source("files", {in: "~/Downloads", sort: "large", top: 8})
+large = Table(f.rows, ["name", "size", "changed"], Do("file.trash", {file: row.file}))

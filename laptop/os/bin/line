@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sends its words to the Line and prints the answer. A line break in them would start a second command
+nl='
+'
+set -f; IFS=$nl; set -- $*; IFS=' '
+case $* in toggle|stop|free*) t=3;; *) t=1;; esac
+a=$(printf '%s\n' "$*" | socat -t$t - "UNIX-CONNECT:$XDG_RUNTIME_DIR/astrid/line.sock" 2>/dev/null) || exit 1
+# A word that the Line does not know, or could not do, counts as no answer: `line term || foot` has to open one either way
+if [ "$a" ]; then printf '%s\n' "$a"; case $a in '{"error"'*) exit 1;; esac
+# These come from keys, where nobody reads that it failed. A shell that is there and says nothing for 3 s hangs: it is ended, and systemd starts it again
+elif [ $t = 3 ]; then systemctl --user kill -s KILL astrid-shell; exit 1; else exit 1; fi

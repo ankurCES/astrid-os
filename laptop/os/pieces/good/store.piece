@@ -1,0 +1,3 @@
+# piece 1
+root = Card("Store", [items])
+items = List("To buy", ["milk", "eggs", "coffee"])

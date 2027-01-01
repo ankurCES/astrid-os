@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Astrid OS concept</title>
+<style>
+@font-face{font-family:Grotesk;src:url(../../deck/fonts/SchibstedGrotesk.ttf);font-weight:400 900}
+@font-face{font-family:Mono;src:url(../../deck/fonts/JetBrainsMono-Regular.ttf);font-weight:100 800}
+:root{--ink:#f2f1ee;--soft:#9b9aa3;--faint:#55545e;--ground:#070709;--sheet:#111116;--raise:#1a1a21;--edge:#26262f;--gold:#d8b56a;--good:#5fe08f;--blue:#8fb0ff;--rose:#f07a9a;--glide:.52s cubic-bezier(.2,.9,.25,1)}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:var(--ground);color:var(--ink);font:15px/1.5 Grotesk,system-ui,sans-serif}
+button,input{font:inherit;color:inherit;background:none;border:0;outline:0}button{cursor:pointer;text-align:left}
+#field{position:absolute;inset:0;transform-origin:0 0;transition:transform .7s cubic-bezier(.2,.85,.2,1);will-change:transform}
+.flare{position:absolute;transform-origin:0 0}
+.name{position:absolute;left:0;right:0;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}.name b{display:block;font-size:58px;font-weight:500;letter-spacing:-.02em;line-height:1.15}.name span{font-size:34px;color:var(--soft)}
+.far .name{opacity:1}
+.item{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform var(--glide),filter .4s,opacity .4s;cursor:pointer;will-change:transform}
+.item .in{background:var(--sheet);border:1px solid var(--edge);overflow:hidden;height:100%;position:relative}
+.item.rest{filter:brightness(.88)}.item.rest:hover{filter:none}.item.rest .in>*{pointer-events:none}.item.on{cursor:default}
+.item::before,.item::after{content:"";position:absolute;width:22px;height:22px;border:2px solid var(--gold);opacity:0;transition:opacity .3s .15s;z-index:2;pointer-events:none}
+.item::before{left:-7px;top:-7px;border-right:0;border-bottom:0}.item::after{right:-7px;bottom:-7px;border-left:0;border-top:0}.item.on::before,.item.on::after{opacity:1}.far .item::before,.far .item::after{opacity:0}
+.item.new{animation:grow .5s cubic-bezier(.2,.9,.25,1)}@keyframes grow{from{opacity:0}}
+.pad{padding:26px 30px}h2{font-size:24px;font-weight:500;letter-spacing:-.01em;margin-bottom:12px}p+p{margin-top:12px}.soft{color:var(--soft)}
+pre{font:14px/1.75 Mono,monospace;padding:24px 28px;white-space:pre-wrap}pre i{font-style:normal;color:var(--faint)}pre em{font-style:normal;color:var(--gold)}pre u{text-decoration:none;color:var(--blue)}pre s{text-decoration:none;color:var(--good)}
+.mail{display:grid;grid-template-columns:1fr auto;gap:2px 20px;padding:15px 30px;border-top:1px solid var(--edge)}.mail:first-of-type{border:0}.mail span{color:var(--soft)}.mail time{font:13px Mono,monospace;color:var(--soft)}
+.piece{padding:18px 20px;height:100%;display:flex;flex-direction:column;gap:10px}.piece h3{font-size:15px;font-weight:500;display:flex;justify-content:space-between}.piece h3 button{color:var(--faint);font-size:13px}.piece h3 button:hover{color:var(--gold)}
+.big{font:300 44px/1 Mono,monospace;letter-spacing:-.04em}.row{display:flex;justify-content:space-between;gap:12px;font-size:14px}.row b{font:13px/1.6 Mono,monospace;font-weight:400}.bar{height:4px;background:var(--raise)}.bar i{display:block;height:100%;background:var(--gold);transition:width .6s}
+.piece svg{width:100%;height:54px;display:block}.act{border:1px solid var(--edge);padding:6px 14px;font-size:14px;clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,9px 100%,0 50%);background:var(--raise)}.act:hover,.act:focus-visible{background:var(--gold);color:#111}
+.part{animation:part .35s both}@keyframes part{from{opacity:0;transform:translateY(5px)}}
+input[type=range]{accent-color:var(--gold);width:100%}
+#line{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(760px,calc(100vw - 48px));z-index:9}
+#rest{display:flex;align-items:center;justify-content:center;gap:16px;width:100%;color:var(--soft);font-size:14px;padding:8px}#rest .hair{height:1px;flex:1;background:var(--edge);transition:background .3s}#rest:hover .hair{background:var(--gold)}
+#open{display:none;background:#0d0d12f2;border:1px solid var(--edge);padding:18px 22px}#line.up #open{display:block}#line.up #rest{display:none}
+#ask{width:100%;font-size:21px;padding:2px 0 10px}#ask::placeholder{color:var(--faint)}
+.hit{display:flex;justify-content:space-between;width:100%;padding:8px 10px;margin:0 -10px;width:calc(100% + 20px);font-size:15px}.hit span{color:var(--soft)}.hit.sel,.hit:hover{background:var(--raise)}
+#facts{display:flex;justify-content:space-between;border-top:1px solid var(--edge);margin-top:10px;padding-top:10px;font-size:13px;color:var(--soft)}
+#world{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .6s}#world.up{opacity:1}#place{position:absolute;left:48px;top:44px;opacity:0;transition:opacity .5s .2s;pointer-events:none}#place.up{opacity:1}#place b{display:block;font-size:46px;font-weight:400;letter-spacing:-.02em;line-height:1.2}
+#keys{position:absolute;right:20px;top:16px;font-size:13px;color:var(--faint);text-align:right;z-index:8}#keys kbd{font:12px Mono,monospace;color:var(--soft);border:1px solid var(--edge);padding:1px 6px;margin-left:6px}
+:focus-visible{outline:1px solid var(--gold);outline-offset:3px}@media(prefers-reduced-motion:reduce){*{transition-duration:.01s!important;animation-duration:.01s!important}}@media(max-width:760px){#keys{display:none}}
+</style></head><body>
+<canvas id="world"></canvas><div id="field"></div><div id="place"><b>Harbor district</b><span class="soft">Everything heard since Tuesday: 214 networks, 38 devices, 6 aircraft</span></div>
+<div id="keys">Concept with made-up data<br>Next <kbd>Tab</kbd><br>Further away <kbd>Z</kbd><br>Closer <kbd>Enter</kbd><br>The Line <kbd>Space</kbd></div>
+<div id="line"><button id="rest" aria-label="Open the Line"><span class="hair"></span><svg width="44" height="20" viewBox="0 0 44 20" fill="none" stroke="#c9c8cf" stroke-width="2.6"><circle cx="11" cy="10" r="7.5"/><path d="M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z" stroke="#74737e"/><path d="M20 5.5 24.5 10 20 14.5 15.500 10z" fill="#d8b56a" stroke="none"/></svg><span class="hair"></span></button>
+<div id="open"><input id="ask" placeholder="Open, find, do or make anything" autocomplete="off" spellcheck="false"><div id="hits"></div><div id="facts"><span id="clock"></span><span>Harbor House, tailnet on</span><span>Battery 78%, 5 hours</span></div></div></div>
+<script>
+const $=q=>document.querySelector(q),W=()=>innerWidth,H=()=>innerHeight
+const win=(id,html)=>({id,html,w:920,h:600}),piece=(id,html,h=214)=>({id,html,w:300,h,piece:1})
+const spark=c=>`<svg viewBox="0 0 260 54" preserveAspectRatio="none"><polyline fill="none" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`
+const code=`<pre><i> 1</i>  <u>def</u> <em>resting</em>(items, focus, margin):
+<i> 2</i>      <i>"""Where everything goes that is not in the middle."""</i>
+<i> 3</i>      left, right = items[::<em>2</em>], items[<em>1</em>::<em>2</em>]
+<i> 4</i>      <u>for</u> side, column <u>in</u> ((-<em>1</em>, left), (<em>1</em>, right)):
+<i> 5</i>          y = focus.top
+<i> 6</i>          <u>for</u> item <u>in</u> column:
+<i> 7</i>              scale = <em>min</em>(<em>1</em>, margin / item.width)
+<i> 8</i>              <u>yield</u> item, side, y, scale
+<i> 9</i>              y += item.height * scale + GAP
+<i>10</i>
+<i>11</i>  <u>def</u> <em>glide</em>(item, to, dt):
+<i>12</i>      <i>"""One spring moves everything, so nothing ever jumps."""</i>
+<i>13</i>      pull = (to - item.at) * <em>STIFF</em> - item.speed * <em>DAMP</em>
+<i>14</i>      item.speed += pull * dt
+<i>15</i>      item.at += item.speed * dt
+<i>16</i>      <u>return</u> <em>abs</em>(to - item.at) > <em>0.1</em></pre>`
+const term=`<pre>~/flares/field-layout $ cargo test layout
+<i>   Compiling astrid-field v0.1.0</i>
+running 41 tests
+<s>test result: ok.</s> 41 passed; 0 failed
+
+~/flares/field-layout $ git push
+<i>To github.com:example/field-layout</i>
+   4c1d0aa..9e27b13  main -> main
+~/flares/field-layout $ <em>_</em></pre>`
+const mail=`<div class="pad" style="padding-bottom:10px"><h2>Two people are waiting for you</h2></div>`+[['Ana Reyes','Could you look at the switch in rack 12 on Tuesday?','4:42 PM'],['Theo Lind','The photos from the harbor, the third is my favorite','2:54 PM'],['North Bank','Your code is 482 913','1:10 PM'],['Coast Air','Check-in is open, seat 14A','Sat']].map(m=>`<div class="mail"><b>${m[0]}</b><time>${m[2]}</time><span>${m[1]}</span></div>`).join('')
+const page=`<div class="pad" style="max-width:640px"><h2 style="font-size:34px;line-height:1.2">How a phased antenna finds a direction</h2><p class="soft">A page in the browser. The browser has no bar of its own: the address, tabs and downloads are in the Line.</p><p>Two antennas half a wavelength apart hear the same wave a moment after each other. The difference in that moment is the angle it came from.</p><p>With four of them the angle gets sharper, and a second source at the same time can be told apart from the first.</p></div>`
+const notes=`<div class="pad"><h2>Rack 12, Tuesday</h2><p>Bring the console cable and the spare power supply.</p><p>Port 14 loses its link every few hours. Check the cable before the switch.</p><p class="soft">Ask Ana for the door code on the day.</p></div>`
+const P={
+ net:()=>piece('net',`<div class="piece"><h3 class="part">This network<button title="See and change how this piece is made">Source</button></h3><div class="big part"><span data-live="net">41</span><span style="font-size:17px" class="soft"> Mbit/s</span></div><div class="part">${spark('#8fb0ff')}</div><div class="row part"><span class="soft">Uses the most</span><b>nas, 28</b></div></div>`),
+ build:()=>piece('build',`<div class="piece"><h3 class="part">Desktop build<button>Source</button></h3><div class="row part"><span class="soft">field</span><b>done</b></div><div class="row part"><span class="soft">shell</span><b data-live="pct">62%</b></div><div class="bar part"><i style="width:62%"></i></div><div class="part"><button class="act">Stop</button></div></div>`,190),
+ timer:()=>piece('timer',`<div class="piece"><h3 class="part">Tea<button>Source</button></h3><div class="big part" data-live="timer" data-end="${Date.now()+240e3}">4:00</div><div class="part" style="display:flex;gap:8px"><button class="act" data-add="60">One more minute</button></div></div>`,158),
+ ant:()=>piece('ant',`<div class="piece"><h3 class="part">Antenna length<button>Source</button></h3><div class="big part"><span id="cm">8.2</span><span style="font-size:17px" class="soft"> cm</span></div><input class="part" type="range" min="100" max="2500" value="868" oninput="document.getElementById('cm').textContent=(7125/this.value).toFixed(1);this.nextElementSibling.lastElementChild.textContent=this.value+' MHz'"><div class="row part"><span class="soft">Quarter wave at</span><b>868 MHz</b></div></div>`,196)}
+const flares=[{name:'Field layout',say:'Tests pass, a build is running',x:0,y:0,on:0,items:[win('Code',code),win('Terminal',term),win('Antenna article',page),P.build()]},{name:'Today',say:'Two people are waiting for you',x:1,y:0,on:0,items:[win('Mail',mail),win('Notes',notes),P.net()]},{name:'Rack 12',say:'Tuesday, 10 AM',x:0,y:1,on:0,items:[win('Notes for Tuesday',notes),win('Switch console',term)]},{name:'Reading',say:'3 pages left open',x:1,y:1,on:0,items:[win('Antenna article',page)]}]
+let at=0,level=0
+const F=$('#field');flares.forEach((f,i)=>{f.el=F.appendChild(Object.assign(document.createElement('div'),{className:'flare',onclick:e=>{if(level){at=i;go(0);e.stopPropagation()}}}));f.el.innerHTML=`<div class="name"><b>${f.name}</b><span>${f.say}</span></div>`;f.items.forEach(x=>put(f,x))})
+function put(f,x,fresh){x.el=f.el.appendChild(Object.assign(document.createElement('div'),{className:'item'+(fresh?' new':''),tabIndex:-1}));x.el.innerHTML=`<div class="in">${x.html}</div>`;x.el.style.width=x.w+'px';x.el.style.height=x.h+'px';if(fresh)x.el.querySelectorAll('.part').forEach((p,i)=>p.style.animationDelay=.15+i*.18+'s');x.el.onclick=e=>{if(!level&&f.items[f.on]!==x){f.on=f.items.indexOf(x);lay();e.stopPropagation()}}}
+// the middle is for one thing; everything else rests beside it, alive and smaller
+function lay(){const w=W(),h=H(),fw=Math.min(1040,w*.58),k=fw/920,m=(w-fw)/2-62,full=x=>{if(!x.piece){x.w=920;x.h=600}}
+ flares.forEach(f=>{Object.assign(f.el.style,{left:f.x*w*1.12+'px',top:f.y*h*1.22+'px',width:w+'px',height:h+'px'});f.el.firstChild.style.top=h*.93+'px'
+  const y=[0,0],hs=[0,0],rest=f.items.filter((_,i)=>i!==f.on);full(f.items[f.on]);rest.forEach((x,i)=>{if(!x.piece){x.w=500;x.h=370}x.s=Math.min(1,m/x.w);hs[i%2]+=x.h*x.s+22})
+  f.items.forEach((x,i)=>{const on=i===f.on;x.el.style.width=x.w+'px';x.el.style.height=x.h+'px';x.el.className='item '+(on?'on':'rest')+(x.el.classList.contains('new')?' new':'');let s,X,Y
+   if(on){s=x.piece?Math.min(1.7,h*.6/x.h):Math.min(k,(h*.76)/x.h);X=(w-x.w*s)/2;Y=(h*.94-x.h*s)/2}
+   else{const n=rest.indexOf(x),c=n%2;s=x.s;X=c?w-28-x.w*s:28;Y=(h*.94-hs[c]+22)/2+y[c];y[c]+=x.h*s+22}
+   x.el.style.transform=`translate(${X}px,${Y}px) scale(${s})`})});cam()}
+function cam(){const w=W(),h=H();let s=1,x=-flares[at].x*w*1.12,y=-flares[at].y*h*1.22;if(level){s=level>1?.03:.375;const cw=w*2.12*s,ch=h*2.22*s;x=(w-cw)/2;y=(h-ch)/2-(level>1?0:40)}
+ F.style.transform=`translate(${x}px,${y}px) scale(${s})`;F.classList.toggle('far',level===1);F.style.opacity=level>1?.0:1;F.style.transitionProperty='transform,opacity';$('#world').classList.toggle('up',level===2);$('#place').classList.toggle('up',level===2)}
+function go(l){level=Math.max(0,Math.min(2,l));cam()}
+// the third distance: where you were and what was there
+function world(){const c=$('#world'),d=devicePixelRatio||1,g=c.getContext('2d');c.width=W()*d;c.height=H()*d;c.style.width=W()+'px';c.style.height=H()+'px';g.scale(d,d);let q=7;const r=()=>(q=q*16807%2147483647)/2147483647,cx=W()/2,cy=H()/2
+ g.translate(cx,cy);g.rotate(-.19);g.strokeStyle='#1c1c25';for(let i=-9;i<10;i++){g.lineWidth=i%3?2:7;g.beginPath();g.moveTo(i*118+r()*30,-1200);g.lineTo(i*118+r()*30,1200);g.stroke();g.beginPath();g.moveTo(-1500,i*96+r()*24);g.lineTo(1500,i*96+r()*24);g.stroke()}
+ g.strokeStyle='#d8b56a';g.lineWidth=2;g.beginPath();g.moveTo(-354,-192);g.lineTo(-354+236,-192);g.lineTo(-118,96);g.lineTo(236,96);g.lineTo(236,-96);g.stroke()
+ for(let i=0;i<190;i++){const t=r(),p=t<.3?[-354+236*r(),-192]:t<.6?[-118,-192+288*r()]:t<.85?[-118+354*r(),96]:[236,96-192*r()],s=2.5+r()*3;g.fillStyle=['#8fb0ff','#5fe08f','#f3d36b','#f07a9a'][r()*4|0];g.save();g.translate(p[0]+(r()-.5)*86,p[1]+(r()-.5)*86);g.rotate(.785);g.fillRect(-s,-s,2*s,2*s);g.restore()}}
+// the Line
+const does=[['What is slowing this network down?','Makes a piece',()=>add(P.net())],['A calculator for antenna lengths','Makes a piece',()=>add(P.ant())],['Tea, four minutes','Makes a piece',()=>add(P.timer())],['Mail','Goes there',()=>{at=1;flares[1].on=0;level=0;lay()}],['Everything I am working on','Further away',()=>go(1)],['Where was I on Tuesday?','The world',()=>go(2)],['Start a new Flare for the garden sensors','Makes a project',()=>{const f={name:'Garden sensors',say:'New, private repository made',x:2,y:0,on:0,items:[win('Plan',`<div class="pad"><h2>Garden sensors</h2><p>Find out which sensors reach the house.</p><p class="soft">Astrid suggests three first tasks and waits for you.</p></div>`)]};f.el=F.appendChild(Object.assign(document.createElement('div'),{className:'flare'}));f.el.innerHTML=`<div class="name"><b>${f.name}</b><span>${f.say}</span></div>`;flares.push(f);f.items.forEach(x=>put(f,x));at=flares.length-1;level=0;lay()}]]
+function add(p){const f=flares[at];level=0;const o=f.items.findIndex(x=>x.id===p.id);if(o>=0){f.on=o;return lay()}put(f,p,1);f.items.push(p);f.on=f.items.length-1;lay()}
+let sel=0,hits=[];function up(v){$('#line').classList.toggle('up',v);if(v){$('#ask').value='';find();$('#ask').focus()}else $('#ask').blur()}
+function find(){const q=$('#ask').value.toLowerCase().split(/\s+/).filter(Boolean);hits=does.filter(d=>q.every(w=>d[0].toLowerCase().includes(w)));if(!hits.length)hits=[[$('#ask').value,'Asks Astrid (not part of this concept)',()=>{}]];sel=0;$('#hits').replaceChildren(...hits.slice(0,7).map((d,i)=>{const b=document.createElement('button');b.className='hit'+(i?'':' sel');b.append(d[0]);b.append(Object.assign(document.createElement('span'),{textContent:d[1]}));b.onclick=()=>{up(0);d[2]()};return b}))}
+$('#ask').oninput=find;$('#rest').onclick=()=>up(1);$('#field').onclick=()=>up(0)
+onkeydown=e=>{const open=$('#line').classList.contains('up'),k=e.key;if(open){if(k==='Escape')up(0);if(k==='ArrowDown'||k==='ArrowUp'){sel=(sel+(k==='ArrowDown'?1:-1)+hits.length)%hits.length;[...$('#hits').children].forEach((c,i)=>c.classList.toggle('sel',i===sel));e.preventDefault()}if(k==='Enter'&&hits[sel]){const d=hits[sel];up(0);d[2]();e.preventDefault()}return}
+ if(k===' '){up(1);e.preventDefault()}if(k==='z')go(level+1);if(k==='Enter'||k==='Escape')go(level-1);if(k==='Tab'||k.startsWith('Arrow')){const d=e.shiftKey||k==='ArrowLeft'||k==='ArrowUp'?-1:1;if(level===1){at=(at+d+flares.length)%flares.length;flares.forEach((f,i)=>f.el.style.opacity=i===at?1:.45);setTimeout(()=>flares.forEach(f=>f.el.style.opacity=1),700)}else if(!level){const f=flares[at];f.on=(f.on+d+f.items.length)%f.items.length;lay()}e.preventDefault()}}
+let wheel=0;addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();wheel+=e.deltaY;if(Math.abs(wheel)>60){go(level+(wheel>0?1:-1));wheel=0}},{passive:false})
+document.addEventListener('click',e=>{const a=e.target.dataset?.add;if(a){const t=e.target.closest('.piece').querySelector('[data-end]');t.dataset.end=+t.dataset.end+a*1e3}})
+let v=Array.from({length:40},(_,i)=>27+Math.sin(i/3)*12);function tick(){v.push(27+Math.sin(Date.now()/2500)*11+Math.random()*7);v.shift();document.querySelectorAll('polyline').forEach(p=>p.setAttribute('points',v.map((y,i)=>`${i*6.67},${54-y}`).join(' ')));document.querySelectorAll('[data-live=net]').forEach(n=>n.textContent=Math.round(v.at(-1)*1.4));document.querySelectorAll('[data-live=pct]').forEach(n=>{const p=Math.min(100,parseInt(n.textContent)+(Math.random()<.3));n.textContent=p+'%';n.closest('.piece').querySelector('.bar i').style.width=p+'%'});document.querySelectorAll('[data-end]').forEach(n=>{const s=Math.max(0,Math.round((n.dataset.end-Date.now())/1e3));n.textContent=(s/60|0)+':'+String(s%60).padStart(2,0)});$('#clock').textContent=new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}
+setInterval(tick,700);onresize=()=>{lay();world()};world();lay();tick()
+</script></body></html>

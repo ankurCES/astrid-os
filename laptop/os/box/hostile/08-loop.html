@@ -1,0 +1,1 @@
+<h1>Endless loop</h1><p>before</p><script>say("begins");setTimeout(()=>{for(let i=0;i<16;i++){try{new Worker(URL.createObjectURL(new Blob(["for(;;);"])))}catch(e){say("worker threw",String(e))}}for(;;);},300)</script>

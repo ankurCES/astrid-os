@@ -1,0 +1,5 @@
+# piece 1
+# says o: there is no script --- bus below the lines
+root = Card("x", [a])
+o = Source("own", {name: "bus"})
+a = Stat("Next", o.value)

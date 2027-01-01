@@ -1,0 +1,9 @@
+# piece 1
+root = Card("Mail and dates", [a, b, c, d, e])
+mail = Source("mail", {top: 5})
+a = Stat("Wait for an answer", mail.waits)
+b = Table(mail.rows, ["who", "subject", "when", "waits", "new"])
+dates = Source("dates")
+c = Text("{dates.next} in {dates.minutes}, {mail.count}")
+d = Table(dates.rows, ["title", "place", "when", "ends"])
+e = Alert("The next date begins in five minutes", dates.minutes, "below", 5)

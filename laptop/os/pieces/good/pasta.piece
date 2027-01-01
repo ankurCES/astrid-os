@@ -1,0 +1,3 @@
+# piece 1
+root = Card("Pasta", [t])
+t = Timer("Pasta", 12)

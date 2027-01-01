@@ -1,0 +1,5 @@
+# piece 1
+# says a: name may not come from something read
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Button("E", Do("program.open", {name: f.text}))

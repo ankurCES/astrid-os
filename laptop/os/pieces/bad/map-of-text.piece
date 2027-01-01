@@ -1,0 +1,5 @@
+# piece 1
+# says a: Map needs rows with a point, such as those of devices and heard
+root = Card("x", [a])
+p = Source("programs", {by: "net"})
+a = Map(p.rows)

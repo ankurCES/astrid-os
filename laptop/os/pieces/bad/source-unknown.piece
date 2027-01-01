@@ -1,0 +1,5 @@
+# piece 1
+# says n: there is no source secrets. The sources are time, battery, cpu, memory, graphics, disk, net, programs, reach, wifi, bluetooth, sound, media, files, file, table, git, service, log, job, weather, mail, dates, web, serial, devices, here, heard, own
+root = Card("x", [a])
+n = Source("secrets")
+a = Stat("Down", n.down)

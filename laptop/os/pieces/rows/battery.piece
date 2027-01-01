@@ -1,0 +1,10 @@
+# piece 1
+root = Card("Battery", [now, level, power])
+b = Source("battery", {}, 30)
+now = Row([charge, left, watts])
+charge = Stat("Charge", b.level, b.state)
+left = Stat("Left", b.left)
+watts = Stat("Power", b.watts)
+level = Trend("Last hour", b.level, 60)
+c = Source("cpu", {}, 10)
+power = Choice("Power", ["save power", "balanced", "performance"], c.mode, Do("power.mode", {to: power}))

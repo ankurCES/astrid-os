@@ -1,0 +1,5 @@
+# piece 1
+# says a: or needs two tests of something that is read or yours
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = State("Fast", n.down > 5000000 or true, "Yes")

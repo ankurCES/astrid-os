@@ -1,0 +1,42 @@
+# The engine of Astrid OS as an Arch package: niri with our layout. build.sh puts the source together and runs this; save compares with the version named here
+pkgname=niri
+epoch=1  # so that an ordinary system update never puts Arch's own niri back
+pkgver=26.12
+pkgrel=${REL:-1}
+_commit=916ab0abcf2f5cb1021fd9c8e10689c01908aa54  # what niri's tag v26.12 names
+_vendor=6060d72b83e9e51a9258c0fb23df2815855f83ec671c9c55ad2c494dee0e3d87  # sha256 of niri-26.12-vendored-dependencies.tar.xz
+pkgdesc='The niri compositor, changed: with the window layout of Astrid OS'
+url=https://github.com/ankurCES/astrid-os
+arch=(x86_64)
+license=(GPL-3.0-or-later)
+provides=(wayland-compositor)
+# Libraries by the version of their interface: an update that would leave the engine without one of them is refused, instead of ending in a dark screen
+depends=(glibc libgcc_s.so mesa xdg-desktop-portal-impl lib{cairo,display-info,glib-2.0,gobject-2.0,input,pango-1.0,pangocairo-1.0,pipewire-0.3,pixman-1,seat,udev,xkbcommon}.so)
+makedepends=(clang git rust)
+checkdepends=(dbus pipewire)  # real programs share a window in the tests
+optdepends=('bash: for niri-session' 'org.freedesktop.secrets: for programs that keep secrets' 'xdg-desktop-portal-gnome: for sharing the screen' 'xwayland-satellite: for X11 programs')
+# No flags of Arch's, so this is the same program as the one built while developing. Not stripped: niri asks for it, or a crash does not say where
+options=(!buildflags !debug !strip)
+export NIRI_BUILD_COMMIT="${_commit::7}, changed for Astrid OS"
+
+build() { cd niri; cargo build --frozen --release; for s in bash fish zsh; do target/release/niri completions $s > "$srcdir/$s"; done; }
+
+# niri's own tests have no "field" in their settings, so they say whether everything of niri still works; ours are beside them
+# Many tests go by the clock, so half of the cores stay free for their pictures
+check() { cd niri; XDG_RUNTIME_DIR=$(mktemp -d) RAYON_NUM_THREADS=1 LP_NUM_THREADS=1 cargo test --frozen --release --workspace --exclude niri-visual-tests -- --test-threads=$((($(nproc) + 1) / 2)); }
+
+package() {
+  cd niri; local u=$pkgdir/usr
+  install -Dm755 -t "$u/bin" target/release/niri resources/niri-session
+  install -Dm644 -t "$u/lib/systemd/user" resources/niri{.service,-shutdown.target}
+  install -Dm644 -t "$u/share/wayland-sessions" resources/niri.desktop
+  install -Dm644 -t "$u/share/xdg-desktop-portal" resources/niri-portals.conf
+  install -Dm644 -t "$u/share/applications" resources/rs.bxt.niri.desktop
+  install -Dm644 -t "$u/share/icons/hicolor/256x256/apps" resources/niri.png
+  install -Dm644 -t "$u/share/icons/hicolor/scalable/apps" resources/niri.svg
+  install -Dm644 -t "$u/share/doc/niri" README.md resources/default-config.kdl
+  install -Dm644 -t "$u/share/licenses/niri" LICENSE
+  install -Dm644 "$srcdir/bash" "$u/share/bash-completion/completions/niri"
+  install -Dm644 "$srcdir/fish" "$u/share/fish/vendor_completions.d/niri.fish"
+  install -Dm644 "$srcdir/zsh" "$u/share/zsh/site-functions/_niri"
+}

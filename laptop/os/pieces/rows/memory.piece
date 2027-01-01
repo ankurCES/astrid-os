@@ -1,0 +1,9 @@
+# piece 1
+root = Card("Memory", [now, used, who])
+m = Source("memory", {}, 5)
+now = Row([free, all])
+free = Stat("Free", m.free)
+all = Stat("In all", m.total)
+used = Progress("Used", m.used, m.total)
+p = Source("programs", {by: "memory", top: 5}, 10)
+who = Table(p.rows, ["name", "memory"], Do("program.end", {process: row.process}))

@@ -1,0 +1,5 @@
+# piece 1
+# says s: its ends are equal, so nothing can be moved
+root = Card("x", [a, s])
+s = Slider("Mbit/s", 84, 80 + 4, 84)
+a = Stat("Speed", s)

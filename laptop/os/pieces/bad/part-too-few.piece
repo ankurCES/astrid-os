@@ -1,0 +1,4 @@
+# piece 1
+# says a: Stat needs value: Stat(label, value, note?)
+root = Card("x", [a])
+a = Stat("Down")

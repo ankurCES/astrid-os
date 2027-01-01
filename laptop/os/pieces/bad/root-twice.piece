@@ -1,0 +1,5 @@
+# piece 1
+# says root: there are two roots, and a piece has one
+root = Card("Timer", [t])
+t = Timer("Tea", 5)
+root = Card("Other", [t])

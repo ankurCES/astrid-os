@@ -1,0 +1,36 @@
+#!/usr/bin/python3 -I
+"""Stands in for PipeWire's recorder in the tests: plays the sound file $EARS_SOUND at the speed of time, as raw samples, then a quiet room. No microphone is touched.
+Like the real one it needs 0.08 s until the first sound, gives pieces of 4,096 bytes, and at the end what it still has.
+$EARS_LOG   it writes here when it was opened, played its first and last sound and closed.   $EARS_GONE=SECONDS   the microphone is unplugged then
+$EARS_DEAF=SECONDS   from then on nothing comes any more, but it stays.   $EARS_AGAIN=1   the file again and again"""
+import array, os, random, signal, sys, time, wave
+def note(what):
+    if E.get('EARS_LOG'):
+        with open(E['EARS_LOG'], 'a') as f: f.write(f'{what} {time.time():.3f} {os.getpid()}\n')
+def done(*a): raise SystemExit
+E = os.environ; signal.signal(signal.SIGINT, done); signal.signal(signal.SIGTERM, done); signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+if E.get('EARS_ARGS'): open(E['EARS_ARGS'], 'w').write('\n'.join(sys.argv[1:]))
+with wave.open(E['EARS_SOUND']) as w: x = array.array('f', [s / 32768 for s in array.array('h', w.readframes(w.getnframes()))])
+quiet = array.array('f', [random.gauss(0, .0005) for _ in range(16000)]); gone, deaf = float(E.get('EARS_GONE', 'inf')), float(E.get('EARS_DEAF', 'inf')); N = 1024; end = len(x); at = 0
+def part(n):      # the next n samples
+    global at
+    out = array.array('f')
+    while len(out) < n:
+        i = at % end if E.get('EARS_AGAIN') else at; p = x[i:i + n - len(out)] or quiet[(i - end) % 16000:][:n - len(out)]
+        if i < end <= i + len(p): note('last')
+        out += p; at += len(p)
+    return out.tobytes()
+note('open')
+try:
+    time.sleep(.016); start = time.monotonic(); note('sound')
+    while True:
+        t = (at + N) / 16000; time.sleep(max(0, start + t - time.monotonic()))
+        if t >= gone: print('stream error: no target node available', file=sys.stderr); note('gone'); sys.exit(1)
+        if t >= deaf: signal.pause()
+        os.write(1, part(N))
+except SystemExit as e:
+    if e.code: raise
+    try: os.write(1, part(max(0, min(N, int((time.monotonic() - start) * 16000) - at))))
+    except (OSError, NameError): pass
+except OSError: pass
+note('closed'); os._exit(0)

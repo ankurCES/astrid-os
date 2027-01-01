@@ -1,0 +1,4 @@
+# piece 1
+# says a: what it does is written Do("copy", {value: total})
+root = Card("x", [a])
+a = Button("Go", {action: "file.trash", args: {file: "~/a"}})

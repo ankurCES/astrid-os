@@ -1,0 +1,78 @@
+#!/opt/astrid/core/bin/python
+"""JSON lines between the shell (stdin and stdout) and Astrid's core, as in ../README.md. Ends when the shell does.
+While she works in any chat, whoever started it, it also keeps the laptop from going to sleep by itself: see `systemd-inhibit --list`"""
+import functools, json, os, subprocess, sys, threading, time
+import aiohttp
+from astrid import daemon
+from astrid.client import Client
+
+# The client refuses an answer of more than 4 MB and hangs up. The one chat of the Line gets there in some months, and then every new start would fail the same way
+aiohttp.ClientSession.ws_connect = functools.partialmethod(aiohttp.ClientSession.ws_connect, max_msg_size=0)
+lock, core = threading.Lock(), None
+
+def out(o):
+    with lock:
+        try: sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+        except OSError: os._exit(0)
+
+# Waiting for a yes is not work, and neither is a model that says nothing for 20 minutes: without a network the core waits for ever.
+# A command that runs may be silent, the core ends it on time. The hold is a weak one: a strong one would also keep swayidle from locking the
+# screen, and this one stops only bin/idle-sleep, which looks for it, and never the person
+QUIET, heard, commands, runs, awake = 1200, {}, set(), [], None   # when a chat was last heard; chats with a command under way; chats at work
+
+def hold(on):
+    global awake
+    if on and (not awake or awake.poll() is not None):   # cat ends, and the hold with it, when this program does, however that ends
+        awake = subprocess.Popen(["systemd-inhibit", "--what=idle", "--mode=block-weak", "--who=Astrid", "--why=Working in a chat", "cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    elif awake and not on: awake.stdin.close(); awake.kill(); awake.wait(); awake = None
+
+def look(c):
+    def seen(fleet, error):
+        global runs
+        with lock:
+            if core is not c: return
+            now = time.monotonic(); runs = [r["session"] for r in (fleet or {}).get("runs", []) if r["state"] == "running"]
+            hold(any(s in commands or now - heard.setdefault(s, now) < QUIET for s in runs))
+    c.send("GetFleet", [], seen)
+
+def on(c, event, data, seq):
+    out({"event": event, "data": data, "seq": seq})
+    s = (data or {}).get("session")
+    if s: heard[s] = time.monotonic()
+    if event == "chat:tool": commands.add(s)
+    elif event in ("chat:result", "chat:denied", "chat:done"): commands.discard(s)
+    if event == "fleet:updated": look(c)   # a run began, ended, or waits for a yes
+
+def keep():
+    global core, runs
+    wait = .2
+    while True:
+        c, info = None, daemon.running()   # never ensure(): systemd owns the core
+        if info:
+            gone = threading.Event()
+            try:
+                c = Client(**info); c.on_close = gone.set
+                c.on_event = functools.partial(on, c)
+                c.call("GetVersion", timeout=5)   # also fails if it went away before on_close was set
+            except Exception:
+                if c: c.close()
+                c = None
+        if c:
+            core = c; out({"up": True}); look(c)
+            while not gone.wait(60):
+                if runs: look(c)   # it may have gone quiet, and the core drops events for a slow reader
+            with lock: core = None; hold(False); heard.clear(); commands.clear(); runs = []
+            out({"up": False}); wait = .2
+        time.sleep(wait); wait = min(wait * 1.5, 10)   # ponytail: a core that comes back late is seen up to 10 s later
+
+threading.Thread(target=keep, daemon=True).start()
+for line in sys.stdin.buffer:
+    try: r = json.loads(line); i, method, args = r["id"], str(r["method"]), list(r.get("args") or [])
+    except (ValueError, KeyError, TypeError, AttributeError): continue
+    if method == "SetSessionWorkspace":   # the folder of the Line's chat is made on first use; if it can not be, the core says no
+        try: os.makedirs(args[1], exist_ok=True)
+        except (OSError, IndexError, TypeError): pass
+    c = core
+    if c: c.send(method, args, lambda result, error, i=i: out({"id": i, "error": error} if error else {"id": i, "result": result}))
+    else: out({"id": i, "error": "not running"})
+os._exit(0)

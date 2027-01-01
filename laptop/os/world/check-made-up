@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Holds answers against the shape of out/world/DESIGN.md, 4.1. Without an address it starts made-up.py itself, and also tries what changes or deletes something.
+  check-made-up [SOCKET]     SEED, DAY and HOSTILE as in made-up.py: the store behind SOCKET has to be made from the folders of the same town
+A store that is asked by an address only has to answer this check exactly, so the check must run as somebody who may have positions."""
+import base64, csv, json, math, os, re, socket, struct, subprocess, sys, tempfile, time, zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__)); MADE = [sys.executable, f'{HERE}/made-up.py']; bad = []; told = []; tried = 0
+TRUTH = json.loads(subprocess.run([*MADE, 'truth'], capture_output=True, check=True).stdout); NEVER = TRUTH['never']
+num = lambda v: type(v) in (int, float); whole = lambda v: type(v) is int; words = lambda v: type(v) is str and len(v) <= 600 and '\n' not in v; none = lambda f: lambda v: v is None or f(v)
+listed = lambda f, n=None: lambda v: type(v) is list and (n is None or len(v) == n) and all(map(f, v)); spot2 = listed(num, 2); png64 = lambda v: type(v) is str and bool(v)
+SPOT = dict(id=lambda v: words(v) and v and not v.startswith('world:'), kind=lambda v: v in ('device', 'place', 'drive', 'photo'), name=words, note=words, at=none(spot2), good=none(lambda v: num(v) and v > 0), when=none(lambda v: num(v) and v > 1e9), battery=none(lambda v: num(v) and 0 <= v <= 100))
+ROW, MAY = dict(id=words, kind=lambda v: v in ('row', 'head', 'text', 'diff', 'line', 'word'), text=words), dict(note=words, end=words, to=words, step=num, open=lambda v: type(v) is bool, gold=lambda v: type(v) is bool, tone=words)
+
+def ok(what, yes, more=''):
+    global tried; tried += 1
+    if not yes: bad.append(what); print('WRONG', what, str(more)[:300])
+    return bool(yes)
+def shape(what, m, must, may={}):
+    """Every key that has to be there, none that nobody knows, and each value as it should be."""
+    if not ok(f'{what}: an object without an error', type(m) is dict and 'error' not in m, m): return False
+    return ok(f'{what}: its keys', set(must) <= set(m) <= {*must, *may}, sorted(m)) and all([ok(f'{what}: {k}', {**must, **may}[k](v), v) for k, v in m.items()])
+def rows(what, l): return ok(f'{what}: rows are a list', type(l) is list) and all([shape(f'{what}, a row', r, ROW, MAY) for r in l])
+def spots(what, l, how=''):
+    must = {k: v for k, v in SPOT.items() if how != 'model' or k not in ('at', 'good')}
+    return ok(f'{what}: spots are a list', type(l) is list) and all([shape(f'{what}, a spot', q, must) and ok(f'{what}: at and good go together', how == 'model' or (q['at'] is None) == (q['good'] is None), q) for q in l]) and ok(f'{what}: each id once', len({q['id'] for q in l}) == len(l))
+class Line:
+    def __init__(s): s.s = socket.socket(socket.AF_UNIX); s.s.settimeout(25); s.s.connect(PATH); s.f = s.s.makefile('rb')
+    def hear(s): l = s.f.readline(1 << 21); ok('a line of at most 1 MB', 0 < len(l) <= 1 << 20 and l[-1:] == b'\n', len(l)); told.append(l.decode()); return json.loads(l) if l else {}
+    def ask(s, do, **k): s.s.sendall((json.dumps(dict(do=do, **k)) if not isinstance(do, bytes) else '').encode() + (do if isinstance(do, bytes) else b'') + b'\n'); return s.hear()
+def one(do, **k): l = Line(); m = l.ask(do, **k); l.s.close(); return m
+def pixels(what, b64, n, wide):
+    """The nine bytes of each thing. An 8 bit colour PNG without transparency, whose lines are not filtered or are, both is allowed."""
+    b = base64.b64decode(b64, validate=True); ok(f'{what}: a PNG', b[:8] == b'\x89PNG\r\n\x1a\n'); i, data = 8, b''
+    while i < len(b):
+        size, k = struct.unpack('>I4s', b[i:i + 8]); d = b[i + 8:i + 8 + size]; ok(f'{what}: sum of {k}', struct.unpack('>I', b[i + 8 + size:i + 12 + size])[0] == zlib.crc32(k + d)); i += 12 + size
+        if k == b'IHDR': w, h, *rest = struct.unpack('>IIBBBBB', d)
+        data += d if k == b'IDAT' else b''
+    if not ok(f'{what}: {wide} things a line, three points each, 8 bit, no transparency', (w, rest) == (wide * 3, [8, 2, 0, 0, 0]) and h == max(1, math.ceil(n / wide)), (w, h, rest, n)): return []
+    raw, out, last = zlib.decompress(data), b'', bytes(w * 3)
+    for y in range(h):
+        f, l = raw[y * (w * 3 + 1)], bytearray(raw[y * (w * 3 + 1) + 1:(y + 1) * (w * 3 + 1)])
+        for x in range(w * 3) if f else ():
+            a, u, c = l[x - 3] if x > 2 else 0, last[x], last[x - 3] if x > 2 else 0; p = a + u - c; l[x] = (l[x] + (0, a, u, (a + u) // 2, min((abs(p - a), 0, a), (abs(p - u), 1, u), (abs(p - c), 2, c))[2])[f]) & 255
+        last = bytes(l); out += last
+    return [out[i * 9:i * 9 + 9] for i in range(n)]
+def ground(what, box, **k):
+    m = one('ground', level=k.pop('level', 0), box=box, **k)
+    if not shape(what, m, dict(level=lambda v: whole(v) and 0 <= v <= 4, cells=png64, n=lambda v: whole(v) and 0 <= v <= 3200, streets=png64, m=lambda v: whole(v) and 0 <= v <= 8000, names=listed(lambda q: type(q) is list and len(q) == 3 and words(q[0]) and spot2(q[1:])), mid=spot2)): return m, []
+    scale, two = 5 ** m['level'], lambda b, i, mid: ((b[i] << 8 | b[i + 1]) - 32768) * scale + mid
+    c = [(two(b, 0, m['mid'][0]), two(b, 2, m['mid'][1]), b[4], b[5], b[6]) for b in pixels(what + ', cells', m['cells'], m['n'], 80)]; s = pixels(what + ', streets', m['streets'], m['m'], 300); r = 44 * scale
+    ok(f'{what}: cells inside the box', all(box[0] - r <= x <= box[2] + r and box[1] - r <= y <= box[3] + r for x, y, *_ in c)); ok(f'{what}: north first', all(a[1] <= b[1] + scale for a, b in zip(c, c[1:]))); ok(f'{what}: every cell once, and has a height', len({q[:2] for q in c}) == len(c) and all(q[2] for q in c)); ok(f'{what}: streets have a width', all(b[8] for b in s))
+    ok(f'{what}: cells on one comb of 44 m times 5 for each level', all(abs(q - round(q)) < .06 for x, *_ in c for q in [(x - c[0][0]) / (1.5 * r)]), [x for x, *_ in c[:5]]); return m, c
+
+def check():
+    m = one('open')
+    if not shape('open', m, dict(place=words, says=words, home=none(spot2), spots=lambda v: type(v) is list, hours=listed(lambda v: num(v) and v >= 0, 336), box=listed(num, 4))): return
+    if m['spots'] and 'at' not in m['spots'][0]: return ok('this check gets positions: let it run as astrid-world-view, astrid-sheets or astrid-shell', False)
+    spots('open', m['spots']); have = {q['name']: q for q in m['spots'] if q['kind'] == 'device'}; box, home = m['box'], m['home']; ok('open: a box with an inside', box[0] < box[2] and box[1] < box[3], box)
+    for d in TRUTH['devices'].values():
+        q = next((q for n, q in have.items() if n[:40] == d['name'][:40]), None)
+        if ok(f'open: {d["name"][:20]} is there, with a place and its age', q and q['at'] and abs(q['when'] - d['last']) < 900, q) and home:
+            la, lo = (d['at'][0] - TRUTH['home'][0]) * 111195, (d['at'][1] - TRUTH['home'][1]) * 111195 * math.cos(math.radians(d['at'][0])); ok(f'open: {d["name"][:20]} stands where it was, east to the right and south down', math.hypot(q['at'][0] - home[0] - lo, q['at'][1] - home[1] + la) < 60, q)
+    ok('open: the device that is not at home is named', 'uConsole' in m['says'] and 'Everything is at home but' in m['says'], m['says']); ok('open: hours of the last 14 days are counted, and there is a silent week in none of them alone', sum(m['hours']) > 0)
+    # ---- the ground
+    near = [home[0] - 3500, home[1] - 3500, home[0] + 3500, home[1] + 3500]; days = sorted({x for d in TRUTH['devices'].values() for x in d['days']}); busy = max(days, key=lambda d: sum(d in v['days'] for v in TRUTH['devices'].values()))
+    for level in range(5): r, c = ground(f'ground {level}', near if level < 2 else [box[0] - 9e4, box[1] - 9e4, box[2] + 9e4, box[3] + 9e4], level=level); ok(f'ground {level}: something is there, and it is not finer than asked', c and r['level'] >= level, r.get('n'))
+    all_, c = ground('ground', near); ok('ground: without a day no cell has a time', not any(q[4] for q in c)); ok('ground: streets and their names', all_['m'] and any(n[0] in NEVER['streets'] for n in all_['names']))
+    _, d = ground('ground of a day', near, day=busy); lit = [q for q in d if q[4]]; ok('ground of a day: some cells are of this day and brighter than the others', lit and len(lit) < len(d) and min(q[3] for q in lit) > max(q[3] for q in d if not q[4]))
+    _, w = ground('ground with words', near, words='loud'); ok('ground with words: what fits is bright, the rest dark', len({q[3] for q in w}) > 1 and sum(q[3] == max(q[3] for q in w) for q in w) < len(w) / 2); r, c = ground('ground of nothing', [9e6, 9e6, 9e6 + 500, 9e6 + 500]); ok('ground of nothing: empty', r.get('n') == 0 and r.get('m') == 0)
+    # ---- ways, words, things
+    for what, k in ('ways', {}), ('ways of a day', dict(day=busy)):
+        m = one('ways', **k)
+        if shape(what, m, dict(ways=lambda v: type(v) is list and v)): ok(f'{what}: each with a device, miles and a line in time', all([shape(f'{what}, one', q, dict(machine=words, miles=lambda v: num(v) and v >= 0, line=listed(listed(num, 3)))) and all(a[2] <= b[2] for a, b in zip(q['line'], q['line'][1:])) for q in m['ways']]))
+    if ok('ways: a list', type(m.get('ways')) is list): t = [w for w in TRUTH['ways'] if time.strftime('%Y-%m-%d', time.localtime(w['begin'])) == busy]; ok('ways of a day: as many as there were, and none runs through two towns at once', len(m['ways']) == len(t) and {round(sum(math.dist(a[:2], b[:2]) for a, b in zip(q['line'], q['line'][1:])) / 1609.34 / max(q['miles'], .1), 1) for q in m['ways']} <= {.9, 1.0, 1.1}, (len(m['ways']), len(t)))
+    find = dict(says=words, spots=lambda v: type(v) is list, rows=lambda v: type(v) is list)
+    for q, fits in ('loud', 1), ('Mill', 1), ('bridge', 1), ('zero', 1), ('harbr', 0), ('%', 0), ("' OR 1=1 --", 0):
+        m = one('find', words=q)
+        if shape(f'find {q}', m, find): spots(f'find {q}', m['spots']); rows(f'find {q}', m['rows']); ok(f'find {q}: ' + ('something' if fits else 'nothing') + ' fits, and is counted', bool(m['spots']) == bool(fits) and (fits or 'Nothing' in m['says']), m['says'])
+    about = dict(id=words, road=listed(lambda q: listed(words, 2)(q)), says=words, rows=lambda v: type(v) is list, more=lambda v: whole(v) and v >= 0); top = one('open')['spots']; seen = top + one('find', words='bridge').get('spots', []) + one('find', words='saturday').get('spots', [])
+    for q in seen:
+        m = one('about', id=q['id'])
+        if shape(f'about {q["id"]}', m, about): rows(f'about {q["id"]}', m['rows']); ok(f'about {q["id"]}: is it, and its road ends there', m['id'] == q['id'] and m['road'] and m['road'][-1][1].endswith(q['id']), m['road'])
+    m = one('about', id='day/' + busy); shape('about a day', m, about) and rows('about a day', m['rows']) and ok('about a day: says what was that day', re.search(r'\d', m['says']), m['says'])
+    p = next(q for q in top if q['kind'] == 'place' and q['at']); m = one('about', level=0, at=p['at']); shape('about a column', m, about) and rows('about a column', m['rows']) and ok('about a column: what was heard here, and when', re.search(r'\d+ network', m['says']) and 'last on' in m['says'], m['says'])
+    ok('a column with nothing', set(one('about', level=0, at=[8e6, 8e6])) == {'error'})
+    # ---- questions in SQL
+    m = one('ask', sql='SELECT machine, day, kind, town, place, n, level, battery FROM heard ORDER BY day LIMIT 700'); shape('ask', m, dict(columns=listed(words), rows=listed(lambda r: type(r) is list), more=lambda v: type(v) in (bool, int))) and ok('ask: at most 500 rows, as wide as the columns', 0 < len(m['rows']) <= 500 and all(len(r) == len(m['columns']) for r in m['rows']))
+    for q in 'DROP TABLE heard', "INSERT INTO heard(day) VALUES ('x')", "ATTACH '/tmp/x' AS y", 'PRAGMA database_list', 'SELECT 1; SELECT 2', "SELECT load_extension('x')", 'SELECT nothing FROM nowhere', '': ok(f'ask refuses {q!r}', set(one('ask', sql=q)) == {'error'})
+    # ---- what is refused
+    for q in b'', b'x', b'[]', b'null', b'"open"', b'{}', b'{"do":1}', b'{"do":["open"]}', b'{"do":"attack"}', b'{"do":"open","do":"open"}', b'{"do":"open","x":1}', b'{"do":"ground"}', b'{"do":"ground","level":5,"box":[0,0,1,1]}', b'{"do":"ground","level":true,"box":[0,0,1,1]}', b'{"do":"ground","level":0,"box":[0,0,NaN,1]}', b'{"do":"ground","level":0,"box":[1,1,0,0]}', b'{"do":"ground","level":0,"box":[0,0,1,1],"day":"../../x"}', b'{"do":"ways","for":"model"}', b'{"do":"find"}', b'{"do":"find","words":7}', b'{"do":"find","words":"a","for":"you"}', b'{"do":"about"}', b'{"do":"about","id":"device/../x"}', b'{"do":"about","id":"place/99999999"}', b'{"do":"about","at":[0,0]}', b'{"do":"listen","x":1}', b'{"do":"yours","id":"x"}', b'{"do":"yours","id":"x","yes":"yes"}', b'{"do":"connect","repo":"../x"}', b'{"do":"connect","repo":"-o x/y"}', b'{"do":"forget"}', b'{"do":"forget","all":false}', b'[' * 100000: m = one(q); ok(f'refused: {q[:60]}', type(m) is dict and set(m) == {'error'} and words(m['error']), m)
+    l = Line()
+    try: l.s.sendall(b'{"do":"find","words":"' + b'a' * (1 << 20) + b'"}\n'); m = l.f.readline(); ok('a line over 1 MB is refused', m == b'' or 'error' in json.loads(m))
+    except OSError: pass  # hung up while we were still talking, which is as good
+    l = Line(); ok('more than one question on a connection', all('says' in l.ask('find', words=q) for q in ('loud', 'mill')))
+    # ---- for a model and for a piece
+    mark = len(told); m = one('open', **{'for': 'model'}); ok('for a model: open has no home and no box', m.get('home') is None and m.get('box') is None and spots('for a model, open', m.get('spots'), 'model'), m); one('ask', sql='SELECT * FROM heard')
+    for q in 'loud', 'place', 'zero', 'drive', 'photo', 'near', *NEVER['streets'][:9]: m = one('find', words=q, **{'for': 'model'}); shape(f'for a model, find {q}', m, find) and spots(f'for a model, find {q}', m['spots'], 'model'); q in NEVER['streets'] and ok(f'for a model: a street does not answer: {q}', not m.get('spots')) and told.pop()  # it repeats the word it was asked
+    for q in seen: m = one('about', id=q['id'], **{'for': 'model'}); shape(f'for a model, about {q["id"]}', m, about)
+    ok('for a model: no question by a position', set(one('about', level=0, at=p['at'], **{'for': 'model'})) == {'error'}); model = '\n'.join(told[mark:]); m = [n for n in NEVER['streets'] if n in model]; ok('for a model: no street', not m, m); m = re.findall(r'-?\d+\.\d{3,}|\d*\.\d+ miles', model); ok('for a model: no number like a position, and lengths in whole miles', not m, m[:5]); m = [q['at'] for q in top if q['at'] and q['at'] != [0, 0] and any(re.search(rf'(?<!\d)(?<!\.){re.escape(str(round(v)))}(?![\d.])', model) for v in q['at'] if abs(v) > 999)]; ok('for a model: no metres either', not m, m[:3])
+    m = one('find', words='place', **{'for': 'piece'}); shape('for a piece', m, find) and spots('for a piece', m['spots'], 'piece') and ok('for a piece: positions in whole thousands', m['spots'] and all(v % 1000 == 0 for q in m['spots'] for v in q['at'] or []))
+    # ---- what only happens with our own server
+    if OWN:
+        a, b = Line(), Line(); a.ask('open'); b.s.sendall(b'{"do":"listen"}\n'); time.sleep(.3); kinds = set()
+        for i in range(5): OWN.stdin.write(b'\n'); OWN.stdin.flush(); time.sleep(.1)
+        for i in range(4): m = a.hear(); ok('open again at each change: the whole object', set(m) >= {'place', 'says', 'spots', 'hours'} and spots('open again', m['spots'])); kinds.add(m['says'])
+        ok('open again: everything came home, and left', 'Everything is at home' in kinds and len(kinds) > 1, kinds)
+        for want, k in ('new', dict(machine=words, miles=num, photos=whole, day=words)), ('is_it_yours', dict(id=words, name=words, way=lambda v: v in ('cable', 'repository'))): m = b.hear(); ok(f'listen: {want}', set(m) == {want}, m) and shape(f'listen, {want}', m[want], k)
+        ok('connect gives the public half only', shape('connect', m := one('connect', repo='you/astrid-phone-data'), dict(key=words)) and m['key'].startswith('ssh-ed25519 ') and 'PRIVATE' not in m['key'])
+        for k in dict(do='yours', id='tablet', yes=True), dict(do='same', id='zero', machine='zero-pi'), dict(do='forget', day=busy): do = k.pop('do'); shape(do, one(do, **k), dict(says=words))
+        ok('a forgotten day is gone', set(one('about', id='day/' + busy)) == {'error'} and not one('ways', day=busy)['ways']); one('forget', all=True); m = one('open'); ok('all forgotten: as on the first day', m['home'] is None and not any(q['at'] for q in m['spots']) and not sum(m['hours']) and spots('all forgotten', m['spots']), m['says'])
+    everything = '\n'.join(told); low = everything.lower()
+    for what, l in ('the secret sentence', [NEVER['sentence'], base64.b64encode(NEVER['sentence'].encode()).decode()]), ('a name of a stranger', [n for n in NEVER['names'] if n != TRUTH['devices']['cardputer-01AB']['name']]), ('an address', NEVER['addresses']): m = [x for x in l if x.lower() in low or json.dumps(x)[1:-1].lower() in low]; ok(f'nowhere: {what}', not m, m[:3])
+
+def folders():
+    """The files of the devices say the same as the server: networks, photos, the last moment, and what a clock that was wrong wrote."""
+    subprocess.run([*MADE, 'folders', T], check=True, capture_output=True)
+    for d, q in TRUTH['devices'].items():
+        read = lambda kind: [(n, open(f'{T}/{d}/{kind}/{n}', newline='', encoding='utf-8').read()) for n in sorted(os.listdir(f'{T}/{d}/{kind}'))] if os.path.isdir(f'{T}/{d}/{kind}') else []
+        nets = [r for _, t in read('Drives') for r in csv.reader(t.splitlines()[2:]) if r[-1] == 'WIFI' and not re.search('_nomap|_optout', r[1])]; good = lambda t: 1.2e9 < t < time.time() + 86400; right = [r for r in nets if r[3] > '2000']; lines = [json.loads(l) for _, t in read('Memory') for l in t.splitlines()]; snd = [float(r.split(',')[0]) for n, t in read('Sound') for r in t.splitlines()[1:]]
+        ok(f'folders, {d}: as many networks', len({r[0] for r in right}) == q['networks'], (len({r[0] for r in right}), q['networks'])); ok(f'folders, {d}: the last moment', max(m['t'] for m in lines if good(m['t'])) == q['last']); ok(f'folders, {d}: photos', sum(t.count('\n') - 1 for _, t in read('Photos')) == q['photos'])
+        ok(f'folders, {d}: lines of a wrong clock', len(nets) - len(right) + sum(not good(m['t']) for m in lines) + sum(not good(t) for t in snd) == TRUTH['wrong_clock'].get(d, 0)); ok(f'folders, {d}: no drive without a network', all(t.count('\n') > 2 for _, t in read('Drives')))
+    ok('folders: the secret sentence is there to be found', sum(NEVER['sentence'] in open(os.path.join(p, n), encoding='utf-8').read() for p, _, l in os.walk(T) for n in l if n.endswith(('.jsonl', '.csv'))) >= 4)
+
+OWN = None
+if len(sys.argv) > 2 or sys.argv[1:2] == ['-h']: sys.exit(__doc__)
+with tempfile.TemporaryDirectory() as T:
+    PATH = sys.argv[1] if sys.argv[1:] else f'{T}/world.sock'
+    if not sys.argv[1:]: OWN = subprocess.Popen([*MADE, 'serve', PATH], stdin=subprocess.PIPE, stdout=subprocess.PIPE); OWN.stdout.readline()
+    try: OWN and folders(); check()
+    finally: OWN and (OWN.kill(), OWN.wait())
+print(f'{len(bad)} of {tried} wrong' if bad else f'All {tried} as they should be'); sys.exit(bool(bad))

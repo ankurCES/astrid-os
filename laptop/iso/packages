@@ -1,0 +1,20 @@
+# the base every Astrid laptop starts with. Official Arch repositories only
+base linux linux-lts linux-firmware intel-ucode amd-ucode mkinitcpio mkinitcpio-archiso
+# disk and boot
+btrfs-progs cryptsetup dosfstools e2fsprogs exfatprogs ntfs-3g gptfdisk parted efibootmgr tpm2-tss tpm2-tools snapper zram-generator squashfs-tools rsync arch-install-scripts
+# graphics
+mesa vulkan-intel vulkan-radeon intel-media-driver libva-nvidia-driver nvidia-open nvidia-open-lts nvidia-utils nvidia-prime
+# sound, radios, power
+sof-firmware alsa-ucm-conf alsa-utils rtkit playerctl pipewire pipewire-alsa pipewire-pulse wireplumber bluez bluez-utils power-profiles-daemon upower brightnessctl
+networkmanager wireless-regdb iw modemmanager tailscale openssh nftables avahi nss-mdns
+# the desktop. Arch's niri only brings the libraries: os/install puts Astrid's own engine in its place
+niri quickshell xwayland-satellite xorg-xwayland qt6-base qt6-declarative qt6-wayland qt6-svg qt6-multimedia qt6-shadertools qt6-webengine
+xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-gnome gnome-keyring polkit greetd greetd-tuigreet wl-clipboard grim wtype swayidle socat
+# speech
+whisper-cpp
+# the picture for a device of yours outside: from the engine, and through the Intel chip
+gst-plugin-pipewire gst-plugin-va
+foot firefox syntax-highlighting mpv mpv-mpris picocom noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono
+# the assistant and the workshop
+python python-gobject python-pyqt6 python-pyqt6-webengine python-numpy uv git github-cli base-devel rust clang cmake ninja pkgconf nodejs npm go podman bubblewrap flatpak
+sudo man-db less nano vim htop jq ripgrep fd tmux curl wget unzip zip usbutils pciutils lm_sensors nvme-cli smartmontools qrencode tcpdump bash-completion

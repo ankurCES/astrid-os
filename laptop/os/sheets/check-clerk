@@ -1,0 +1,282 @@
+#!/usr/bin/python3 -I
+"""The test of the clerk alone, without a screen, in ten seconds: texts that two hands write, programs that fall, disks and sources that do not do what they should.
+
+check-clerk               everything
+check-clerk NAME ...      only these parts"""
+import atexit, json, os, random, shutil, signal, socket, stat, subprocess, sys, tempfile, threading, time
+OS = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T = os.path.realpath(tempfile.mkdtemp(prefix='c-', dir=os.environ.get('XDG_CACHE_HOME') or '/tmp')); atexit.register(shutil.rmtree, T, True)
+for d in 'home', 'bin', 'r/astrid', 'state': os.makedirs(f'{T}/{d}', 0o700)
+for d in 'sheets', 'pieces': shutil.copytree(f'{OS}/{d}', f'{T}/os/{d}', ignore=lambda _, names: [n for n in names if d == 'sheets' and n != 'clerk.py' or n.startswith(('check-', '__'))])
+def write(name, text):
+    with open(f'{T}/{name}', 'w') as f: f.write(text)
+    return f'{T}/{name}'
+def read(path):
+    with open(path, 'rb') as f: return f.read()
+for n in 'systemctl', 'line': os.chmod(write('bin/' + n, f'#!/bin/sh\necho "$*" >> {T}/ran\n'), 0o755)
+env = {'HOME': T + '/home', 'PATH': T + '/bin:/usr/bin', 'XDG_RUNTIME_DIR': T + '/r', 'XDG_STATE_HOME': T + '/state', 'LANG': 'C.UTF-8'}; os.environ.clear(); os.environ.update(env); os.umask(0o022)
+sys.dont_write_bytecode = True; sys.path.insert(0, T + '/os/sheets'); import clerk; mark = clerk.mark
+def wait(what, test, seconds=5):
+    stop = time.monotonic() + seconds
+    while not (got := test()):
+        if time.monotonic() > stop: raise AssertionError(what() if callable(what) else what)
+        time.sleep(.005)
+    return got
+PARTS = {}
+def part(f): PARTS[f.__name__] = f; return f
+
+# ---- texts, as the clerk keeps them
+class K: gold, hers, texts = {}, set(), {}
+class Sheet:
+    """What the window does with a text. another(): the clerk fell, and a new one stands there."""
+    def __init__(s, path, asked=False): s.path, s.asked = path, asked; s.another(); s.t.read(asked); s.base = clerk.shown(s.t.raw)
+    def another(s): s.t = clerk.Text(K, s.path); s.told = False
+    def types(s, text, save=False, lost=False):
+        s.t.asked = s.asked; r = s.t.write(text, mark(s.base), None if s.told else s.base, save); s.told = True
+        if not lost: s.base = clerk.shown(s.t.raw) if r else text
+        return r
+
+@part
+def neighbours():
+    f = write('home/a.md', 'a\nb\nc\n'); s = Sheet(f); write('home/a.md', 'a\nB\nc\n'); s.types('Xa\nb\nc\n'); assert read(f) == b'Xa\nB\nc\n', read(f)
+    f = write('home/b.md', 'a\n'); s = Sheet(f); write('home/b.md', 'theirs\n'); assert s.types('mine\n') == 'both' and read(f) == b'mine\ntheirs\n', read(f)
+    # two hands on one text, a few thousand times: each line that nobody touched is there once, each new one too, and none that somebody took away
+    rnd = random.Random(7)
+    for n in range(3000):
+        base = [f'l{i}' for i in range(rnd.randrange(1, 9))]; sides = []; left = set(base); new = set()
+        for who in 'mt':
+            l = list(base)
+            for _ in range(rnd.randrange(3)):
+                i = rnd.randrange(len(l) + 1); do = rnd.randrange(3); word = f'{who}{n}.{len(new)}'
+                if do == 0: l.insert(i, word); new.add(word)
+                elif i < len(l) and l[i] in base: left.discard(l.pop(i)); do == 1 and (l.insert(i, word), new.add(word))
+            sides.append(l)
+        out = clerk.join(*('\n'.join(l) for l in (sides[0], base, sides[1])))[0].split('\n'); assert sorted(filter(None, out)) == sorted(left | new), (base, sides, out)
+
+@part
+def the_answer_was_lost():
+    f = write('home/c.py', 'one\ntwo\n'); s = Sheet(f, True); s.types('one A\ntwo\n'); s.types('one A\ntwo B\n', lost=True); s.another(); s.types('one A\ntwo B\n'); s.types('one A\ntwo B\n', save=True); assert read(f) == b'one A\ntwo B\n', read(f)
+    f = write('home/c.md', 'one\n'); s = Sheet(f); s.types('one A\n', lost=True); s.another(); s.types('one A\n'); s.types('one AB\n'); assert read(f) == b'one AB\n', read(f)
+    # what somebody else wrote meanwhile stays, whatever the new one knows
+    f = write('home/d.py', 'one\ntwo\n'); s = Sheet(f, True); s.types('one A\ntwo\n'); write('home/d.py', 'one\ntwo T\n'); s.another(); s.types('one A\ntwo\n', save=True); assert read(f) == b'one A\ntwo T\n', read(f)
+
+@part
+def two_sheets_of_one_text():
+    f = write('home/e.py', 'one\ntwo\nthree\n'); a = Sheet(f, True); b = Sheet(f, True); b.t = a.t; a.types('one A\ntwo\nthree\n'); b.types('one\ntwo\nthree B\n'); b.types(b.base, save=True); assert read(f) == b'one A\ntwo\nthree B\n', read(f)
+
+@part
+def between_reading_and_writing():
+    f = write('home/f.md', 'one\ntwo\n'); s = Sheet(f); sync = os.fsync
+    def late(fd): os.fsync = sync; write('home/f.md', 'one\ntwo T\n'); sync(fd)
+    os.fsync = late
+    try: s.types('one A\ntwo\n'); assert False, 'written over'
+    except clerk.Changed: s.told = False
+    finally: os.fsync = sync
+    s.types('one A\ntwo\n'); assert read(f) == b'one A\ntwo T\n' and not os.path.exists(T + '/home/.f.md.new'), read(f)
+
+@part
+def what_could_not_be_written():
+    f = write('home/g.md', 'one\n'); s = Sheet(f)
+    def full(raw): raise OSError(28, 'No space')
+    s.t.save = full
+    try: s.types('one A\n')
+    except OSError: pass
+    assert read(f) == b'one\n' and stat.S_IMODE(os.stat(s.t.copy).st_mode) == 0o600; s.another(); s.t.read(False); assert read(f) == b'one A\n' and not os.path.exists(s.t.copy), 'the next one finds it'
+
+@part
+def a_file_stays_what_it_was():
+    f = write('home/h.md', 'one\n'); g = os.getgroups()[-1]; os.chown(f, -1, g); os.chmod(f, 0o640); os.setxattr(f, 'user.note', b'mine'); Sheet(f).types('two\n'); s = os.stat(f); assert (s.st_gid, stat.S_IMODE(s.st_mode), os.getxattr(f, 'user.note'), read(f)) == (g, 0o640, b'mine', b'two\n')
+    for was, now in (b'caf\xe9 one\r\ntwo\r\n', b'caf\xe9 one\r\nXtwo\r\n'), ('é one\n'.encode() + b'bad \xff byte\ntwo\n', 'é one\n'.encode() + b'bad \xff byte\nXtwo\n'):
+        with open(f, 'wb') as x: x.write(was)
+        s = Sheet(f); s.types(s.base.replace('two', 'Xtwo')); assert read(f) == now, read(f)
+    s = Sheet(f); os.chmod(f, 0o444); was = read(f)
+    try: s.types('over it'); assert False, 'a file that is only to read was written over'
+    except PermissionError: assert read(f) == was and 'over it' in read(s.t.copy).decode(), 'and what was typed is kept'
+    os.mkfifo(T + '/home/pipe'); write('home/nul', 'a\0b')
+    for n in 'pipe', 'nul':
+        try: clerk.slurp(f'{T}/home/{n}'); assert False, n
+        except clerk.No as x: assert str(x) == 'This is no text'
+
+# ---- the clerk itself, with a source that does everything wrong
+write('os/sheets/made.py', r'''
+import json, os, threading, time
+from clerk import No, renaming, recall, remember, rests
+T = os.environ['XDG_RUNTIME_DIR']; TAKES = lambda at: at[:5] == 'made:' or at[:1] == '/' or at[:7] == 'update:' or at[:6] == 'world:'; tries = []; lock = threading.Lock()
+def show(at, more):
+    if at == 'made:hang': time.sleep(100)
+    if at == 'made:slow': time.sleep(.3)
+    if at == 'made:new': return {'road': [['x', at]], 'says': 'still new' if rests(at) else 'seen'}
+    if at[:7] == 'update:' or at == 'world:' or at[:11] == 'world:show/': return {'run': ['line', at]}
+    if at[:6] == 'world:': tries.append(at); return {'road': [['x', at]], 'says': f'{len(tries)} times'}
+    if at == 'made:much': return {'road': [['x', at]], 'says': at, 'rows': [{'id': str(i), 'kind': 'text', 'text': 'x' * 900000} for i in range(40)]}
+    if at == 'made:gone':
+        if not os.path.exists(os.environ['HOME'] + '/gone/x.md'): raise No('x.md is not there any more')
+        return {'road': [['x', at]], 'says': at, 'body': {'file': os.environ['HOME'] + '/gone/x.md'}}
+    if at == 'made:file': return {'road': [['x', at]], 'says': at, 'body': {'file': os.environ['HOME'] + '/typed.md'}}
+    if at[:1] == '/': os.stat(at)
+    if at[-8:] == 'going.md': os.unlink(at)        # between the look at a place and its text
+    if at[:1] == '/': return {'road': [['x', at]], 'says': at, 'reads': os.path.basename(at), 'body': {'file': at}}
+    return {'road': [['x', at]], 'says': at, 'more': True, 'rows': [{'id': '1', 'text': str(recall('letters', 'x', 'none'))}]}
+def names():
+    if os.path.exists(T + '/hangs'): time.sleep(100)
+    return [{'key': 'a', 'name': 'A', 'at': 'made:a'}]
+def listed(): return [{'name': 'nas', 'on': True, 'since': None}]
+def word(at, name, ids, text, who):
+    if name == 'leads': return {'to': text}
+    if name == 'rename':
+        with renaming(ids[0], text): os.path.exists(T + '/slowly') and time.sleep(.2); os.rename(ids[0], text); os.path.exists(T + '/after') and time.sleep(.4)
+        return {}
+    if name == 'where': return {'says': at}
+    if name == 'asks': return {'ask': {'words': 'Sure?', 'lines': [text], 'then': lambda: {'says': 'yes ' + text}}}
+    if name == 'delete': os.unlink(ids[0]); return {}
+    if name == 'big': return {'says': 'big', 'undo': text * 700000}
+    remember('letters', 'x', text); return {'says': 'did ' + text, 'undo': text}
+def back(undo):
+    alone = lock.acquire(blocking=False); time.sleep(.1); tries.append(undo)
+    if not alone: raise No('Two at once')
+    lock.release()
+    if undo == 'fails once' and tries.count(undo) == 1 or undo == 'fails': raise No('Not now')
+    return {'says': 'back ' + undo[:12]}
+def about(at, ids): return {'words': 'Look', 'name': 'x', 'text': 'password: tulip-88-harbor'}
+''')
+write('run.py', f'''import os, sys; sys.path.insert(0, {T + "/os/sheets"!r}); os.dup2(int(sys.argv[1]), 3); os.environ["LISTEN_PID"] = str(os.getpid())
+import clerk, keeper, time; clerk.LINE = {T + "/bin/line"!r}; clerk.LOOKS = clerk.END = 1; clerk.held = lambda: False; keeper.who = lambda pid: open({T + "/who"!r}).read()
+sync = os.fsync; os.fsync = lambda fd: (os.path.exists({T + "/r/disk"!r}) and time.sleep(.3), sync(fd)); clerk.main()''')
+door = socket.socket(socket.AF_UNIX); door.bind(T + '/r/astrid/sheets.sock'); door.listen(16); now = [None]
+def start(state=None):
+    if now[0]: now[0].kill(); now[0].wait()
+    if os.path.exists(T + '/r/hangs'): os.unlink(T + '/r/hangs')
+    if state is not None: os.makedirs(T + '/state/astrid', exist_ok=True); write('state/astrid/sheets.json', state)
+    log = open(T + '/log', 'w'); now[0] = subprocess.Popen([sys.executable, '-I', T + '/run.py', str(door.fileno())], env=env, pass_fds=[door.fileno()], stdout=log, stderr=log); return now[0]
+atexit.register(lambda: now[0] and now[0].kill())
+class Talk:
+    def __init__(t, who): write('who', who); t.s = socket.socket(socket.AF_UNIX); t.s.settimeout(8); t.s.connect(T + '/r/astrid/sheets.sock'); t.f = t.s.makefile(); t.tell('nothing'); t.hear()        # it is known by now who this is
+    def tell(t, do, **m): t.s.sendall(json.dumps({'do': do, **m}).encode() + b'\n')
+    def hear(t): return json.loads(t.f.readline())
+    def __call__(t, do, **m): t.tell(do, **m); return t.hear()
+class View(Talk):
+    """The window process: everything it hears is in `got`."""
+    def __init__(v, *there):
+        super().__init__('view'); v.got = []; v.s.settimeout(None); v.tell('view'); [v.tell('there', at=a) for a in there]; threading.Thread(target=v.listen, daemon=True).start()
+    def listen(v):
+        for l in v.f: v.got.append(next(iter(json.loads(l).items())))
+    def all(v, what): return [d for w, d in list(v.got) if w == what]
+    def shows(v, at): return wait(lambda: f'{at} is not there: {v.got[-3:]}', lambda: next((d for d in reversed(v.all('sheet')) if d['at'] == at and d['says'] != 'Looking'), None))
+
+@part
+def broken_state():
+    step = {'at': 'made:a', 'undo': 'x', 'word': 'x', 'ids': [], 'text': ''}
+    for state in '', '[]', '{', '{"letters": 5, "gold": [1], "open": {}, "was": 3, "steps": 7}', json.dumps({'gold': {'/x': 'y', '/z': [[1]]}, 'steps': [step, 5, {'at': 1}], 'open': [1, None]}):
+        start(state); t = Talk('shell'); assert t('names')['rows'], state; v = View(); t('open', at='made:a'); v.shows('made:a'); assert t('word', at='made:a', word='back') == {'error': 'Nothing is there to take back'}, state
+        assert t('word', at='made:a', word='x', text='kept') == {'says': 'did kept'}, state; wait('kept in it', lambda: clerk.load(T + '/state/astrid/sheets.json', {}).get('letters') == {'x': 'kept'})
+
+@part
+def what_hangs():
+    p = start('{}'); a = Talk('astrid'); t = time.time(); assert a('text', at='made:hang') == {'error': 'No answer in 1 seconds'} and time.time() - t < 2; a.s.close(); write('r/hangs', ''); s = Talk('shell'); t = time.time(); assert s('names') == {'rows': []}; time.sleep(.2); assert s('names') == {'rows': []}
+    threads = lambda: len(os.listdir(f'/proc/{p.pid}/task')); n = threads(); [s('names') for _ in range(3)]; wait('a source that hangs is not asked again and again', lambda: threads() <= n, 1)
+    s.s.close(); os.unlink(T + '/r/hangs'); wait('it ends all the same', lambda: p.poll() is not None, 6); assert p.returncode == 0
+
+@part
+def ways_back():
+    start('{}'); t = Talk('shell'); v = View(); t('open', at='made:a'); v.shows('made:a'); [t('word', at='made:a', word='x', text=w) for w in ('one', 'two', 'fails once')]
+    assert t('word', at='made:a', word='back') == {'error': 'Not now'}; assert t('word', at='made:a', word='back') == {'says': 'back fails once'}, 'it is still there'
+    t.tell('word', at='made:a', word='back'); t.tell('word', at='made:a', word='back'); assert [t.hear(), t.hear()] == [{'says': 'back two'}, {'says': 'back one'}], 'one after the other'
+    # one that can never be taken back does not stand in the way of the others for ever, and is not lost
+    [t('word', at='made:a', word='x', text=w) for w in ('older', 'fails')]; assert [next(iter(t('word', at='made:a', word='back').values())) for _ in range(4)] == ['Not now', 'Not now', 'back older', 'Not now']
+    # and thousands of names in a step do not make the file large that is written with each sheet
+    [t('word', at='made:a', word='big', text=w) for w in 'ab']; wait('the newest is kept', lambda: [x['undo'][:1] for x in clerk.load(T + '/state/astrid/sheets.json', {})['steps']] == ['b']); assert t('word', at='made:a', word='back') == {'says': 'back ' + 'b' * 12}
+    assert t('yes', id='sheet-1-1') == {'error': 'This question is gone. Nothing was done'}
+    # Enter, and once more while it is asked: one question, and one answer
+    w, a, b = Talk('shell'), Talk('shell'), Talk('shell'); w.tell('watch'); time.sleep(.1); a.tell('word', at='made:a', word='asks', text='one'); q = w.hear()['ask']; assert b('word', at='made:a', word='asks', text='one') == {'says': 'This is asked already'}; b.tell('word', at='made:a', word='asks', text='two'); assert w.hear()['ask']['lines'] == ['two'], 'another one is no second'; assert t('yes', id=q['id']) == {'ok': True} and a.hear() == {'says': 'yes one'}
+
+@part
+def astrid_in_a_sheet():
+    start('{}'); t = Talk('shell'); v = View(); t('open', at='made:a'); v.shows('made:a'); v.tell('seen', at='made:a', how='middle'); ran = lambda: read(T + '/ran').decode() if os.path.exists(T + '/ran') else ''
+    for who in 'astrid', 'other': a = Talk(who); assert [a(w, **k) for w, k in (('names', {}), ('rows', {'words': 'tulip'}), ('words', {}), ('folder', {}))] == [{'error': 'Not for you'}] * 4        # the rows are made for the person, with all that is secret in them
+    for who in 'shell', 'astrid', 'other': assert Talk(who)('machines') == {'list': [{'name': 'nas', 'on': True, 'since': None}]}        # the picture of the world asks as somebody else
+    # her words are for what she read, the person's for what stands in front of them
+    a = Talk('astrid'); assert a('word', word='where') == {'says': 'made:a'}; assert '… and more' not in a('text', at='made:b')['text']; assert a('word', word='where', ids=['1']) == {'says': 'made:b'} and t('word', word='where') == {'says': 'made:a'}
+    Talk('other')('text', at='made:c'); assert a('word', word='where') == {'says': 'made:b'}, 'a look by somebody else leads none of her words elsewhere'
+    # what she lays beside the person's work is not seen before it comes into the middle
+    a('open', at='made:new'); assert v.shows('made:new')['says'] == 'still new'; v.tell('seen', at='made:new', how='rest'); time.sleep(.3); assert v.shows('made:new')['says'] == 'still new'; v.tell('seen', at='made:new', how='middle', own=False); time.sleep(.3); assert v.shows('made:new')['says'] == 'still new', 'it came there by itself'; v.tell('seen', at='made:new', how='middle'); wait('seen', lambda: v.shows('made:new')['says'] == 'seen'); v.tell('shut', at='made:new'); v.tell('seen', at='made:a', how='middle')
+    # what she does where nobody looks is said, and she takes back only what she did
+    # of two in the middle the one that had the keyboard last is meant, whatever came there after it
+    t('open', at='made:c'); v.shows('made:c'); front = lambda: t('word', word='where')['says']; v.tell('seen', at='made:c', how='middle', keys=False); time.sleep(.1); assert front() == 'made:a'; v.tell('seen', at='made:a', how='rest', keys=True); time.sleep(.1); assert front() == 'made:c'; v.tell('seen', at='made:a', how='middle', keys=True); time.sleep(.1); assert front() == 'made:a'; v.tell('shut', at='made:c')
+    t('word', at='made:a', word='x', text='mine'); a('word', word='x', text='hers'); wait('it is said', lambda: 'say Astrid: did hers' in ran()); a('word', at='made:a', word='x', text='seen'); assert [a('word', at='made:' + n, word='back') for n in 'aba'] == [{'says': 'back seen'}, {'says': 'back hers'}, {'error': 'Nothing is there to take back'}] and t('word', word='back') == {'says': 'back mine'} and 'did seen' not in ran()
+    assert a('word', word='always') == a('word', word='path') == {'error': 'Only the person does that'}
+    # keys and passwords are the person's: not a word of such a file, also not that it was read, and elsewhere all but the key
+    for n in '.env', 'server.pem', 'passwords.txt', '.netrc': assert a('text', at=write('home/' + n, 'tulip')) == {'error': clerk.HELD}, n
+    assert 'tulip' in a('text', at=write('home/.env.example', 'tulip'))['text'] and 'reads .env\n' not in ran() and 'reads .env.example' in ran()
+    text = a('text', at=write('home/how.md', 'One\npassword: tulip-88\n-----BEGIN RSA PRIVATE ' 'KEY-----\nTULIP\n-----END RSA PRIVATE KEY-----\nTwo\n'))['text']; assert 'One' in text and 'Two' in text and 'tulip' not in text.lower() and clerk.HELD in text, text
+    r = lambda i, kind='row', note='': {'id': str(i), 'kind': kind, 'text': i, 'note': note}; text, _ = clerk.astrids(clerk.sheet({'road': [['x', 'x']], 'says': 'x', 'rows': [r('sub/.env, line 1'), r('+   TULIP=1', 'diff'), r('+   TULIP=2', 'diff'), r('tide.py, line 3'), r('+   x = 1', 'diff'), r('passwords.md, line 2', note='crane: Tulip'), r('plan.md, line 2', note='a boat'), *(x for n in ('srv/deploy.key, new', 'passwords.txt, gone', '.env, changed') for x in (r(n), r(f'+   TULIP={n}', 'diff'))), r('oars.py, new'), r('+   y = 2', 'diff')]}), 'x'); assert 'tulip' not in text.lower() and text.count(clerk.HELD) == 5 and 'y = 2' in text and 'x = 1' in text and 'a boat' in text, text        # nor as lines of a project
+    v.tell('ask', at='made:a', ids=[]); f = wait('it goes to the Line', lambda: [f for f in os.listdir(T + '/r/astrid') if f.startswith('about-')])[0]; wait('all of it', lambda: read(f'{T}/r/astrid/{f}')); assert b'tulip' not in read(f'{T}/r/astrid/{f}')
+
+@part
+def where_one_was():
+    """A text opens again in the line where the cursor stood when somebody signed out, and a terminal in the folder of the sheet in front."""
+    start('{}'); f = write('home/typed.md', 'one\ntwo\nthree\n'); t = Talk('shell'); v = View(); t('open', at='update:x'); t('open', at='world:'); t('open', at='world:show/device/phone'); t('open', at=f); v.shows(f); assert [o['at'] for o in v.all('open')] == [f], 'no window for a program'; assert t('folder') == {'folder': ''}; v.tell('seen', at=f, how='middle', line=3); state = lambda: clerk.load(T + '/state/astrid/sheets.json', {}); wait('the line is kept', lambda: state().get('open') == [f + ':3']); assert t('folder') == {'folder': T + '/home'}; d = T + '/home#changes'; t('open', at=d); v.tell('seen', at=d, how='middle'); time.sleep(.1); assert t('folder') == {'folder': T + '/home'}; v.tell('shut', at=d); time.sleep(.1)
+    start(json.dumps(state() | {'session': ['yesterday', 'x']})); v = View(); t = Talk('shell'); t('back'); assert v.shows(f)['body']['line'] == 3 and v.all('open')[0]['at'] == f; start(json.dumps(state() | {'session': ['yesterday', 'x']})); v = View(); t = Talk('shell'); t('open', at=f); v.shows(f); t('back'); time.sleep(.2); assert len(v.all('open')) == 1, v.all('open')
+
+@part
+def the_world_is_asked_anew():
+    """No file changes with it. And what somebody looked for in it is written down nowhere."""
+    start('{}'); t = Talk('shell'); v = View(); t('open', at='world:find/mill'); v.shows('world:find/mill'); a = 'world:who'; t('open', at=a); assert v.shows(a)['says'] == '2 times'; t('open', at=a); wait('asked anew', lambda: v.shows(a)['says'] == '3 times'); t('open', at='made:a'); assert wait('kept', lambda: clerk.load(T + '/state/astrid/sheets.json', {}).get('open')) == ['made:a'] and b'mill' not in read(T + '/state/astrid/sheets.json')
+
+@part
+def who_falls():
+    # first the clerk, then the windows: the sheets are asked for again, with their places
+    start('{}'); t = Talk('shell'); v = View(); t('open', at='made:a'); v.shows('made:a'); start(); v = View('made:a'); v.shows('made:a'); v.s.shutdown(2); v = View(); wait('it is opened again', lambda: [d['at'] for d in v.all('open')] == ['made:a']); v.shows('made:a')
+    # what was typed last is written before it ends
+    f = write('home/typed.md', 'old'); t = Talk('shell'); t('open', at='made:file'); b = v.shows('made:file')['body']; v.tell('write', at='made:file', field='text', n=1, text='new', hash=b['hash'], base='old'); p = now[0]; p.send_signal(signal.SIGTERM); p.wait(6); assert read(f) == b'new', read(f)
+
+@part
+def the_folder_goes_away():
+    os.makedirs(T + '/home/gone'); f = write('home/gone/x.md', 'one'); start('{}'); t = Talk('shell'); v = View(); t('open', at='made:gone'); b = v.shows('made:gone')['body']; assert b['text'] == 'one'
+    shutil.rmtree(T + '/home/gone'); time.sleep(.3); v.tell('write', at='made:gone', field='text', n=1, text='one and', hash=b['hash'], base='one'); wait('it is there again', lambda: os.path.exists(f) and read(f) == b'one and'); wait('and the sheet knows', lambda: v.shows('made:gone')['says'] == 'made:gone')
+    v.tell('write', at='made:gone', field='text', n=2, text='one and more', hash=v.all('saved')[-1]['hash']); wait('what comes after it too', lambda: read(f) == b'one and more'); write('home/gone/x.md', 'hers'); wait('and what others write there', lambda: v.shows('made:gone')['body'].get('text') == 'hers')
+    # away, and back as it was: the window has let go of the text meanwhile, so it needs all of it
+    os.unlink(f); wait('it is gone', lambda: 'body' not in v.shows('made:gone')); write('home/gone/x.md', 'hers'); wait('and back with its text', lambda: v.shows('made:gone').get('body', {}).get('text') == 'hers')
+
+@part
+def another_name():
+    """A file or its folder is called something else while it is open: its sheet goes along, with the last letters, with what is not saved yet and with her gold. Nothing of it stays under the old name."""
+    a, b = T + '/home/old.md', T + '/home/new.md'; write('home/old.md', 'one\n'); start(json.dumps({'gold': {a: [[0, ['one'], []]]}})); t = Talk('shell'); v = View(); t('open', at=a); h = v.shows(a)['body']; assert h['gold'] == [[1, 1]]; v.tell('seen', at=a, how='middle')
+    # the window writes on under the old name: before the word, while it is done, and before it hears of it
+    write('r/slowly', ''); say = lambda n, text, hash, at=a: v.tell('write', at=at, field='text', n=n, text=text, hash=hash); saved = lambda: [d['n'] for d in v.all('saved')]
+    say(1, 'one\nA\n', h['hash']); t.tell('word', at='made:a', word='rename', ids=[a], text=b); time.sleep(.1); say(2, 'one\nAB\n', mark('one\nA\n')); assert t.hear() == {'says': ''}; wait('both are written', lambda: saved() == [1, 2]); told = [(w, d['at']) for w, d in v.got if w in ('saved', 'moved')]; assert v.all('moved') == [{'at': a, 'to': b, 'same': True}] and told[-1] == ('saved', b), told
+    assert read(b) == b'one\nAB\n' and not os.path.exists(a) and t('word', word='where') == {'says': b}, read(b); v.tell('seen', at=b, how='middle'); t('word', at='made:a', word='rename', ids=[b], text=a); say(3, 'one\nABC\n', mark('one\nAB\n'), b); wait('the third too', lambda: saved() == [1, 2, 3]); assert v.all('saved')[-1]['at'] == a and read(a) == b'one\nABC\n' and not os.path.exists(b), v.all('saved')
+    wait('her line is still hers', lambda: v.shows(a)['body']['gold'] == [[1, 1]]); v.tell('seen', at=a, how='middle'); time.sleep(.1); write('home/new.md', 'another one\n'); t('open', at=b); wait('what stands there now', lambda: v.shows(b)['body'].get('text') == 'another one\n'); say(4, 'another two\n', mark('another one\n'), b); wait('the other name is free for something else', lambda: read(b) == b'another two\n' and read(a) == b'one\nABC\n'); v.tell('shut', at=b); say(5, 'another end\n', mark('another two\n'), b); wait('also for its last letters', lambda: read(b) == b'another end\n'); v.tell('shut', at=a)
+    # what is not saved yet, in a folder that is called something else, with nobody looking at it
+    os.makedirs(T + '/home/d1'); c, d = T + '/home/d1/c.md', T + '/home/d2/c.md'; write('home/d1/c.md', 'one\n'); os.makedirs(T + '/state/astrid/sheets', exist_ok=True); copy = lambda p: f'{T}/state/astrid/sheets/{mark(p)}.json'; open(copy(c), 'w').write(json.dumps({'path': c, 'base': 'one\n', 'text': 'one and more\n'}))
+    os.unlink(T + '/r/slowly'); assert t('word', at='made:a', word='rename', ids=[T + '/home/d1'], text=T + '/home/d2') == {'says': ''}; assert not os.path.exists(copy(c)) and clerk.load(copy(d), {})['path'] == d; t('open', at=d); wait('it is there', lambda: v.shows(d)['body']['text'] == 'one and more\n')
+    # looked at just then, under the old name: it is not said that it went, as that would take the text and its cursor out of the window for a moment
+    write('r/after', ''); p, q = T + '/home/p.md', T + '/home/q.md'; write('home/p.md', 'one\n'); t('open', at=p); v.shows(p); v.tell('seen', at=p, how='middle'); time.sleep(.4); t('word', at='made:a', word='rename', ids=[p], text=q); assert v.shows(q)['body'] and not [d for d in v.all('sheet') if 'not there' in d['says']], v.got[-4:]; os.unlink(T + '/r/after')
+    write('home/going.md', 'one\n'); t('open', at=T + '/home/going.md'); wait('it is said that it went', lambda: v.shows(T + '/home/going.md')['says'] == 'going.md is not there any more. Escape goes to Home'); assert 'Traceback' not in open(T + '/log').read()
+    # a name that is not given moves nothing
+    assert 'error' in t('word', at='made:a', word='rename', ids=[T + '/home/none'], text=T + '/home/some') and len(v.all('moved')) == 3
+
+@part
+def thrown_away():
+    """A file that is thrown away while its last letters are still on their way to a slow disk stays away: they go into it first, wherever it was done: in its folder, on the page of its project, or in a list like Notes."""
+    start('{}'); t = Talk('shell'); v = View(); h = T + '/home'; write('r/disk', '')
+    for i, at in enumerate((h, h + '#', h + '#changes', 'made:a')):
+        f = write(f'home/bin{i}.md', 'one\n'); t('open', at=f); b = v.shows(f)['body']; v.tell('write', at=f, field='text', n=1, text='last one\n', hash=b['hash']); wait('it is being written', lambda: os.path.exists(f'{h}/.bin{i}.md.new')); assert t('word', at=at, word='delete', ids=[f]) == {'says': ''}; n = len(v.all('saved')); time.sleep(1); assert not os.path.exists(f), ('it came back', at); assert n == i + 1, ('without its last letters', at)
+    os.unlink(T + '/r/disk')
+
+@part
+def one_window_for_one_address():
+    start('{}'); t = Talk('shell'); v = View(); [(t('open', at=a), v.shows(a)) for a in ('made:a', 'made:b')]; [v.tell('go', at=a, to='made:slow') for a in ('made:a', 'made:b')]; v.shows('made:slow'); time.sleep(.6)
+    assert [d['to'] for d in v.all('moved')] == ['made:slow'] and {'at': 'made:slow', 'middle': True} in v.all('open') and sum(d.get('over', False) for d in v.all('said')) == 1, v.got[-6:]
+    for at in 'ssh:nas', 'serial:ttyUSB0': assert Talk('astrid')('open', at=at) == {'error': 'Only the person does that'}        # a terminal over there is theirs
+    # what a row of the Line leads to comes into the middle, also when the sheet that knows the way rests. In the middle that one goes there itself
+    n = len(v.got); v.tell('seen', at='made:slow', how='rest'); time.sleep(.1); t('word', at='made:slow', word='leads', text='made:c'); v.shows('made:c'); assert {'at': 'made:c', 'middle': True} in v.all('open') and not [x for x in v.got[n:] if x[0] == 'moved'], v.got[n:]
+    v.tell('seen', at='made:slow', how='middle'); time.sleep(.1); t('word', at='made:slow', word='leads', text='made:d'); wait('goes there', lambda: {'at': 'made:slow', 'to': 'made:d'} in v.all('moved'))
+    # more than anybody can read does not cut the connection
+    t('open', at='made:much'); assert v.shows('made:much')['more'] is True; assert t('names')['rows']
+
+names = [a for a in sys.argv[1:] if a in PARTS] or list(PARTS); good = 0; began = time.time()
+for name in names:
+    t = time.time()
+    try: PARTS[name](); print(f'ok   {name.replace("_", " ")}, {time.time() - t:.1f} s', flush=True); good += 1
+    except Exception as x:
+        import traceback; print(f'FAILED  {name}: {x!r}\n' + ''.join(traceback.format_tb(x.__traceback__)[-1:]) + (read(T + '/log').decode()[-1500:] if now[0] else ''), flush=True)
+print(f'{good} of {len(names)} parts, {time.time() - began:.0f} s'); sys.exit(good != len(names))

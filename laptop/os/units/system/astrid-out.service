@@ -1,0 +1,15 @@
+[Unit]
+Description=Keeps out who was put out
+After=nftables.service
+Before=network-pre.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/astrid/root/out
+ConfigurationDirectory=astrid
+PrivateMounts=yes
+
+# each start of the firewall empties all its tables, also the wall
+[Install]
+WantedBy=nftables.service

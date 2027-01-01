@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Astrid",
+  "version": "1.0",
+  "description": "Brings your tabs and finished downloads into the Line, and lets Astrid read and use a page while you watch. Never in private windows.",
+  "browser_specific_settings": { "gecko": { "id": "web@astrid", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } },
+  "incognito": "not_allowed",
+  "permissions": ["tabs", "downloads", "nativeMessaging", "<all_urls>"],
+  "background": { "scripts": ["page.js", "background.js"] }
+}

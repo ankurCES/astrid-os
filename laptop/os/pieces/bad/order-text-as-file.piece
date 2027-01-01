@@ -1,0 +1,5 @@
+# piece 1
+# says a: file has to be a file, f.text is text
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Button("E", Do("file.open", {file: f.text}))

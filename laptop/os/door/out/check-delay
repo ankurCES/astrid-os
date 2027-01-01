@@ -1,0 +1,98 @@
+#!/usr/bin/python3 -I
+"""check-delay   How long it takes from a touch on the phone until the picture there has changed. ONLY WITH THE PERSON'S WORD: it runs in their own session, and for 12 minutes at most their phone gets in.
+Nothing is installed. The real door, eye and page run from a folder of their own, and that eye knows one window: the small one that this opens, with a code for the phone's camera. Whoever asks first is let in, and only machines of the person's own
+Tailscale account can ask. Where the page of the installed desktop is open already this stands beside it, at :8443, with the same certificate, and knows whom the person has let in there.
+When the window is closed, after two measures, or when this ends in whatever way, the way in is closed, and it looks whether it is.
+It needs sudo for `tailscale serve`, which stands only as long as this runs, and gst-plugin-pipewire and gst-plugin-va, or PLUGINS=FOLDER with those two files. QUALITY=20 tries sharper and larger pictures.
+check-delay fits   only looks whether its changes still fit the door, the eye and the page: nothing is opened or shown, and it needs nobody's word"""
+import atexit, json, os, pathlib, shutil, signal, socket, subprocess as sp, sys, tempfile, time
+HERE, OUT = pathlib.Path(__file__).resolve().parent, pathlib.Path.home() / '.cache/astrid-delay.json'; GST = '/usr/lib/gstreamer-1.0'; run = lambda *a: sp.run(a, capture_output=True, text=True, timeout=9).stdout
+WINDOW = '''import QtQuick
+import Quickshell
+import Quickshell.Io
+ShellRoot { id: r; property int mark: 0; property int left: 720; readonly property color ink: mark === 3 ? "#070709" : "#f2f1ee"
+    Timer { interval: 1000; repeat: true; running: true; onTriggered: r.left-- }
+    FloatingWindow { title: "How quick is it?"; implicitWidth: 900; implicitHeight: 620; color: r.mark === 3 ? "#f2f1ee" : "#070709"; onVisibleChanged: if (!visible) Qt.quit()
+        Text { anchors { left: parent.left; right: parent.right; top: parent.top; margins: 28 } color: r.ink; wrapMode: Text.Wrap; font.pixelSize: 17
+            text: "Your phone may look at this window and at nothing else. Leave it in sight. Close it, and nobody gets in. It closes by itself in " + Math.ceil(r.left / 60) + " minutes.\\n\\n" + Array.from({length: 90}, (_, i) => (r.mark > 1 ? "harbor" + i * 7919 % 1000 : "ferry" + i * 104729 % 1000)).join(" ") }
+        Image { anchors { right: parent.right; bottom: parent.bottom; margins: 28 } width: Math.min(parent.width, parent.height) * .42; height: width; source: "file://FOLDER/code.png"; smooth: false }        // large: a window at the side is drawn small, and the phone must read it there
+        Rectangle { anchors.centerIn: parent; width: 60; height: 60; color: r.mark & 1 ? "white" : "black" }
+    }
+    SocketServer { active: true; path: "FOLDER/mark"; handler: Socket { parser: SplitParser { onRead: m => r.mark = +m } } }
+}'''
+PAGE = '''let drawn = () => {}, ponged = () => {}
+const pause = ms => new Promise(r => setTimeout(r, ms)), at = (l, k) => [...l].sort((a, b) => a - b)[l.length * k | 0], white = () => ctx.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[0] > 128
+async function measure() {
+  see(list[0].id); while (first) await pause(100); await pause(1500); const px = [canvas.width, canvas.height]
+  const times = async (n, big) => { const l = []; for (let i = 1; i <= n; i++) { await pause(150 + Math.random() * 150); say(`${i} of ${n}`); const a = performance.now(); l.push(await new Promise(r => { const t = setTimeout(() => r(3000), 3000); drawn = () => { if (white() === (i % 2 === 1)) { clearTimeout(t); drawn = () => {}; r(performance.now() - a) } }; send({mark: i % 2 + big}) })) } return l }
+  const letter = await times(40, 0), page = await times(20, 2), way = []; for (let i = 1; i <= 20; i++) { const a = performance.now(); way.push(await new Promise(r => { ponged = () => r(performance.now() - a); send({ping: i}) })); await pause(60) } ponged = () => {}
+  const o = Object.fromEntries(Object.entries({letter, page, way}).map(([k, l]) => [k, [.5, .9, .999].map(q => Math.round(at(l, q)))])); send({result: {...o, px, browser: (navigator.userAgent.match(/(CriOS|Chrome|Firefox|Version)\\/\\d+/) || [''])[0]}})
+  sheet('Thank you', 'The laptop has written it down', ...Object.entries({'A letter': o.letter, 'A whole page': o.page, 'The way alone, there and back': o.way}).map(([k, [h, n]]) => row(`${k}: ${h} ms`, `9 of 10 below ${n} ms`, () => {})), rule(), row('Once more', 'For the phone network, turn Wi-Fi off first', measure)); bar('You are in', '')
+}
+
+'''
+def change(name, *pairs):
+    t = (HERE / name).read_text()
+    for a, b in pairs: assert t.count(a) == 1, f'{name} is another one now: {a}'; t = t.replace(a, b)
+    (T / name).write_text(t)
+def changes(at, uid, pid):
+    """The door, the eye and the page as this needs them, in T: each place that it changes must stand there once"""
+    change('door.py', ("RUN, OUT, SHUT, GUESTS, KEPT, HELPER, LEFT = '/run/astrid/door', '/run/astrid/out', '/etc/astrid/nobody', '/home/.astrid-guests/guests.json', '/home/.astrid-door/kept.json', '/run/astrid/root.sock', '/run/astrid-root/left.json'", f"RUN, OUT, SHUT, GUESTS, KEPT, HELPER, LEFT = {[f'{T}/{x}' for x in ('run', 'out', 'nobody', 'guests.json', 'kept.json', 'nowhere', 'nothing')]!r}"), ("'/proc', '/usr/share/fonts/astrid', 0", f"{str(PROC)!r}, '/usr/share/fonts/astrid', 0"), ('and uid != ROOT', f'and uid != {uid}'), ('EMPTY, MANY, PAGES = 30', 'EMPTY, MANY, PAGES = 9999'), ("origin != 'https://' + g.device.host", f"origin != 'https://{at}'"), ("!= 'https://' + device.host", f"!= 'https://{at}'"), ('wss://{host}', f'wss://{at}'),
+           ("socket.socket(fileno=3 + i) for i in range(int(os.environ['LISTEN_FDS']))", "socket.socket(fileno=int(i)) for i in __import__('sys').argv[1:]"), ("WORDS = {", "WORDS = {'mark': (1, lambda v: type(v) is int and 0 <= v < 4), 'result': (20, lambda v: type(v) is dict), "), ("    elif word == 'touch': pass\n", f"    elif word == 'touch': pass\n    elif word == 'mark' and g.on:\n        with socket.socket(socket.AF_UNIX) as s: s.connect('{T}/mark'); s.sendall(b'%d\\n' % v)\n    elif word == 'result' and g.on:\n        with open('{T}/results', 'a') as f: f.write(json.dumps(v | {{'device': g.device.id}}) + '\\n')\n"))
+    change('eye.py', ("DOOR, ROOT, RUN, PIPE, RULES = '/run/astrid/door', '/run/astrid/root.sock'", f"DOOR, ROOT, RUN, PIPE, RULES = '{T}/run', '/nowhere'"), ("def shown(w): return bool(rules)", f"def shown(w): return bool(rules) and w['pid'] == {pid}"), ('        if not rules: g.say(', "        if not rules or what == 'all': g.say("), ("flat(at(w).get('name')) or first.get(w['workspace_id'], '')", "''"), ('QUALITY = 26 ', f"QUALITY = {int(os.environ.get('QUALITY', 26))} "))
+    change('page.html', ("row('Everything', 'The whole screen, as it is there', () => see('all'))", "row('Measure', 'Half a minute. Leave this page open', measure)"), ('ctx.drawImage(f, 0, 0); f.close();', 'ctx.drawImage(f, 0, 0); f.close(); drawn();'), ("  if ('hello' in m) {", "  if ('pong' in m) ponged()\n  if ('hello' in m) {"), ('// iPhones put the keyboard over the page\n', PAGE))
+def fits():
+    """check-delay fits: whether the changes still fit the door, the eye and the page, without Tailscale, sudo or a window. The changed door has to start and answer as it does below"""
+    global T, PROC
+    with tempfile.TemporaryDirectory() as d:
+        T = pathlib.Path(d); PROC = T / 'proc'; uid = os.getuid(); [(T / x).mkdir(parents=True) for x in ('run', 'out', f'proc/{os.getpid()}')]; (PROC / str(os.getpid()) / 'cgroup').write_text(f'0::/user.slice/user-{uid}.slice/user@{uid}.service/session.slice/astrid-shell.service\n')
+        changes('laptop.example.ts.net:8443', uid, 1); [compile((T / p).read_text(), p, 'exec') for p in ('door.py', 'eye.py')]; socks = sockets(); door = opens(socks); [s.close() for s in socks]
+        try: gate = socket.socket(socket.AF_UNIX); gate.settimeout(9); gate.connect(f'{T}/run/door.sock'); gate.sendall(b'{"do": "seen", "id": "x"}\n{"do": "asks"}\n'); f = gate.makefile(); said = [json.loads(f.readline()) for _ in 'ab']
+        finally: door.kill(); door.wait()
+        if said != [{'ok': True}, {'error': 'No device asks to be let in'}]: sys.exit(f'The changed door answers something else now: {said}')
+    print('check-delay still fits the door, the eye and the page')
+def sockets():
+    l = []
+    for n in 'page', 'door': s = socket.socket(socket.AF_UNIX); s.bind(f'{T}/run/{n}.sock'); s.listen(64); l.append(s)
+    return l
+def opens(socks): return sp.Popen(['python3', '-I', T / 'door.py', *(str(s.fileno()) for s in socks)], pass_fds=[s.fileno() for s in socks], stdout=sp.DEVNULL)
+def end(said=[]):
+    if said: return
+    said.append(1); serve and serve.stdin.close()
+    for p in ran: p.poll() is None and p.terminate()
+    for p in ran:
+        try: p.wait(5)
+        except sp.TimeoutExpired: p.kill()
+    shutil.rmtree(T, True); print('Closed again: nobody can call.' if json.loads(run('tailscale', 'serve', 'status', '--json') or '{}') == before else 'NOT CLOSED. Run: sudo tailscale serve reset', flush=True)
+
+if __name__ == '__main__' and sys.argv[1:] == ['fits']: fits()
+elif __name__ == '__main__':
+    me = json.loads(run('tailscale', 'status', '--json', '--peers=false')); before = json.loads(run('tailscale', 'serve', 'status', '--json') or '{}'); host = (me.get('CertDomains') or [''])[0]; ours = before == {'TCP': {'443': {'HTTPS': True}}, 'Web': {host + ':443': {'Handlers': {'/': {'Proxy': 'unix:/run/astrid/door/page.sock'}}}}}; at = host + ':8443' * ours; need = {p: next((d for d in (os.environ.get('PLUGINS', GST), GST) if os.path.exists(f'{d}/libgst{p}.so')), None) for p in ('coreelements', 'app', 'pipewire', 'va')}
+    for bad, says in ((me['BackendState'] != 'Running', 'Tailscale is not on'), (not host, 'The tailnet has no https yet. The person turns it on once, at login.tailscale.com under DNS, "HTTPS Certificates"'), (before and not ours, 'Something is served there already, so this does not touch it'), (None in need.values(), 'gst-plugin-pipewire and gst-plugin-va are missing. PLUGINS=FOLDER'), (sp.run(['sudo', '-n', 'true']).returncode, 'sudo asks for a password. Run: sudo -v')):
+        if bad: sys.exit(says)
+    T = pathlib.Path(tempfile.mkdtemp(prefix='astrid-delay-', dir=os.environ['XDG_RUNTIME_DIR'])); ran, serve, eye, uid = [], None, None, os.getuid(); atexit.register(end); signal.signal(signal.SIGTERM, lambda *_: sys.exit()); PROC = T / 'proc'; start = lambda *a, **k: ran.append(sp.Popen(a, **k)) or ran[-1]
+    for d in ('run', 'out', 'proc', 'eye'): (T / d).mkdir()
+    for p, d in need.items(): (T / f'eye/libgst{p}.so').symlink_to(f'{d}/libgst{p}.so')
+    def unit(pid, name): (PROC / str(pid)).mkdir(exist_ok=True); (PROC / str(pid) / 'cgroup').write_text(f'0::/user.slice/user-{uid}.slice/user@{uid}.service/session.slice/astrid-{name}.service\n')
+    sp.run(['qrencode', '-s', '4', '-m', '2', '-o', T / 'code.png', f'https://{at}/'], check=True); (T / 'window.qml').write_text(WINDOW.replace('FOLDER', str(T))); window = start('qs', '-p', T / 'window.qml', stdout=sp.DEVNULL, stderr=sp.DEVNULL); unit(os.getpid(), 'shell')
+    changes(at, uid, window.pid)
+    known = ours and sp.run(['sudo', '-n', 'cat', '/home/.astrid-guests/guests.json'], capture_output=True, text=True).stdout or '[]'
+    if json.loads(known): (T / 'guests.json').write_text(known)
+    door = opens(sockets()); ran.append(door)
+    log = open(T / 'served', 'w'); serve = start('sudo', '-n', 'timeout', '780', 'sh', '-c', 'tailscale serve --https=$1 "$0" </dev/null & cat; kill $!', f'unix:{T}/run/page.sock', '8443' if ours else '443', stdin=sp.PIPE, stdout=log, stderr=log)        # it stands only while this pipe does
+    gate = socket.socket(socket.AF_UNIX); gate.connect(f'{T}/run/door.sock'); said = gate.makefile(); ask = lambda **o: (gate.sendall(json.dumps(o).encode() + b'\n'), json.loads(said.readline()))[1]; begun, seen, done, told, came = time.time(), 0, 0, 0, set(); print('Now the phone: scan the code in the small window on the laptop. The first time, the page takes up to half a minute', flush=True)
+    while time.time() - begun < 720 and done < 2 and window.poll() is None and door.poll() is None and not list((T / 'out').iterdir()):
+        time.sleep(.1); who = json.loads((T / 'run/who.json').read_text()) if (T / 'run/who.json').exists() else {'who': [], 'asks': None}
+        if not told and time.time() - begun > 6 and json.loads(run('tailscale', 'serve', 'status', '--json') or '{}') == before: told = 1; print('It is not served yet. Tailscale says:', (T / 'served').read_text().replace(host, 'NAME') or 'nothing', flush=True)
+        if who['asks'] and not (T / 'guests.json').exists(): q = ask(do='asks'); (T / 'g').write_text(json.dumps([{'id': q['id'], 'name': 'Your phone', 'passkey': q['passkey'], 'key': q['key'], 'since': q['since'], 'counts': True, 'ask': False, 'work': False}])); os.rename(T / 'g', T / 'guests.json'); print('A phone asked and is let in', flush=True)
+        for g in who['who']:
+            if g['id'] not in came: came.add(g['id']); seen = 0; print('It looks', flush=True)
+        if time.time() - seen > 2: seen = time.time(); [ask(do='seen', id=g['id']) for g in who['who']]
+        if (T / 'run/look').exists() and (not eye or eye.poll() is not None):
+            sh = f'mkdir -p {PROC}/$$; echo "0::/user.slice/user-{uid}.slice/user@{uid}.service/session.slice/astrid-guest.service" > {PROC}/$$/cgroup; exec python3 -I {T}/eye.py'        # it can open no chip but Intel's
+            eye = start('bwrap', '--dev-bind', '/', '/', '--tmpfs', '/dev/dri', '--dev-bind', '/dev/dri/renderD128', '/dev/dri/renderD128', '--die-with-parent', 'sh', '-c', sh, env=os.environ | {'GST_PLUGIN_SYSTEM_PATH_1_0': f'{T}/eye', 'GST_REGISTRY_1_0': f'{T}/parts', 'MALLOC_ARENA_MAX': '2'})
+        for l in (T / 'results').read_text().splitlines()[done:] if (T / 'results').exists() else ():
+            done += 1; m = json.loads(l); id = m.pop('device'); peer = next((p for p in (json.loads(run('tailscale', 'status', '--json')).get('Peer') or {}).values() if p.get('ID') == id), {}); m['line'] = 'direct' if peer.get('CurAddr') else 'over a relay' if peer.get('Relay') else 'not known'; m['when'] = time.strftime('%F %T'); m['quality'] = int(os.environ.get('QUALITY', 26))
+            with open(OUT, 'a') as f: f.write(json.dumps(m) + '\n')
+            print(f"{done}. {m['line']}: a letter {m['letter'][0]} ms (9 of 10 below {m['letter'][1]}, most {m['letter'][2]}), a whole page {m['page'][0]} ({m['page'][1]}, {m['page'][2]}), the way there and back {m['way'][0]} ms. Picture {m['px'][0]}x{m['px'][1]}, {m['browser']}", flush=True)
+    done >= 2 and time.sleep(20)        # so that the page can still be read

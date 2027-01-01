@@ -1,0 +1,10 @@
+[Unit]
+Description=Where the world is asked
+
+[Socket]
+ListenStream=/run/astrid/world.sock
+SocketGroup=wheel
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

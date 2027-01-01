@@ -1,0 +1,8 @@
+[Unit]
+Description=Looks whether the devices wrote something when the world is opened
+
+[Path]
+PathChanged=/run/astrid/world/ask
+
+[Install]
+WantedBy=paths.target

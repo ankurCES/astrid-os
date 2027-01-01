@@ -1,0 +1,12 @@
+[Unit]
+Description=Sees that Escape was held
+
+[Path]
+DirectoryNotEmpty=/run/astrid/out
+# not the unit that the firewall and Tailscale start: that one may be waiting for Tailscale, and systemd would let Escape wait for its end
+Unit=astrid-held.service
+# whoever fills the folder without end must not end the watch over it
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=paths.target

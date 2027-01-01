@@ -1,0 +1,15 @@
+#!/bin/sh
+# Started by astrid-idle when nobody has touched the laptop for 30 minutes, ended when somebody does. On battery it sleeps then, but not while
+# something holds it awake, as Astrid does while she works (see pipe). With the lid closed it sleeps all the same: in a bag it must not run hot.
+# So it does with less than 10 percent left: at 2 percent the laptop switches itself off, and what is open is lost.
+# Closing the lid counts as a touch only while the screens are on. Later than that, it sleeps within a minute. Opening it starts the 30 minutes anew (see lid)
+ask() { path=/org/freedesktop/login1$1; what=org.freedesktop.login1.$2; shift 2; busctl get-property org.freedesktop.login1 "$path" "$what" "$@"; }
+while [ "$(ask /session/auto Session LockedHint)" != 'b false' ]; do    # unlocked: somebody is there, and swayidle did not notice
+    if grep -qsx Discharging /sys/class/power_supply/BAT*/status; then
+        case $(ask '' Manager BlockInhibited BlockWeakInhibited LidClosed) in
+            *idle*false*) ! grep -qsx '[0-9]' /sys/class/power_supply/BAT*/capacity || systemctl suspend ;;
+            *) systemctl suspend ;;
+        esac
+    fi
+    sleep 60
+done

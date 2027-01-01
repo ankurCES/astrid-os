@@ -1,0 +1,582 @@
+#!/usr/bin/python3 -I
+"""The desktop remembers: which Flares there are, what they are called, what stands in each and where. After signing in all of it comes back.
+
+flares          the service, astrid-flares.service
+flares once     the next time somebody signs in nothing comes back. Said again: it does
+flares fresh    the same for every time, and nothing is kept. Said again: it is
+flares firefox  what bin/firefox asks before it opens something
+
+A program that is still to come has an outline: a window of this service, one dark pixel drawn large. So the engine does the rest: an outline has a home and a number, it is called, moved and closed
+like anything else, and nothing jumps when the program comes and takes its place. Its title is what the shell writes into it. Enter there starts the program, closing it forgets it.
+
+What is kept, in ~/.local/state/astrid/flares.json: the names of the Flares; for each thing which program it is, its home, and whether it was in the middle, wide or readable at rest; of a terminal
+its folder; of a card its name. Never what a program was given (pages, files, words), never a title, and nothing of a private window. Where a program has several windows, one byte made from the title
+helps to tell which is which: enough for that, too little to say what the title was"""
+import binascii, heapq, itertools, json, os, re, select, shlex, signal, socket, struct, subprocess, sys, time
+
+H = os.path.expanduser('~'); RUN = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'; BIN = os.path.dirname(os.path.realpath(__file__)); ME = os.getpid()
+FILE = (os.environ.get('XDG_STATE_HOME') or H + '/.local/state') + '/astrid/flares.json'; START = (os.environ.get('XDG_CONFIG_HOME') or H + '/.config') + '/astrid/start'
+VERSION, LARGE, FLARES, THINGS = 1, 1 << 20, 60, 120        # of the file, and the most that is taken from it
+LATE, CALM, SPLASH, EARLY = 30, 60, 15, 20        # seconds: until a program is late; until a start counts as good; how soon a first window goes that only greeted; how long what starts by itself may still come
+HOME, PIECE = 'astrid-home', 'astrid-piece'
+# ponytail: known by their names, as in desk
+TERMINAL = re.compile(r'term|console|konsole|rxvt|guake|yakuake|blackbox|(^|\.)(foot|footclient|kitty|alacritty|ghostty|ptyxis|tilix|tilda|sakura|contour|rio|st(-256color)?)$', re.I)
+# ponytail: English only. Programs say it at the end of the title, after what a page can write there. One that is not recognized leaves a program's name and nothing else
+PRIVATE = re.compile(r'(private browsing|private window|incognito\)?|\(private\)|inprivate\]?( - microsoft\W* edge)?|tor browser)\s*$', re.I)
+# What runs another program that it was given. Without that it is nothing, and what it was given is not kept
+RUNS = re.compile(r'(python|perl|ruby|node|electron|java|bash|dash|sh|zsh|fish|wine|mono|lua|php|gjs|bwrap|env|xwayland-satellite)[\d.]*(-preloader|64)?$')
+
+def peek(path):
+    try:
+        with open(path, errors='replace') as f: return f.read()
+    except OSError: return ''
+def stat(pid): return peek(f'/proc/{pid}/stat').rpartition(')')[2].split()
+def line(pid):
+    """A program and those that started it. A window can come without a number: the engine does not know everybody."""
+    out = []
+    while pid and pid > 1 and len(out) < 12: out.append(pid); s = stat(pid); pid = int(s[1]) if s else 0
+    return out
+def flat(t): return ' '.join(''.join(c if c.isprintable() else ' ' for c in t or '').split())
+def say(words): return subprocess.Popen([BIN + '/line', 'say', words], stdin=-3, stdout=-3, stderr=-3)
+def ready():
+    """Tells systemd that the outlines stand: what starts by itself after signing in waits for that (etc/systemd/user/app-@autostart.service.d)."""
+    a = os.environ.pop('NOTIFY_SOCKET', '')
+    if a: socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b'READY=1', a.replace('@', '\0', 1) if a[0] == '@' else a)
+
+def folders(kind, own, others): return [os.environ.get(f'XDG_{kind}_HOME') or f'{H}/{own}', *(os.environ.get(f'XDG_{kind}_DIRS') or others).split(':')]
+def entry(name):
+    """What the desktop knows of a program, and how it is started: by its id, as Wayland programs have it, or by what it says that its windows are called."""
+    def read(path):
+        out, on = {}, False
+        for l in peek(path).split('\n'):
+            if l[:1] == '[': on = l.startswith('[Desktop Entry]')
+            elif on and '=' in l: k, v = l.split('=', 1); out.setdefault(k.strip(), v.strip())
+        return out if out.get('Exec') and out.get('Hidden') != 'true' else None
+    there = {}
+    for d in folders('DATA', '.local/share', '/usr/local/share:/usr/share'):
+        for root, _, files in os.walk(d + '/applications'):
+            for f in files:
+                if f.endswith('.desktop'): there.setdefault(os.path.relpath(f'{root}/{f}', d + '/applications')[:-8].replace('/', '-'), f'{root}/{f}')
+    low = name.lower(); first = sorted((i for i in there if i.lower() == low), key=lambda i: i != name)
+    for i in first + [i for i in there if i not in first]:
+        e = read(there[i])
+        if e and (i in first or e.get('StartupWMClass', '').lower() == low): return i, e
+    return '', None
+def command(e):
+    """Its command, without the places for what it could be given."""
+    try: l = [w.replace('%%', '%') for w in shlex.split(e['Exec'].replace('%c', '')) if not re.fullmatch('%[a-zA-Z]', w)]
+    except ValueError: l = []
+    return ['foot', *l] if l and e.get('Terminal') == 'true' else l
+def itself(id):
+    """Whether it starts after signing in, whatever is done here. The person's own file counts before the one of the system."""
+    t = next(filter(None, (peek(f'{d}/autostart/{id}.desktop') for d in folders('CONFIG', '.config', '/etc/xdg'))), ''); k = dict(re.findall(r'(?m)^(Hidden|OnlyShowIn|NotShowIn)=(.*)$', t))
+    here = set((os.environ.get('XDG_CURRENT_DESKTOP') or 'niri').split(':')); among = lambda key: here & set(k[key].split(';'))
+    return bool(t) and k.get('Hidden') != 'true' and ('OnlyShowIn' not in k or bool(among('OnlyShowIn'))) and not ('NotShowIn' in k and among('NotShowIn'))
+
+
+class Engine:
+    """What the window engine tells, and what it is asked to do."""
+    HEARD = 'WorkspacesChanged WorkspaceActivated WorkspaceActiveWindowChanged WindowsChanged WindowOpenedOrChanged WindowClosed WindowFocusChanged WindowUrgencyChanged FieldChanged'.split()
+    def __init__(e): e.windows, e.spaces, e.field, e.focus, e.buf = {}, {}, None, None, b''; e.ear, e.hand = e.door(), e.door(); e.says = e.hand.makefile(encoding='utf-8'); e.ear.sendall(b'"EventStream"\n')
+    @staticmethod
+    def door(): s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(os.environ['NIRI_SOCKET']); return s
+    def do(e, action, **a):
+        e.hand.sendall(json.dumps({'Action': {action: a}}).encode() + b'\n'); r = e.says.readline()
+        if not r: raise EOFError
+        if '"Err"' in r: print(action, r.strip(), file=sys.stderr)
+    def hear(e):
+        """The news, one after the other, each before it is taken in. What the engine says of times and sizes is not even looked at."""
+        b = e.ear.recv(1 << 18)
+        if not b: raise EOFError
+        *l, e.buf = (e.buf + b).split(b'\n')
+        for x in l:
+            name = x[2:40].split(b'"')[0].decode(errors='replace')
+            if name in e.HEARD: d = json.loads(x)[name]; yield name, d; e.take(name, d)
+    def take(e, name, d):
+        if name == 'WorkspacesChanged': e.spaces = {w['id']: w for w in d['workspaces']}
+        elif name == 'WorkspaceActivated':
+            out = (e.spaces.get(d['id']) or {}).get('output')
+            for w in e.spaces.values():
+                if w['output'] == out: w['is_active'] = w['id'] == d['id']
+                if d['focused']: w['is_focused'] = w['id'] == d['id']
+        elif name == 'WorkspaceActiveWindowChanged': (e.spaces.get(d['workspace_id']) or {})['active_window_id'] = d['active_window_id']
+        elif name == 'WindowsChanged': e.windows = {w['id']: w for w in d['windows']}; e.focus = next((w['id'] for w in d['windows'] if w['is_focused']), None)
+        elif name == 'WindowOpenedOrChanged': w = d['window']; e.windows[w['id']] = w; e.focus = w['id'] if w['is_focused'] else e.focus
+        elif name == 'WindowClosed': e.windows.pop(d['id'], None); e.focus = None if e.focus == d['id'] else e.focus
+        elif name == 'WindowFocusChanged': e.focus = d['id']
+        elif name == 'WindowUrgencyChanged': (e.windows.get(d['id']) or {})['is_urgent'] = d['urgent']
+        elif name == 'FieldChanged': e.field = d
+    def flares(e): return [f for f in e.field['flares'] if f['workspace'] in e.spaces] if e.field else []
+    def flare(e, i): return next((f for f in e.flares() if any(t['id'] == i for t in f['things'])), None)
+    def space(e, i): return (e.windows.get(i) or {}).get('workspace_id')
+    @property
+    def here(e): return next((i for i, w in e.spaces.items() if w['is_focused']), None)
+
+
+class Screen:
+    """A connection to the screen in plain Wayland messages, so that nothing has to be installed or loaded for it. Its windows share one dark pixel, so they cost no memory for a picture."""
+    WANTS = {'wl_compositor': 4, 'xdg_wm_base': 1, 'wp_viewporter': 1, 'wl_shm': 1, 'wl_seat': 1, 'wp_cursor_shape_manager_v1': 1}
+    def __init__(s, pressed, typed, closed):
+        s.pressed, s.typed, s.closed = pressed, typed, closed; s.s = socket.socket(socket.AF_UNIX); s.s.connect(os.path.join(RUN, os.environ['WAYLAND_DISPLAY'])); s.buf, s.last, s.on = b'', 1, {1: s.fault}
+        there = {}; reg = s.new(lambda op, b: op == 0 and there.update({s.text(b, 4): struct.unpack_from('=I', b)[0]})); s.req(1, 1, reg); s.sync(); s.at = {}; s.under = s.keys = s.mouse = s.shape = s.board = None
+        for n, v in s.WANTS.items(): s.at[n] = s.new({'xdg_wm_base': lambda op, b: s.req(s.at['xdg_wm_base'], 3, *struct.unpack('=I', b)), 'wl_seat': s.seat}.get(n)); s.req(reg, 0, there[n], n, v, s.at[n])
+        pool, s.pixel = s.new(), s.new(); fd = os.memfd_create('pixel'); os.write(fd, b'\x09\x07\x07\xff'); s.req(s.at['wl_shm'], 0, pool, 4, fd=fd); s.req(pool, 0, s.pixel, 0, 1, 1, 4, 1); s.sync(); os.close(fd)        # a pixel in memory: for one that is only a color the engine has no picture while it grows, and shows red
+    def fault(s, op, b):
+        if op == 0: raise OSError('The screen refused: ' + s.text(b, 8))
+    @staticmethod
+    def text(b, at): n, = struct.unpack_from('=I', b, at); return b[at + 4:at + 3 + n].decode(errors='replace')
+    def new(s, on=None): s.last += 1; s.on[s.last] = on; return s.last        # objects are numbered in the order of the requests that make them
+    def req(s, obj, op, *a, fd=None):
+        def pack(v):
+            if type(v) is int: return struct.pack('=I', v & 0xffffffff)
+            v = v.encode(errors='replace') + b'\0'; return struct.pack('=I', len(v)) + v.ljust((len(v) + 3) // 4 * 4, b'\0')
+        b = b''.join(map(pack, a)); b = struct.pack('=IHH', obj, op, 8 + len(b)) + b; s.s.sendall(b) if fd is None else socket.send_fds(s.s, [b], [fd])
+    def sync(s):
+        done = []; cb = s.new(lambda *_: done.append(1)); s.req(1, 0, cb)
+        while not done: s.hear()
+    def hear(s):
+        b = s.s.recv(1 << 16); s.buf += b
+        if not b: raise EOFError
+        while len(s.buf) >= 8 and len(s.buf) >= (n := struct.unpack_from('=IHH', s.buf)[2]):
+            obj, op, _ = struct.unpack_from('=IHH', s.buf); b, s.buf = s.buf[8:n], s.buf[n:]; f = s.on.get(obj)
+            if f: f(op, b)
+    def seat(s, op, b):
+        if op: return
+        can, = struct.unpack('=I', b)
+        if can & 1 and not s.mouse: s.mouse = s.new(s.hand); s.req(s.at['wl_seat'], 0, s.mouse); s.shape = s.new(); s.req(s.at['wp_cursor_shape_manager_v1'], 1, s.shape, s.mouse)
+        if can & 2 and not s.board: s.board = s.new(s.key); s.req(s.at['wl_seat'], 1, s.board)
+    def hand(s, op, b):
+        if op == 0: serial, s.under = struct.unpack_from('=II', b); s.req(s.shape, 1, serial, 4)
+        elif op == 3 and struct.unpack('=4I', b)[3]: s.pressed(s.under)
+    def key(s, op, b):
+        if op == 1: s.keys = struct.unpack_from('=II', b)[1]
+        elif op == 3:
+            _, _, k, down = struct.unpack('=4I', b)
+            if down and k not in (125, 126): s.typed()        # Super alone calls a thing, and nobody types with it
+            if down and k in (28, 57, 96): s.pressed(s.keys)        # Enter, Space, the other Enter
+    def window(s, title):
+        def fits(op, b): s.req(shell, 4, *struct.unpack('=I', b)); s.req(view, 2, *(v or 600 for v in size)); s.req(surface, 1, s.pixel, 0, 0); s.req(surface, 6)
+        def asked(op, b):
+            if op == 0: size[:] = struct.unpack_from('=ii', b)
+            elif op == 1: s.closed(surface)
+        size = [0, 0]; surface, view, shell, top = s.new(), s.new(), s.new(fits), s.new(asked); s.req(s.at['wl_compositor'], 0, surface); s.req(s.at['wp_viewporter'], 1, view, surface)
+        s.req(s.at['xdg_wm_base'], 2, shell, surface); s.req(shell, 1, top); s.req(top, 3, HOME); s.req(top, 2, title); s.req(surface, 6); return surface
+    def title(s, surface, t): s.req(surface + 3, 2, t)
+    def end(s, surface):
+        for i in 3, 2, 1, 0: s.req(surface + i, 0); del s.on[surface + i]
+
+
+class Outline:
+    """The place of a program that is not there yet. how: waits, until somebody goes to its Flare; asks, until somebody wants it; queued; starts; late or gone, and it can be tried again."""
+    def __init__(o, what, how): o.what, o.how, o.since, o.surface, o.id, o.child = what, how, 0, 0, 0, None
+    @property
+    def title(o):        # its name, and for who stands before it what can be done
+        n = o.what.get('card') or o.what['name']
+        return {'waits': f'{n}\nEnter opens it', 'asks': f'{n}\nEnter opens it', 'late': f'{n} did not open\nEnter tries again. Super+W forgets it', 'gone': f'{n} is not here any more\nSuper+W forgets it'}.get(o.how, f'{n}\nIt is starting')
+    def runs(o): return o.child is not None and o.child.poll() is None
+
+
+class Memory:
+    def __init__(m):
+        m.e, m.screen, m.outlines, m.heap, m.count = Engine(), None, {}, [], itertools.count()
+        m.new, m.held, m.things, m.own, m.came, m.apps, m.stood, m.lost, m.children = {}, set(), {}, {}, {}, {}, {}, {}, []        # windows nobody looked at yet, and those of them that wait for their place; which program each window is; the names given here; when a window took its place, and the last one of each program; what is in the middle of each Flare; places of those that may come again; what was started
+        m.said = m.less = ''; m.error = m.last = m.here = m.had = None; m.before = [], {}; m.closing = m.moved = m.typed = m.kept = -99; m.due = m.ready = False; m.trying = 0; m.read = set(); m.began = time.monotonic()
+        m.session = peek('/proc/sys/kernel/random/boot_id')[:8] + ' ' + os.path.basename(os.environ['NIRI_SOCKET'])
+
+    # ---- the loop
+    def later(m, t, f, *a): heapq.heappush(m.heap, (time.monotonic() + t, next(m.count), f, a))
+    def wait(m, most):
+        """Until something happens, and takes it in."""
+        for x in select.select([m.e.ear, WAKE, *([m.screen.s] if m.screen else [])], [], [], most)[0]:
+            if x is WAKE:
+                if signal.SIGUSR1 in WAKE.recv(64): [m.start(o, 0) for o in [*m.outlines.values()] if o.what.get('app') == 'firefox' and o.how not in ('queued', 'starts')]        # firefox() below
+                m.ended()
+            elif x is m.e.ear:
+                for name, d in m.e.hear(): m.heard(name, d)
+            else: m.screen.hear()
+    def until(m, test, most=2):
+        end = time.monotonic() + most
+        while not (r := test()) and (left := end - time.monotonic()) > 0: m.wait(left)
+        return r
+    def run(m):
+        there = m.until(lambda: m.e.field and m.e.here, 10)        # another engine has no field
+        if there: m.begin()
+        ready()
+        while there and not STOP:
+            while m.heap and m.heap[0][0] <= time.monotonic(): _, _, f, a = heapq.heappop(m.heap); f(*a)
+            more = m.meet(); m.stays(); m.follow(); m.wait(min(more + [max(0, t - time.monotonic()) for t, *_ in m.heap[:1]], default=None))
+    def heard(m, name, d):
+        now = time.monotonic()
+        if name == 'WindowsChanged': m.new = {w['id']: now for w in d['windows']}
+        elif name == 'WindowOpenedOrChanged': d['window']['id'] in m.e.windows or m.new.update({d['window']['id']: now})
+        elif name == 'WindowClosed': m.shuts(d['id'], now)
+        elif name == 'WindowUrgencyChanged': d['urgent'] and (d['id'] in m.held or now < m.came.get(d['id'], -9) + 5) and m.e.do('UnsetWindowUrgent', id=d['id'])        # Firefox calls one of its windows when all are there: that is no news, and would leave a gold line
+        if not m.due: m.due = True; m.later(1, m.keep)
+
+    # ---- what a window is, as far as that is kept
+    def thing(m, i):
+        """Which program a window belongs to, how that starts again, and of a terminal its folder. None if it can not come back or shall not be known."""
+        w = m.e.windows.get(i)
+        if i in m.outlines: return m.outlines[i].what
+        if not w or not w['app_id'] or w['pid'] == ME or w['app_id'].startswith('xdg-desktop-portal'): return None        # the portal's questions end with the program that asked
+        app, pid = w['app_id'], w['pid']
+        if app == PIECE: return {'card': flat(w['title'])[:60]} if w['title'] else None
+        if m.things.get(i, [0])[0] != app:
+            id, e = entry(app); exe = '' if e else os.path.realpath(f'/proc/{pid}/exe'); t = None
+            if e:
+                if not {'Player', 'Video'} <= (kind := {*e.get('Categories', '').split(';')}): t = {'app': app, 'name': flat(e.get('Name'))[:60] or app, 'run': id} | ({'asks': True} if 'Player' in kind else {})        # without its film a player is an empty window, and one for music waits until somebody wants it
+            elif os.access(exe, os.X_OK) and not exe.startswith('/tmp/') and not RUNS.match(os.path.basename(exe)): t = {'app': app, 'name': os.path.basename(exe), 'run': exe}
+            m.things[i] = app, t
+        t = m.things[i][1]
+        if not t or PRIVATE.search(w['title'] or '') or app == 'astrid-sheet' and re.match('World(, |$)', w['title'] or ''): return None        # the sheets write down nowhere that the world was open, so that one would never come
+        if TERMINAL.search(app):
+            shells = peek(f'/proc/{pid}/task/{pid}/children').split(); d = ''
+            if len(shells) == 1 and peek(f'/proc/{shells[0]}/comm').strip() == 'astrid-first': m.things[i] = app, None; return None        # the first questions come by themselves at each sign-in until they are answered. At signing out they end before their window
+            try: d = os.readlink(f'/proc/{shells[0]}/cwd') if len(shells) == 1 else ''        # one with more shells does not say which is in this window
+            except OSError: pass
+            if d and os.path.isdir(d): t['folder'] = '~' + d[len(H):] if d == H or d.startswith(H + '/') else d
+        return t
+    def mark(m, i): return f'{binascii.crc32(re.sub(r"[0-9]+", "", m.e.windows[i]["title"] or "").encode(errors="replace")) & 255:02x}'        # numbers in titles count messages and minutes
+    def among(m, i): w = m.e.windows.get(i) or {}; return w.get('title') if w.get('app_id') == PIECE else i        # a card is the same one when it comes again
+
+    # ---- keeping it
+    def state(m):
+        out = []; apps = [w['app_id'] for w in m.e.windows.values()]; spaces = m.e.spaces
+        for f in sorted(m.e.flares(), key=lambda f: (spaces[f['workspace']]['output'] or '', spaces[f['workspace']]['idx'])):
+            if f['deleted']: continue
+            s = spaces[f['workspace']]; own = m.own.get(f['workspace']); own = own[1] if own and own[0] == s['name'] else None; l = []
+            for t in f['things']:
+                i = t['id']; what = m.thing(i); app = what and what.get('app')
+                if not what or i in m.held: continue        # its outline is kept, and it goes there soon
+                x = {**what, 'side': t['home'].split(':')[0], 'id': i}
+                if i in m.outlines: x['how'] = m.outlines[i].how
+                else:
+                    x['read'] = t['read']
+                    if app and apps.count(app) > 1 and not TERMINAL.search(app): x['mark'] = m.mark(i)
+                if i in f['middle']: x['middle'] = 1 if len(f['middle']) == 1 or i == s['active_window_id'] else 2
+                else: x.pop('middle', 0)
+                l.append(x)
+            if s['is_focused'] and (l or s['name']): m.last = f['workspace']
+            if l or s['name'] and not own: out.append({'name': s['name'], 'own': own, 'space': f['workspace'], 'screen': s['output'], 'wide': f['wide'], 'things': l})
+        return {'version': VERSION, 'session': m.session, 'last': next((n for n, f in enumerate(out) if f['space'] == m.last), 0), 'trying': m.trying, 'flares': out}
+    def keep(m):
+        """At most once a second, and only what is new. Titles change all the time: a new mark alone waits for a minute."""
+        now = time.monotonic(); wait = m.closing + 2 - now        # when the computer shuts down everything closes, and this too a moment later: that is not what the person left
+        if wait > 0: return m.later(wait, m.keep)
+        m.due = False; m.call(); s = m.state(); less = re.sub(r'"mark": "\w+"', '', json.dumps(s))
+        if less != m.less or now > m.kept + 60: m.less = less; m.write(s)
+    def write(m, s):
+        text = json.dumps(s, ensure_ascii=False, separators=(',', ':')); new = FILE + '.new'
+        if peek(START).strip() == 'fresh': text = ''
+        if text == m.said: return
+        try:
+            if not text: m.said = text; return os.unlink(FILE)
+            os.makedirs(os.path.dirname(FILE), 0o700, exist_ok=True)
+            try: os.unlink(new)
+            except FileNotFoundError: pass
+            with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8', errors='replace') as f: f.write(text); f.flush(); os.fsync(f.fileno())
+            os.replace(new, FILE); d = os.open(os.path.dirname(FILE), os.O_RDONLY); os.fsync(d); os.close(d)        # the new name too: without this a power-off brings back what was there half a minute before
+            m.said, m.kept, m.error = text, time.monotonic(), None
+        except FileNotFoundError: pass
+        except OSError as e:        # a full disk: what was kept before stays, and it is tried again at the next change
+            m.less = ''
+            if m.error != e.errno: m.error = e.errno; print('Not kept:', e.strerror, file=sys.stderr)
+    def end(m, crashed):
+        """Signing out: once more, so that nothing of the last second is lost. Only a desktop that stopped by itself leaves its mark."""
+        m.trying = m.trying if crashed else 0
+        if m.ready and time.monotonic() > m.closing + 2: m.write(m.state())
+        elif m.said: m.write({**json.loads(m.said), 'trying': m.trying})
+
+    def call(m):
+        """A Flare that nobody named gets the name of its first folder or program, and a folder says more than a program. One that was only named here is no more when it is empty."""
+        for f in m.e.flares():
+            i, s = f['workspace'], m.e.spaces[f['workspace']]; own = m.own.get(i)
+            if own and s['name'] != own[0]: own = None; del m.own[i]
+            if f['deleted'] or s['name'] and not own: continue
+            if not f['things']:
+                if own: del m.own[i]; m.e.do('UnsetWorkspaceName', reference={'Id': i})
+                continue
+            l = [t for t in map(m.thing, sorted(t['id'] for t in f['things'])) if t]; folder = next((os.path.basename(t['folder']) for t in l if t.get('folder', '~') not in ('~', '/')), '')
+            if not l or own and (own[1] == 'folder' or not folder): continue
+            w = m.e.windows.get(min(t['id'] for t in f['things'])) or {}; sheet = w['title'] or '' if w.get('app_id') == 'astrid-sheet' else None
+            if not folder and sheet is not None and re.fullmatch(r'(Sheet \d+)?', sheet): continue        # it says in a moment what it is
+            name = m.free(folder or l[0].get('card') or (sheet or '').split(', ')[0] or l[0]['name'], i); m.own[i] = [name, 'folder' if folder else 'program']; s['name'] = name; m.e.do('SetWorkspaceName', name=name, workspace={'Id': i})
+    def free(m, name, but=None):
+        there = {flat(w['name']).casefold() for i, w in m.e.spaces.items() if w['name'] and i != but}; name = flat(name)[:40] or 'Flare'
+        return next(n for k in itertools.count(1) if (n := name if k == 1 else f'{name} {k}').casefold() not in there)
+
+    # ---- bringing it back
+    def load(m):
+        """What was kept. None: nothing, False: it can not be read. Anybody can write into the file, so each part has to be what it should be."""
+        try:
+            with open(FILE, encoding='utf-8') as f: t = f.read(LARGE + 1)
+            if len(t) > LARGE: raise ValueError('too large')
+            d = json.loads(t)
+            if type(d) is not dict or type(d.get('version')) is not int or type(d.get('flares')) is not list: raise ValueError('not what was written here')
+            if d['version'] > VERSION: raise ValueError('from a newer version')
+        except FileNotFoundError: return None
+        except (OSError, ValueError, RecursionError) as e:
+            print('Began empty, what was there is flares.json.old now:', str(e)[:100], file=sys.stderr)
+            try: os.replace(FILE, FILE + '.old')
+            except OSError: pass
+            return False
+        text = lambda o, k, most: flat(o[k])[:most] if type(o.get(k)) is str else ''; whole = lambda o, k: o[k] if type(o.get(k)) is int else None; out = []; room = THINGS
+        for f in d['flares'][:FLARES]:
+            if type(f) is not dict: continue
+            l = []
+            for t in f['things'][:room] if type(f.get('things')) is list else []:
+                if type(t) is not dict: continue
+                x = {k: v for k, most in (('app', 200), ('name', 60), ('run', 4000), ('card', 60), ('folder', 4000), ('mark', 2)) if (v := text(t, k, most))}
+                x |= {'side': 'right' if t.get('side') == 'right' else 'left', 'middle': t['middle'] if t.get('middle') in (1, 2) else 0, 'how': t['how'] if t.get('how') in ('waits', 'asks', 'queued', 'starts', 'late', 'gone') else '', 'id': whole(t, 'id')} | ({'asks': True} if t.get('asks') is True else {}) | ({'read': t['read']} if type(t.get('read')) is bool else {})
+                if x.get('card') or x.get('app') and x.get('run'): 'card' in x or x.setdefault('name', x['app']); l.append(x)
+            room -= len(l); out.append({'name': text(f, 'name', 60), 'own': f.get('own') if f.get('own') in ('folder', 'program') else None, 'space': whole(f, 'space'), 'screen': text(f, 'screen', 200), 'wide': f.get('wide') is True, 'things': l})
+        return {'version': VERSION, 'session': d.get('session'), 'last': d.get('last'), 'trying': d['trying'] if d.get('trying') in (1, 2) else 0, 'flares': out}
+    def begin(m):
+        old = m.load(); word = peek(START).strip()
+        if old and old['session'] == m.session: m.trying = old['trying']; m.resume(old)
+        else:
+            if word == 'once':
+                try: os.unlink(START)
+                except OSError as e: print('It stays on:', e.strerror, file=sys.stderr)
+            elif old is False: m.tell('What was open could not be read, so it begins empty')
+            elif old and old['trying'] == 2: os.replace(FILE, FILE + '.old'); m.tell('The desktop stopped twice soon after signing in, so it begins empty')
+            elif old and old['flares'] and word != 'fresh':        # the mark first: if this brings the desktop down, the next time nothing is started, and if outlines alone do it too, nothing is even shown
+                m.trying = old['trying'] + 1; m.write(old | {'trying': m.trying}); m.restore(old, m.trying == 2)
+                if m.trying == 2: m.tell('The desktop stopped soon after signing in, so nothing was started')
+                for w in m.e.windows.values(): w['is_focused'] = False        # what was quicker than the outlines nobody asked for, so it goes home too
+        if m.trying: m.later(CALM / 6 if m.trying == 2 else CALM, m.calm)
+        m.had, m.moved = m.e.focus, time.monotonic(); m.call(); m.ready = True; m.write(m.state())
+    def calm(m):
+        """It went well so far. Where only outlines came they did no harm, so whatever happens now they come the next time too."""
+        m.trying -= 1; m.keep()
+        if m.trying: m.later(CALM, m.calm)
+    def tell(m, words, said=None, more=30):
+        """The Line comes a moment after this, so it is said until it was heard."""
+        if more and not (said and said.poll() == 0): m.later(1, m.tell, words, say(words), more - 1)
+    def room(m, f):
+        """The Flare for this one: the one that has its name already, or the empty one at the end of its screen."""
+        spaces = m.e.spaces; same = next((i for i, w in spaces.items() if f['name'] and flat(w['name']).casefold() == f['name'].casefold()), None)
+        if same: return same
+        out = f['screen'] if any(w['output'] == f['screen'] for w in spaces.values()) else spaces[m.e.here]['output']
+        i = max((w for w in spaces.values() if w['output'] == out), key=lambda w: w['idx'])['id']; name = f['name'] or m.free('Flare'); n = len(spaces)
+        if f['own'] or not f['name']: m.own[i] = [name, f['own'] or 'program']
+        m.e.do('SetWorkspaceName', name=name, workspace={'Id': i}); m.until(lambda: len(m.e.spaces) > n and m.e.spaces[i]['name']); return i
+    def outline(m, what, space, how):
+        """The engine gives each window its number, so they come one after the other."""
+        m.screen = m.screen or Screen(m.press, m.types, m.shut); o = Outline(what, how); o.surface = m.screen.window(o.title)
+        o.id = m.until(lambda: next((i for i, w in m.e.windows.items() if w['pid'] == ME and i not in m.outlines), None), 5)
+        if not o.id: raise OSError('The engine does not show an outline')
+        m.outlines[o.id] = o; m.move(o.id, space); return o.id
+    def move(m, i, space):
+        if m.e.space(i) != space: m.e.do('MoveWindowToWorkspace', window_id=i, reference={'Id': space}, focus=False)
+        m.until(lambda: any(f['workspace'] == space and any(t['id'] == i for t in f['things']) for f in m.e.flares()))
+    def home(m, i): return next((t['home'] for f in m.e.flares() for t in f['things'] if t['id'] == i), None)
+    def field(m, what, i, **k): m.e.do('Field', what=what, id=i, **k); m.wait(0)        # the engine lets go of who does not listen meanwhile
+    def homes(m, l):
+        """(window, side), from top to bottom. The one that lives there gets the other's home, so what has its place keeps it."""
+        l = [(i, f'{side}:{n + 1}') for side in ('left', 'right') for n, i in enumerate(i for i, s in l if s == side)]
+        for i, to in l: m.field('home', i, to=to)
+        m.until(lambda: all(m.home(i) == to for i, to in l))
+    def restore(m, old, careful):
+        """Every Flare with its outlines. The first one that comes into an empty Flare stands in the middle."""
+        there = []
+        for f in old['flares']:
+            space = m.room(f); there.append(space); l = f['things']; ids = {id(t): m.outline(t, space, 'asks' if careful or 'asks' in t else 'waits') for t in sorted(l, key=lambda t: t['middle'] or 9)}; m.homes([(ids[id(t)], t['side']) for t in l])
+            mid = m.stood[space] = [ids[id(t)] for t in sorted(l, key=lambda t: t['middle']) if t['middle']]
+            if len(mid) > 1: m.field('pair', mid[1])
+            elif mid and f['wide']: m.field('wide', mid[0])
+        i = there[old['last']] if type(old['last']) is int and 0 <= old['last'] < len(there) else m.e.here
+        if i != m.e.here: m.e.do('FocusWorkspace', reference={'Id': i}); m.until(lambda: m.e.here == i)
+    def resume(m, old):
+        """This service ended while the desktop went on: what stands there stands there, and what still waited gets its outline back."""
+        known = {t['id'] for f in old['flares'] for t in f['things']}; came = {i: t for i in m.e.windows if i not in known and (t := m.thing(i))}        # what took its place in the last moment is not in the file yet
+        for f in old['flares']:
+            space = f['space']; l = []; back = False
+            if space not in m.e.spaces: continue
+            if f['own'] and m.e.spaces[space]['name'] == f['name']: m.own[space] = [f['name'], f['own']]
+            for t in f['things']:
+                away = 'card' in t and t['id'] not in m.e.windows        # what draws the cards ended too: it is there again, perhaps in the present Flare, or comes soon
+                i = next((i for i, w in came.items() if (away or m.e.space(i) == space) and (w.get('app'), w.get('card')) == (t.get('app'), t.get('card'))), None) if t['how'] or away else t['id']; came.pop(i, 0)
+                if away and i: m.move(i, space); back = True
+                l.append((i or m.outline(t, space, 'waits' if t['how'] in ('', 'queued') else t['how']), t))
+            l = [(i, t) for i, t in l if m.e.space(i) == space]; mid = [i for i, t in sorted(l, key=lambda x: x[1]['middle']) if t['middle']]
+            if back or any(i in m.outlines for i, _ in l): m.homes([(i, t['side']) for i, t in l])
+            if any(i in m.outlines for i in mid): m.front(mid[0], space, f['wide'], *mid[1:2])
+        for o in m.outlines.values(): o.how == 'starts' and m.later(LATE, m.late, o, o.since)        # it was started already, so it may still come
+        m.new.clear()
+
+    # ---- starting what belongs into an outline
+    def follow(m):
+        """The person went to another Flare: half a second later its programs start, so walking through starts nothing on the way. After signing in and from afar it is chosen already. Or they called one outline."""
+        if m.e.field['distance']: m.here = None
+        elif m.e.here != m.here: m.later(.5 if m.here else 0, m.visit, m.e.here); m.here = m.e.here; m.moved = time.monotonic()
+        if m.e.focus not in (m.had, None):        # none while the Line is open, and then the same one again
+            m.had = m.e.focus; o = m.outlines.get(m.had)
+            if o and time.monotonic() - m.moved > .3: m.press(o.surface)        # sooner it was the engine that chose it, as something else had closed
+    def visit(m, space):
+        """The middle first, so that it is there soonest."""
+        f = next((f for f in m.e.flares() if f['workspace'] == space == m.here), None); l = [o for t in f['things'] if (o := m.outlines.get(t['id'])) and o.how == 'waits'] if f else []
+        for n, o in enumerate(l): m.start(o, 0 if o.id in f['middle'] else 1 + n * .2); m.screen.sync(); m.wait(0)        # one after the other: of more than 64 news at once the engine tells nothing any more
+    def types(m): m.typed = time.monotonic()
+    def by(m, surface): return next((o for o in m.outlines.values() if o.surface == surface), None)
+    def press(m, surface):
+        o = m.by(surface)
+        if o and o.how in ('waits', 'asks', 'late', 'gone'): m.start(o, 0)
+    def shut(m, surface):
+        """Closed by the person: forgotten. What still comes of the program stands where any new window does."""
+        o = m.by(surface)
+        if o: m.drop(o)
+    def drop(m, o): m.moved = time.monotonic(); m.outlines.pop(o.id, None) is o and m.screen.end(o.surface)
+    def becomes(m, o, how): o.how, o.since = how, time.monotonic(); m.screen.title(o.surface, o.title)
+    def start(m, o, after): m.becomes(o, 'queued'); m.later(after, m.launch, o)
+    def launch(m, o):
+        if m.outlines.get(o.id) is not o or o.how != 'queued': return
+        w, now, app, d, e = o.what, time.monotonic(), o.what.get('app'), H, {}
+        if 'card' in w: c = [BIN + '/piece', 'place', w['card']]        # in the keeper's own words: beside the work, and a piece with a page of its own waits there for Enter
+        else:
+            # A program with several windows is started once, as it may bring them all. Only for one that does not come it is started again
+            if not TERMINAL.search(app) and (now < m.apps.get(app, -9) + 3 or any(x.how == 'starts' and x.what.get('app') == app and now < x.since + 6 for x in m.outlines.values())): return m.later(1, m.launch, o)
+            if os.path.isabs(w['run']): c = [w['run']]
+            else: e = entry(w['run'])[1] or {}; c = command(e) if e else []
+            if not c or not any(os.access(os.path.join(p, c[0]), os.X_OK) for p in os.environ.get('PATH', '').split(':')): return m.becomes(o, 'gone')
+            d = os.path.expanduser(w.get('folder') or e.get('Path') or H); d = d if os.path.isdir(d) else H
+            # In a place of its own, as the engine starts programs too. But not with its token: a window that has one comes into the middle, whatever the person does there. A program made with Qt that has
+            # none asks for one and gets it, so it is told one that does not exist
+            c = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '--slice=app.slice', '--setenv=XDG_ACTIVATION_TOKEN=none', '--', *c]
+            by = m.began + (EARLY if itself(w['run']) else 1 if TERMINAL.search(app) else 0)
+            if now < by: return m.later(by - now, m.launch, o)        # what opens by itself, also a terminal of their own niri settings: only if it did not come by then
+        m.becomes(o, 'starts'); m.later(LATE, m.late, o, o.since)
+        try: o.child = subprocess.Popen(c, cwd=d, stdin=-3, stdout=-3, stderr=-3, start_new_session=True); m.children.append(o.child)
+        except OSError: m.becomes(o, 'late')
+    def late(m, o, since):
+        if m.outlines.get(o.id) is o and o.how == 'starts' and o.since == since: m.becomes(o, 'late')
+    def ended(m):
+        """Something that was started has ended. If it failed it will not come; otherwise it handed over to one that runs already."""
+        for o in list(m.outlines.values()):
+            if o.how == 'starts' and o.child and o.child.poll(): m.becomes(o, 'late')
+        m.children = [c for c in m.children if c.poll() is None]
+
+    # ---- a window comes, and belongs into an outline or not
+    def meet(m):
+        """Returns how soon it has to look again, if it has to: at once where one went home, as more may have come meanwhile."""
+        m.held = set(); went = False
+        for i, since in sorted(m.new.items()):
+            w = m.e.windows.get(i); f = w and m.e.flare(i)
+            if not w or w['pid'] == ME: m.new.pop(i, None); continue        # an outline that closed while another window went home is out already
+            if not f or not w['app_id'] or w['app_id'] == PIECE and not w['title']: continue        # what has no home is a dialog, or not known yet
+            o = m.whose(i, w, time.monotonic() - since)
+            if o and not m.fill(o, i) or o is False: m.held.add(i); w['is_urgent'] and m.e.do('UnsetWindowUrgent', id=i); continue
+            m.new.pop(i, None); o or m.again(i, w); went = True
+        return [0] if went else [.3] if m.held else []
+    def whose(m, i, w, age):
+        """By the process that was started for it, then by the program: but a terminal that somebody opens is theirs. Of several the one with the same mark, and after two seconds the first."""
+        app = w['app_id']
+        if app == PIECE: return next((o for o in m.outlines.values() if o.what.get('card') == flat(w['title'])[:60]), None)
+        pids = line(w['pid']); own = next((o for o in m.outlines.values() if o.child and o.child.pid in pids), None); born = lambda p: int((stat(p) + [0] * 20)[19]); term = TERMINAL.search(app) and born(w['pid']) > born(ME) + 100 and peek(f"/proc/{w['pid']}/comm") != 'xwayland-satell\n'        # one that is there within a second comes from the person's own niri settings, at each sign-in. Of an X11 window the process is the bridge, whenever that began
+        if own and (term or own.what.get('app') != app): return own
+        alone = not w['is_focused'] and (time.monotonic() < max(m.began, m.apps.get(app, 0)) + EARLY or any(o.how == 'starts' and o.what.get('app') == app for o in m.outlines.values()))        # nobody asked for it: it comes by itself, or beside the first one of its program. So it may go home to another Flare too
+        l = [o for o in m.outlines.values() if o.what.get('app') == app and not (term and (o.how != 'starts' or o.runs())) and (o is own or o.how in ('queued', 'starts') or alone or m.e.space(o.id) == w['workspace_id'])]
+        if not l: return None
+        l.sort(key=lambda o: (o is not own, o.how != 'starts', m.e.space(o.id) != w['workspace_id'], o.id))
+        if l[0].how == 'starts' and ('--new-window' in (entry(l[0].what['run'])[1] or {}).get('Exec', '') or any(x['app_id'] == app and j not in m.new and time.monotonic() > m.came.get(j, -9) + 3 for j, x in m.e.windows.items())): return l[0]        # a new one for this outline, as each of Files is called Home at first: only a program that begins brings back what it had
+        mark, t = m.mark(i), w['title'] or ''; o = next((o for o in l if o.what.get('mark', mark) == mark), None)
+        early = not o or t.endswith(o.what['name']) and not re.search(r'\s[-–—|]\s', t) and any(x.what.get('mark', mark) != mark for x in l)        # each window of Firefox is called only that at first, and one with a new tab stays so
+        if early and age < 2: return False
+        o = o or l[0]; rest = time.monotonic() < m.apps.get(app, -9) + .7 or any(j != i and j in m.e.windows and m.e.windows[j]['app_id'] == app for j in m.new)
+        # When all its windows are back Firefox calls one of them. From a window with the keyboard that counts, and would take the person to that one's Flare: so what they have in front comes home last
+        return False if rest and o.id == m.e.focus and age < 4 and not TERMINAL.search(app) else o
+    def fill(m, o, i):
+        """The window takes the place of the outline: its Flare, its home, and the middle if it stands there. So whatever the person did with the outline meanwhile holds for the window."""
+        if m.had == o.id and time.monotonic() < m.typed + 1: return False        # what somebody types never lands in a window that comes by itself
+        space = m.e.space(o.id); m.move(i, space); to = m.home(o.id); to and m.field('home', i, to=to); m.until(lambda: m.home(i) == to or not to or i not in m.e.windows); f = m.e.flare(o.id); now = time.monotonic()
+        if not f or i not in m.e.windows: return False        # closed at this moment
+        mid = f['middle']
+        if o.id in mid and i not in mid:
+            other = next((x for x in mid if x != o.id), None)
+            if other and m.e.spaces[space]['active_window_id'] == other: m.field('pair', i)
+            else: m.front(i, space, f['wide'], other)
+        m.stood[space] = [i if x == o.id else x for x in m.stood.get(space, [])]; m.drop(o); m.until(lambda: not m.e.flare(o.id)); m.came[i] = m.apps[o.what.get('app')] = now
+        m.e.do('UnsetWindowUrgent', id=i)
+        if o.what.get('app') not in m.read and 'read' in o.what: m.read.add(o.what.get('app')); m.later(1, m.reads, i, o.what['read'])
+        return True
+    def stays(m):
+        """Firefox calls the window that it used last, and a program can open before the outlines stand. What came home a moment ago leaves the middle to what was there, once: who calls it again is a person."""
+        now = time.monotonic()
+        for f in m.e.flares():
+            space, mid = f['workspace'], f['middle']; was = [i for i in m.stood.get(space, []) if m.e.space(i) == space]; more = set(mid) - set(was)
+            if any(i in m.new for i in mid): continue        # not looked at yet
+            if more and set(was) - set(mid) and all(now < m.came.get(i, -9) + 1 for i in more):
+                m.came.update((i, now - 1) for i in more); m.front(was[0], space, False, *was[1:2]); m.until(lambda: was[0] in (m.e.flare(was[0]) or f)['middle'])
+            else: m.stood[space] = sorted(mid, key=lambda i: i != m.e.spaces[space]['active_window_id'])
+    def front(m, i, space, wide=False, other=None):
+        """Into the middle of its Flare. Of one that is not on the screen without going there: "wide" calls it first, and twice is not wide."""
+        here = space == m.e.here and not m.e.field['distance']
+        if here: m.e.do('FocusWindow', id=i)
+        for _ in range(1 if wide else 0 if here else 2): m.field('wide', i)
+        if other: m.field('pair', other)
+    def reads(m, i, read):
+        """Super+R counts for all windows of a program."""
+        if any(t['id'] == i and t['read'] != read for f in m.e.flares() for t in f['things']): m.field('read', i)
+
+    # ---- windows that go and come again: cards, when what draws them fell or was updated, and a program whose first window only greeted
+    def shuts(m, i, now):
+        if now > m.closing + .5 or i not in m.before[1]: m.before = m.e.field['flares'], {i: m.among(i) for i in m.e.windows}        # what goes together stood together
+        m.closing = m.moved = now; w = m.e.windows.get(i); m.new.pop(i, None); m.things.pop(i, None); came = m.came.pop(i, -99)
+        if not w or w['pid'] == ME: return
+        flares, names = m.before
+        for f in flares:
+            for t in f['things']:
+                if t['id'] != i or w['app_id'] != PIECE and now > came + SPLASH: continue
+                side = t['home'].split(':')[0]; above = [names.get(x['id']) for x in itertools.takewhile(lambda x: x is not t, f['things']) if x['home'].startswith(side)]
+                m.lost[w['title'] if w['app_id'] == PIECE else w['app_id']] = {'pid': w['pid'], 'at': now, 'space': f['workspace'], 'side': side, 'above': above, 'middle': f['middle'] == [i] and w['app_id'] != PIECE}
+                if w['app_id'] == PIECE: m.later(5, m.missed, w['title'], now)
+    def missed(m, card, at):
+        """What draws the cards and their keeper ended together, and each knows only from the other which are open."""
+        if (l := m.lost.get(card)) and l['at'] == at and not os.path.exists(f"/proc/{l['pid']}"): m.children.append(subprocess.Popen([BIN + '/piece', 'place', card], stdin=-3, stdout=-3, stderr=-3))
+    def again(m, i, w):
+        l = m.lost.pop(w['title'] if w['app_id'] == PIECE else w['app_id'], None)        # a card that was closed and opened by the person has the same process; a program that greeted has it too, and there it is asked for
+        if not l or (gone := time.monotonic() - l['at']) > CALM or (l['pid'] == w['pid']) == (w['app_id'] == PIECE) or l['space'] not in m.e.spaces: return
+        if w['app_id'] != PIECE and m.e.focus == i and gone > 2: return        # who closes it and calls it again wants it here. What only greeted goes on sooner than that, or without the keyboard
+        m.move(i, l['space']); f = m.e.flare(i); c = [t['id'] for t in f['things'] if t['home'].startswith(l['side']) and t['id'] != i] if f else []; n = max((n + 1 for n, x in enumerate(c) if x not in m.new and m.among(x) in l['above']), default=0)
+        m.homes([(x, l['side']) for x in c[:n] + [i] + c[n:]])
+        if l['middle'] and i not in f['middle']: m.front(i, l['space'])
+
+
+def choose(what):
+    """The person's own switch."""
+    now = '' if peek(START).strip() == what else what; os.makedirs(os.path.dirname(START), exist_ok=True)
+    if now:
+        with open(START, 'w') as f: f.write(now + '\n')
+        for f in [FILE, FILE + '.old'] * (now == 'fresh'):
+            if os.path.exists(f): os.unlink(f)
+    else: os.unlink(START)
+    say({'': 'After signing in everything comes back', 'once': 'The next time you sign in the desktop begins empty', 'fresh': 'From now on the desktop begins empty when you sign in'}[now])
+
+def firefox(page=''):
+    """When Firefox starts it brings back all its old windows, puts what it was given into one of them and goes there. So first those, each to its place, and then a window of its own. While it runs a page
+    goes into the window that Firefox counts as the last: the one in this Flare is called first, so that it is that one, and where there is none a new one opens. Prints the word for a new one."""
+    def ask(what): s = Engine.door(); s.sendall(json.dumps(what).encode() + b'\n'); return json.loads(s.makefile(encoding='utf-8').readline())['Ok']
+    def windows(): l = ask('Windows')['Windows']; return [w for w in l if w['app_id'] == 'firefox'], [w for w in l if w['app_id'] == HOME and w['title'].startswith('Firefox\n')]
+    there, old = windows(); starts = lambda: any('starting' in w['title'] for w in old); cold = old and not there or starts(); end = time.monotonic() + 8        # the engine forgets after ten seconds that somebody wanted it
+    if old and not there: os.kill(old[0]['pid'], signal.SIGUSR1); time.sleep(.3); there, old = windows()
+    while time.monotonic() < end and starts(): time.sleep(.1); there, old = windows()
+    if cold: time.sleep(1); return print('--new-window')        # when all are back it calls one of them, and would take what the engine gave this start for that
+    space = next((w['id'] for w in ask('Workspaces')['Workspaces'] if w['is_focused']), None); here = max((w for w in there if w['workspace_id'] == space), key=lambda w: [*(w.get('focus_timestamp') or {}).values()], default=None)
+    if not here: there and print('--new-window')
+    elif page: ask({'Action': {'FocusWindow': {'id': here['id']}}})
+
+if __name__ == '__main__' and sys.argv[1:]: choose(sys.argv[1]) if sys.argv[1:] in (['once'], ['fresh']) else firefox(*sys.argv[2:]) if sys.argv[1] == 'firefox' else sys.exit(__doc__)
+elif __name__ == '__main__':
+    STOP = []; WAKE, w = socket.socketpair(); w.setblocking(False); signal.set_wakeup_fd(w.fileno()); signal.signal(signal.SIGTERM, lambda *_: STOP.append(1)); signal.signal(signal.SIGCHLD, lambda *_: None); signal.signal(signal.SIGUSR1, lambda *_: None)
+    m = Memory(); how = []
+    try: m.run()
+    except (OSError, EOFError) as e: fault = e
+    else: fault = None
+    try: s = Engine.door(); s.sendall(b'"Version"\n'); alive = s.recv(1) != b''        # one that was just killed may still let somebody in, but does not answer
+    except OSError: alive = False
+    if fault and alive: raise fault        # one of ours: systemd starts this again, and it goes on
+    for _ in range(0 if alive else 20):        # the engine is gone. Signed out, or did it fall?
+        how = subprocess.run(['systemctl', '--user', 'show', '-P', 'ActiveState', '-P', 'Result', 'niri.service'], capture_output=True, text=True).stdout.split()
+        if how[:1] != ['active']: break
+        time.sleep(.1)
+    m.end(not alive and how[-1:] != ['success'])

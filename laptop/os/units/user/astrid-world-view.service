@@ -1,0 +1,13 @@
+[Unit]
+Description=The picture of the world
+PartOf=graphical-session.target
+Requisite=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# The store gives exact places to this unit, to the sheets and to the shell alone
+Slice=session.slice
+# As in astrid-pieces-view.service: one thread that draws, one pool of memory
+Environment=QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 QSG_RENDER_LOOP=basic MALLOC_CONF=narenas:1
+ExecStart=/usr/bin/qs -n --no-color -p /usr/share/astrid/shell/world-view.qml
+# The shell starts it when somebody goes that far away, and it ends by itself a minute after they left

@@ -1,0 +1,4 @@
+# piece 1
+# says root: b is not written anywhere
+root = Card("x", [a, b])
+a = Text("x")

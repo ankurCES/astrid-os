@@ -8,7 +8,7 @@
 - **Desktop** — Astrid Deck (PyQt/QML, Mac and the devices above): a 3D map of what was heard, search in plain words, patterns, WiGLE survey import, cameras and wristband control.
 - **On the wall** — Astrid Screen: an Android TV or projector home screen and the deck cast to it.
 
-Everything runs locally, keeps what it collects on hardware you own, and follows one rule: **it only listens** — no attacks, no contents of other people, no recordings. The next step on the same foundations is a full OS for the laptop.
+Everything runs locally, keeps what it collects on hardware you own, and follows one rule: **it only listens** — no attacks, no contents of other people, no recordings. And it now reaches the laptop: **Astrid OS for laptops**, a complete Linux desktop built on the same foundations.
 
 **Topics:** open-source intelligence-gathering OS ecosystem · Linux phone OS · cyberdeck OS (ClockworkPi uConsole, Raspberry Pi CM4) · laptop OS in progress · Google Pixel 3a (`sargo`) · mainline Linux · Rust userspace · on-device AI assistant · wardriving and Wi-Fi/Bluetooth mapping · offline OpenStreetMap streets · car screen · Astrid Deck (PyQt/QML) · M5Stack Cardputer, Cardputer-Adv and CardputerZero · Meshtastic and LoRa · passive, privacy-first sensing
 
@@ -29,6 +29,7 @@ Everything runs locally, keeps what it collects on hardware you own, and follows
 | Part | Runs on | Does |
 | --- | --- | --- |
 | **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; a web browser and sign-in pages of open Wi-Fi; mobile data over eSIM or SIM and text messages; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
+| **Astrid OS for laptops** | x86_64 laptop (built on an Acer Predator PHN16S-71) | A complete Linux system in which you say or type what you want and the computer opens it, does it or makes it. No dock, bar, start menu or desktop icons: the Line (Super key or voice) is always there, one thing in the middle, others at rest beside it, Flares keep projects (windows, files, pieces, chat, optional GitHub repo) as you left them, three distances to the world map. Arch base, own window engine "the field" (niri fork, GPL-3.0), Pieces (tools Astrid grows beside your work), mail/files/notes/projects in sheets, Blender and Firefox integration, speech ears |
 | **Astrid Cardputer** | M5Stack Cardputer-Adv with the Cap LoRa-1262 | A pocket companion with keys: maps Wi-Fi as you travel, hears Bluetooth, mesh radios and the 902 to 928 MHz band, finds its place by satellite, measures loudness. The deck collects it all over USB |
 | **Astrid CardputerZero** | M5Stack CardputerZero with the Cap LoRa-1262 | A small Linux computer with nothing on it but Astrid. In the hand a menu: map Wi-Fi as you travel, photos and video, Bluetooth, messages over the LoRa mesh, satellites, sound. With an HDMI cable the whole deck appears on the big screen, and its keys steer it. Syncs to the same private repository as the phone |
 | **Astrid uConsole** | ClockworkPi uConsole with a Raspberry Pi CM4 and the 4G module | A cyberdeck for the road and the lab. The deck with a flat map, worked with arrow keys and four buttons; Wi-Fi, Bluetooth, mobile towers and satellites; serial consoles, flashing, network and server tools; Firefox, mail, music, videos, notes, code and projects on GitHub; speech through a headset; and an assistant built into the system that can run all of it, and asks first |
@@ -71,6 +72,7 @@ Logging networks, listening for words and taking pictures are regulated differen
 | When | What is new |
 | --- | --- |
 | 2026-12-27 | The uConsole as a daily tool: a home screen, Firefox in Astrid's looks, sign-in pages of open Wi-Fi, notes, code, SSH and remote desktops, **Flares** (projects with tasks and an optional GitHub repository), recording of your own network's traffic, Tailscale, speech with a Bluetooth headset, music and videos, a mail inbox that sorts itself, and a position from networks when no satellites are heard. In the deck: Timeline, Contacts, Channels, Traffic and Flares, and a [door for agents (MCP)](#let-agents-ask-mcp) |
+| 2026-12-28 → 30 | **Astrid OS for laptops**: ISO (x86_64, Arch base, UEFI stick/install) with the field window engine, the Line, Flares, Pieces, sheets, web/Blender hooks |
 | 2026-12-27 | **Astrid uConsole**: a fourth device, a card image for the ClockworkPi uConsole (CM4). The deck with arrow keys, a lab with serial, USB, Bluetooth and network tools, and an assistant on [Microsoft FreeHand](https://github.com/microsoft/FreeHand) that runs the system and asks before it changes anything: [uConsole](#uconsole) [Card image](https://github.com/ankurCES/astrid-os/releases/tag/uconsole-2026-12-27) |
 | 2026-12-26 | **Astrid CardputerZero**: a third device, a card image for the M5Stack CardputerZero. A menu in the hand, the whole deck on HDMI, photos and video, messages over the LoRa mesh without a phone or network, sync over Wi-Fi: [CardputerZero](#cardputerzero). Card image on the [release](https://github.com/ankurCES/astrid-os/releases/tag/cardputerzero-2026-12-26) |
 | 2026-12-26 | **Astrid Cardputer**: a second device — M5Stack Cardputer-Adv with the Cap LoRa-1262 (Wi-Fi, Bluetooth, mesh, satellites, sound), handing its data to the deck over USB. Firmware ready to flash: [cardputer/firmware-2026-12-26.bin](cardputer/firmware-2026-12-26.bin) |
@@ -868,7 +870,7 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 ## Contributing and licence
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): setting up, checks, bringing it to another phone, and what is not accepted.
-- The project's own code is under the [MIT licence](LICENSE); the kernel patches are GPL-2.0.
+- The project's own code is under the [MIT licence](LICENSE); the kernel patches are GPL-2.0, and the laptop's window engine in `laptop/field` is GPL-3.0-or-later.
 - [THIRD_PARTY.md](THIRD_PARTY.md) lists what others made and under which terms. Google's and Qualcomm's firmware is proprietary: the script fetches it for your own phone, and it must not be passed on.
 
 Not connected with Google, Anker, Amazon (Blink), Meta, MiniMax, ElevenLabs, Tailscale, GitHub, SimpleX Chat or Meshtastic. Their names belong to them. Android Auto is a trademark of Google LLC; the car screen is not made, tested or approved by Google or any car maker.

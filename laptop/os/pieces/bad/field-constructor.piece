@@ -1,0 +1,5 @@
+# piece 1
+# says a: n has no constructor, it has down, up
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down", n.constructor)

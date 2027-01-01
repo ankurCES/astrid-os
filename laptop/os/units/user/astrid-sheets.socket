@@ -1,0 +1,7 @@
+[Unit]
+Description=The clerk of the sheets, when somebody asks for it
+
+[Socket]
+ListenStream=%t/astrid/sheets.sock
+SocketMode=0600
+DirectoryMode=0700

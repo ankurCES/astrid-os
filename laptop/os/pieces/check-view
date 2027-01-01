@@ -1,0 +1,328 @@
+#!/bin/bash
+# The test of the view: every card on a screen that nobody sees, with stand-ins for niri and for the keeper, used with keys and a pointer.
+# Needs quickshell, sway, grim, wtype and python3; where they are missing (a Mac) it runs in the container astrid-lab. Takes about 50 seconds
+set -u; here=$(cd "$(dirname "$0")" && pwd); os=$(dirname "$here")
+if ! command -v quickshell >/dev/null; then
+    lab=astrid-lab; there=/tmp/check-view-$$; trap 'docker exec $lab rm -rf $there' EXIT
+    docker exec $lab mkdir -p $there/pieces && docker cp -q "$os/shell" $lab:$there/shell && docker cp -q "$here/good" $lab:$there/pieces/good && docker cp -q "$0" $lab:$there/pieces/check-view && docker exec $lab $there/pieces/check-view "$@"; exit
+fi
+exec python3 - "$os" "$@" <<'PY'
+import atexit, glob, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
+OS, only = sys.argv[1], sys.argv[2:]; T = tempfile.mkdtemp(prefix="view-"); R, ran, wrong, good = T + "/run", [], [], 0
+os.makedirs(R + "/astrid", 0o700); os.chmod(R, 0o700); os.makedirs(T + "/home/Pieces")
+W, H = 1000, 1000
+env = dict(os.environ, HOME=T + "/home", XDG_RUNTIME_DIR=R, XDG_DATA_HOME=T + "/data", XDG_STATE_HOME=T + "/state", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8", TZ="America/Chicago", NIRI_SOCKET=R + "/niri",
+           WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1", QT_QUICK_BACKEND="software", QSG_RENDER_LOOP="basic", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1")
+for k in "WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS": env.pop(k, None)
+# The shell as it is installed, and in this copy one door more, through which the test asks the view what it holds
+shutil.copytree(OS + "/shell", T + "/shell"); v = open(T + "/shell/view.qml").read().rstrip().replace("/usr/share/astrid/shell", T + "/shell")
+open(T + "/shell/view.qml", "w").write(v[:-1] + '    IpcHandler { target: "test"; function ask(what: string): string { return JSON.stringify(eval(what)) ?? "null" } }\n}\n')
+if not glob.glob("/usr/lib*/**/QtQuick/Dialogs", recursive=True):        # no dialogs here: something in their place that holds what they are given
+    d = T + "/shell/parts/Dialog.qml"; s = open(d).read().replace("import QtQuick.Dialogs\n", ""); open(d, "w").write(s)
+    for k in "File", "Folder": open(f"{T}/shell/parts/{k}Dialog.qml", "w").write("import QtQuick\nQtObject { property string title; property string acceptLabel; property url currentFolder; property url selectedFile; property url selectedFolder; signal accepted(); signal rejected(); function open() {} }\n")
+
+# A camera that is none, also where there is one: no test opens a real one
+os.makedirs(T + "/qml/QtMultimedia"); env["QML_IMPORT_PATH"] = T + "/qml"
+for n, t in {"qmldir": "module QtMultimedia\nMediaDevices 6.0 MediaDevices.qml\nCaptureSession 6.0 CaptureSession.qml\nCamera 6.0 Camera.qml\nVideoOutput 6.0 VideoOutput.qml\n", "MediaDevices.qml": 'import QtQml\nQtObject { property var videoInputs: [{ id: "/dev/video-a" }, { id: "/dev/video-b" }] }\n',
+             "CaptureSession.qml": "import QtQml\nQtObject { property var camera; property var videoOutput }\n", "Camera.qml": 'import QtQml\nQtObject { property bool active; property var cameraDevice; property int error: 0; objectName: "camera" }\n',
+             "VideoOutput.qml": 'import QtQuick\nRectangle { property int fillMode; enum Mode { PreserveAspectFit = 1 } color: "#406080" }\n'}.items(): open(f"{T}/qml/QtMultimedia/{n}", "w").write(t)
+
+# ---- the stand-ins
+def put(c, o): c.sendall(json.dumps(o).encode() + b"\n")
+def serve(path, on):
+    s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen()
+    def one(c):
+        try:
+            for line in c.makefile(): on(c, json.loads(line))
+        except (OSError, ValueError): pass
+    def all():
+        while True: threading.Thread(target=one, args=(s.accept()[0],), daemon=True).start()
+    threading.Thread(target=all, daemon=True).start()
+heard, events, ids, keeper = [], [], {}, [None]
+def on_view(c, m): m["t"] = time.time(); keeper[0] = c; heard.append(m)
+def on_niri(c, m):
+    put(c, {"Ok": "Handled"})
+    if m == "EventStream": events.append(c); put(c, {"WorkspacesChanged": {"workspaces": [{"id": i, "idx": i, "name": None, "output": "HEADLESS-1", "is_active": i == 1, "is_focused": i == 1, "active_window_id": None} for i in (1, 2)]}}); put(c, {"WindowsChanged": {"windows": []}})
+    else: heard.append({"do": "niri", "what": m})
+def field(places, distance=0, wide=False, flare=1, held=None):       # {name: "middle" | how large it is drawn at rest}; a name with ~ is the window of another program
+    for n in places: ids.setdefault(n, len(ids) + 1)
+    rect = lambda w, h: dict(x=0, y=0, width=w, height=h)
+    put(events[-1], {"WindowsChanged": {"windows": [{"id": ids[n], "title": n, "app_id": "firefox" if n[0] == "~" else "astrid-piece", "pid": 1, "workspace_id": flare, "is_focused": False, "is_floating": True, "is_urgent": False, "focus_timestamp": None} for n in places]}})
+    put(events[-1], {"FieldChanged": {"distance": distance, "held": held, "stopped": False, "moving": False, "names": False, "flares": [{"workspace": flare, "rect": rect(W, H), "deleted": False, "wide": wide, "middle": [ids[n] for n in places if places[n] == "middle"],
+        "things": [{"id": ids[n], "home": f"left:{i + 1}", "number": i + 1, "zoom": 1 if p == "middle" else p, "read": p != "middle", "rect": rect(W, H) if n[0] == "~" else rect(760, 700) if p == "middle" else rect(500 * p, 466 * p)} for i, (n, p) in enumerate(places.items())]}]}})
+open(R + "/astrid/halted", "w").close(); serve(R + "/niri", on_niri); serve(R + "/astrid/pieces.sock", on_view)
+
+# ---- the hidden screen
+log = open(T + "/log", "w")
+def start(*a, **more): p = subprocess.Popen(a, env=dict(env, **more), stdout=log, stderr=log); ran.append(p); return p
+def end():
+    for p in reversed(ran):
+        if p.poll() is None: p.terminate()
+    for p in ran:
+        try: p.wait(3)
+        except subprocess.TimeoutExpired: p.kill()
+atexit.register(end); signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
+def fail(what): log.flush(); print(f"STOPPED  {what}\n" + open(T + "/log").read()[-1500:], flush=True); os._exit(end() or 1)
+def until(what, test, seconds=6):
+    stop = time.monotonic() + seconds
+    while not (got := test()):
+        if time.monotonic() > stop: fail(what)
+        time.sleep(.004)
+    return got
+def check(what, ok, more=""):
+    global good
+    good += bool(ok); print(("ok     " if ok else "WRONG  ") + what + (f"  {more}" if more != "" else ""), flush=True)
+    if not ok: wrong.append(what)
+open(T + "/sway", "w").write(f'output * mode --custom {W}x{H}\ndefault_border none\ndefault_floating_border none\nfor_window [app_id="astrid-piece"] floating enable, border none\nfloating_maximum_size -1 x -1\nseat * hide_cursor 0\n')
+start("sway", "-c", T + "/sway"); env["WAYLAND_DISPLAY"] = until("sway", lambda: [f for f in os.listdir(R) if f.startswith("wayland-") and not f.endswith("lock")])[0]; env["SWAYSOCK"] = until("sway", lambda: [f"{R}/{f}" for f in os.listdir(R) if f.startswith("sway-ipc")])[0]
+start("wtype", "-s", "600000")       # a keyboard that stays, or the window would lose it after each key
+def sway(*a): return subprocess.run(["swaymsg", *a], env=env, capture_output=True, text=True).stdout
+def windows():
+    out, todo = {}, [json.loads(sway("-t", "get_tree", "-r"))]
+    while todo: n = todo.pop(); todo += n.get("nodes", []) + n.get("floating_nodes", []); n.get("app_id") == "astrid-piece" and out.update({n["name"]: (n["rect"]["width"], n["rect"]["height"])})
+    return out
+def picture(x, y, w, h): return subprocess.run(["grim", "-g", f"{x},{y} {w}x{h}", "-t", "ppm", "-"], env=env, check=True, stdout=subprocess.PIPE).stdout.split(b"\n", 3)[3]
+def key(*k): subprocess.run(["wtype", "-s", "60", *k], env=env, check=True)
+# A pointer that sway takes for a real one. There is no program for it here, so the words of zwlr_virtual_pointer_v1 are written by hand
+mouse = socket.socket(socket.AF_UNIX); mouse.connect(f"{R}/{env['WAYLAND_DISPLAY']}")
+def way(who, what, *a): b = b"".join(struct.pack("<I", x) if isinstance(x, int) else struct.pack("<I", len(x) + 1) + x + b"\0" * (4 - len(x) % 4) for x in a); mouse.sendall(struct.pack("<II", who, len(b) + 8 << 16 | what) + b)
+way(1, 1, 2); way(1, 0, 3); got = b""; name = b"zwlr_virtual_pointer_manager_v1"
+while b"\3\0\0\0\0\0\x0c\0" not in got: got += mouse.recv(65536)
+way(2, 0, struct.unpack("<I", got[(i := got.index(name)) - 8:i - 4])[0], name, 1, 4); way(4, 0, 0, 5)
+def pointer(what, *a):
+    if what == "set": way(5, 1, 0, a[0], a[1], W, H)
+    else: way(5, 2, 0, 0x110, int(what == "press"))
+    way(5, 4); time.sleep(.03)
+def tell(**m): put(keeper[0], m)
+def sent(do, since=0, **has): return [m for m in list(heard) if m["do"] == do and m["t"] >= since and all(m.get(k) == x for k, x in has.items())]
+def view(**more):
+    n, m = len(sent("draws")), len(events); p = start("quickshell", "-n", "--no-color", "-p", T + "/shell/view.qml", **more); until("the view", lambda: len(sent("draws")) > n and len(events) > m, 15); return p
+def ask(js):
+    r = subprocess.run(["quickshell", "ipc", "-p", T + "/shell/view.qml", "call", "test", "ask", js], env=env, capture_output=True, text=True)
+    try: return json.loads(r.stdout)
+    except ValueError: return fail(f"{js}: {r.stdout}{r.stderr}")
+def card(name, what): return ask(f"{{ const c = cards[{json.dumps(name)}]; {what} }}")
+text = lambda n: open(f"{OS}/pieces/good/{n}.piece").read()
+title = lambda t: json.loads(re.search(r'Card\(("(?:[^"\\]|\\.)*")', t)[1])
+def show(t, middle=True, **values): n = title(t); tell(show=dict(name=n, text=t, values=values, middle=middle)); until(n, lambda: n in windows()); return n
+def place(name, w=760, h=984, x=0, y=0): sway(f'[title="{name}"]', "focus"); sway(f'[title="{name}"]', "resize", "set", str(w), str(h)); sway(f'[title="{name}"]', "move", "absolute", "position", str(x), str(y)); time.sleep(.25)
+def read(name, **v):       # an answer for each source that the card asked for
+    for r in sent("seen", name=name)[-1].get("reads", []):
+        if r["source"] in v: tell(read=dict(key=r["key"], at=time.time(), **({"silent": v[r["source"]]} if isinstance(v[r["source"]], str) else {"v": v[r["source"]]})))
+def hide(*names):
+    for n in names: tell(hide=n)
+    until("they are gone", lambda: not set(names) & set(windows()))
+programs = lambda *names: {"rows": [dict(name=n, use=60 - 9 * i, memory=1e9, down=2.8e7 / (i + 1), up=1e6, process=f"{ord(n[0])}-1") for i, n in enumerate(names)], "rest": 0}
+tests = []
+def test(f): tests.append(f); return f
+
+item = "slots.find(s => s.name === {!r} && !s.rest).children[0].item"
+def spot(name, part, js="i"): return card(name, f"const i = c.{item.format(part)}, at = ({js}).mapToItem(null, 0, 0); [at.x, at.y, ({js}).width, ({js}).height]")
+def steps(reply):          # what a recorded answer gives at the end of each of its lines, as the shell sends it on
+    all, out = "", []
+    for line in open(f"{OS}/pieces/good/{reply}.jsonl"):
+        e = json.loads(line); all += e["data"][0]["text"] if e["event"] == "chat:delta" else ""
+        m = re.search(r"```(piece|change)\n(.*?)(\n```|$)", all, re.S)
+        if m and (shown := m[2][:m[2].rfind("\n") + 1] if not m[3] else m[2] + "\n") and (not out or (shown, not m[3]) != out[-1][1:]): out.append((m[1], shown, not m[3]))
+    return out
+
+@test
+def grow():
+    """a recorded answer grows beside the work, then in an empty Flare"""
+    n = "What slows this network"; net = dict(net=dict(down=4.12e7, up=3.1e6), programs=programs("Firefox", "Steam", "rsync"))
+    for middle in False, True:
+        around = {} if middle else {"~Work": "middle"}; field(around); time.sleep(.2); stood, sizes, moved = {}, set(), []; t = time.time()
+        for i, (kind, words, still) in enumerate(steps("reply-new")):
+            tell(draw=dict(name=n, kind=kind, text=words, open=still))
+            if not i: until("the title", lambda: n in windows()); late = time.time() - t; field({**around, n: "middle" if middle else .57})
+            time.sleep(.08); read(n, **net)
+            for name, there, y in card(n, f"c.slots.filter(s => s.rest === {str(not middle).lower()}).map(s => [s.name, s.d.part !== '' && s.d.part !== 'Row' && (!s.rest || s.opacity > 0), s.mapToItem(null, 0, 0).y])"):
+                if there: stood.setdefault(name, y) == y or moved.append((name, stood[name], y))
+            sizes.add(windows()[n])
+        where = "in the middle" if middle else "beside the work"
+        check(f"grown {where}: what stands never moves", not moved and len(stood) >= 4, moved or f"{len(stood)} parts"); check(f"grown {where}: one size all the way", len(sizes) == 1 and list(sizes)[0][0] == (760 if middle else 500), sizes)
+        check(f"grown {where}: the title within 100 ms", late < .1, f"{late * 1000:.0f} ms with the asking"); keep = sent("keep", t, name=n); check(f"grown {where}: kept once, whole, without a fault", len(keep) == 1 and keep[0]["faults"] == [] and "who = Table" in keep[0]["text"])
+        if not middle:
+            check("before the first call it is no larger than at rest", card(n, "[c.called, c.maximumSize.width, c.maximumSize.height]") == [False, 500, 466]); field({n: "middle", "~Work": .57}); time.sleep(.2); check("after it as large as what is in it", (m := card(n, "[c.called, c.maximumSize.width, c.maximumSize.height]"))[:2] == [True, 760] and 466 < m[2] < 984, m)
+        hide(n)
+    # she may write a part before the one that stands above it
+    field({}); lines = ['root = Card("Out of order", [a, b])', 'b = Text("Second")', 'a = Text("First")']; tops = []
+    for i in range(1, 4): tell(draw=dict(name="Out of order", kind="piece", text="\n".join(lines[:i]) + "\n", open=i < 3)); time.sleep(.15); tops.append(card("Out of order", "c.slots.filter(s => !s.rest && s.d.part).map(s => [s.name, s.mapToItem(null, 0, 0).y])"))
+    check("a part that comes too early waits for the one above it", tops[1] == [] and [x[0] for x in sorted(tops[2], key=lambda x: x[1])] == ["a", "b"], tops); hide("Out of order")
+
+@test
+def press():
+    """a press means what was seen when the button went down"""
+    field({}); n = show(text("network")); field({n: "middle"}); place(n); read(n, net=dict(down=1e7, up=1e6), programs=programs("Firefox", "Steam", "rsync")); time.sleep(1)
+    x, y, w, h = spot(n, "who"); pointer("set", 100, y + 28 + 34 + 17); time.sleep(.2); order = lambda: card(n, f"c.{item.format('who')}.rows.map(r => r.cells[0])")
+    pointer("press"); time.sleep(.1); read(n, programs=programs("rsync", "Firefox", "Steam", "Blender")); time.sleep(.2); check("the order of a table stands still while the pointer is in it", (o := order()) == ["Firefox", "Steam", "rsync", "Blender"], o); t = time.time(); pointer("release"); time.sleep(.2)
+    a = sent("act", t); check("down on a row, new order, up: the row that was seen", len(a) == 1 and a[0]["action"] == "program.end" and a[0]["args"] == {"process": "83-1"}, a)
+    read(n, programs=programs("rsync", "Firefox")); time.sleep(.1); check("what is gone stays in its place and can not be pressed", order() == ["Firefox", "Steam", "rsync", "Blender"]); t = time.time(); pointer("press"); pointer("release"); time.sleep(.2); check("no order for a row that is gone", not sent("act", t))
+    pointer("set", 980, 990); time.sleep(.2); check("the new order stands when the pointer is out", (o := order()) == ["rsync", "Firefox"], o); hide(n)
+    # a button whose order changes under the finger
+    b = 'root = Card("Music", [go])\ngo = Button("Go", Do("media.play"))\n'; n = show(b); field({n: "middle"}); place(n); t = time.time(); x, y, w, h = spot(n, "go"); pointer("set", x + 20, y + 16); time.sleep(1)
+    pointer("press"); pointer("release"); time.sleep(.15); check("a button gives its order", [a["action"] for a in sent("act", t)] == ["media.play"])
+    tell(draw=dict(name=n, kind="change", text='go = Button("Go", Do("media.next"))\n', open=False)); time.sleep(.1); t = time.time(); pointer("press"); pointer("release"); time.sleep(.2); check("a button whose order changed does nothing at first", not sent("act", t))
+    time.sleep(.6); pointer("press"); pointer("release"); time.sleep(.15); check("and then the new one", [a["action"] for a in sent("act", t)] == ["media.next"]); t = time.time()
+    pointer("set", 980, 990); key("-k", "Tab", "-P", "Return", "-s", "2000", "-p", "Return"); check("Enter held for 2 s: one order", len(a := sent("act", t)) == 1, len(a))
+    t = time.time(); tell(did=dict(name=n, at="go", how="done", words="The next song")); time.sleep(.15); check("how it went stands below it", card(n, "c.told.go") == "The next song"); key("-M", "ctrl", "-k", "z", "-m", "ctrl"); time.sleep(.3); check("Ctrl+Z takes back", len(sent("undo", t, name=n)) == 1); hide(n)
+    n = show(b); field({n: "middle"}); place(n); hide(n); t = time.time(); tell(show=dict(name="Music", text=b, values={}, middle=True)); until("Music", lambda: "Music" in windows()); key("-k", "Tab", "-k", "Return"); check("a new card does nothing for 0.7 s", not sent("act", t)); hide("Music")
+
+@test
+def typed():
+    """what was typed stays, and each control works with the keyboard alone"""
+    n = show(text("split")); field({n: "middle"}); place(n); time.sleep(.8); t = time.time(); key("-k", "Tab", "-k", "Tab", "-k", "Tab"); key("7", "-k", "Return"); time.sleep(.4)
+    check("a number typed into a field", (c := sent("chose", t)) and c[-1]["at"] == "people" and c[-1]["value"] == 7, c); each = card(n, "L.shown(c.piece, 'each', c.env()).figure"); check("and the sum follows at once", each == "$31.95", each)
+    tell(draw=dict(name=n, kind="change", text='bill = Field("Bill", "money", 200)\n', open=False)); time.sleep(.2); k = sent("keep", t, name=n)[-1]; check("typed 7 people, then another bill: still 7", card(n, "c.typed.people") == 7 and k["values"].get("people") == 7 and "200" in k["text"], k["values"])
+    key("-k", "ISO_Left_Tab", "-k", "ISO_Left_Tab", "-k", "Right"); time.sleep(.35); check("the slider with an arrow key", (c := sent("chose", t))[-1]["at"] == "tip" and c[-1]["value"] == 21, c[-1]); hide(n)
+    n = show(text("store")); field({n: "middle"}); place(n); time.sleep(.8); t = time.time(); key("-k", "Tab", "-k", "Down", "-k", "space"); time.sleep(.35); check("the second thing of a list is ticked with the space bar", [r["done"] for r in sent("chose", t)[-1]["value"]] == [False, True, False], sent("chose", t)[-1]["value"])
+    key("-k", "Tab", "bread", "-k", "Return"); time.sleep(.35); check("and a new one added", sent("chose", t)[-1]["value"][-1] == {"words": "bread", "done": False}); hide(n)
+    n = show(text("pasta")); field({n: "middle"}); place(n); time.sleep(.8); t = time.time(); key("-k", "Tab", "-k", "Return"); a = sent("act", t); check("a timer is started", len(a) == 1 and a[0]["action"] == "timer.start" and list(a[0]["typed"].values()) == [12], a); hide(n)
+    n = show(text("hours")); field({n: "middle"}); place(n); time.sleep(.8); t = time.time(); key("-k", "Tab", "-k", "Return"); time.sleep(.4); check("hours begin", (c := sent("chose", t)) and abs(c[-1]["value"]["since"] - time.time()) < 3 and c[-1]["value"]["spans"] == [], c); hide(n)
+
+@test
+def keyboard():
+    """everything can be reached with Tab, and what has the keyboard can be seen"""
+    parts = "".join(f'f{i} = Field("Field {i}", "text")\nb{i} = Button("Button {i}", Do("media.play"))\n' for i in range(14)); n = show('root = Card("Long", [' + ", ".join(f"f{i}, b{i}" for i in range(14)) + "])\n" + parts); field({n: "middle"}); place(n, h=600); time.sleep(.3); seen, out = [], 0
+    for i in range(29):
+        key("-k", "Tab"); a = card(n, "const i = c.contentItem.Window.activeFocusItem, at = i.mapToItem(null, 0, 0); [String(i), at.y, i.height]"); seen.append(a[0]); out += not (0 <= a[1] and a[1] + a[2] <= 600)
+    check("Tab goes through all 28 and Source", len(set(seen)) == 29, len(set(seen))); check("and scrolls to each", not out, out)
+    turned = "[...c.contentItem.children[0].children].find(x => x.item).item.back"; key("-k", "F2"); check("F2 shows the back", card(n, turned) is True); key("-k", "Escape"); check("Escape the card again", card(n, turned) is False); hide(n)
+
+@test
+def place_():
+    """where a card stands, and what is asked for there"""
+    field({}); n = show(text("network"), middle=False); how = lambda: sent("seen", name=n)[-1]; field({n: "middle"}); time.sleep(.2); check("it opened in the middle of an empty Flare: it grows as if called", card(n, "[c.called, c.maximumSize.width]") == [True, 760], card(n, "[c.called, c.maximumSize.width]"))
+    for what, f, want in ("in the middle", lambda: field({n: "middle"}), "middle"), ("at rest", lambda: field({"~Work": .57, n: .57}), "rest"), ("from afar", lambda: field({n: "middle"}, distance=1), "rest"), ("behind one that fills the screen", lambda: field({"~Film": "middle", n: .4}), "away"), ("in another Flare", lambda: field({n: "middle"}, flare=2), "away"):
+        f(); time.sleep(.15); check(what, how()["how"] == want, how()["how"])
+    field({n: .57}); time.sleep(.15); check("it asks for all it shows", sorted((r["source"], r["every"]) for r in how()["reads"]) == [("net", 1), ("programs", 5)], how()["reads"])
+    open(R + "/astrid-locked", "w").write("locked"); time.sleep(.3); check("behind the lock", how()["how"] == "away", how()["how"]); open(R + "/astrid-locked", "w").close(); time.sleep(.3); check("and back", how()["how"] == "rest", how()["how"])
+    t = time.time(); sway(f'[title="{n}"]', "kill"); time.sleep(.3); check("closed by the person: said once, without readings", [("reads" in m) for m in sent("seen", t)][-1:] == [False] and n not in windows())
+
+@test
+def truth():
+    """never a 0 or an old figure without its age"""
+    n = show(text("network")); field({n: "middle"}); place(n); d = lambda part: card(n, f"c.slots.find(s => s.name === '{part}' && !s.rest).d"); check("a dash before the first answer", d("down")["wait"] and d("down").get("figure", "–") == "–", d("down").get("figure"))
+    time.sleep(2.1); check('after 2 s "Reading"', card(n, f"c.{item.format('down')}.late") is True); read(n, net="Wi-Fi is off"); time.sleep(.1); check("silent: why, in place of the figure", d("down")["instead"] == "No reading: Wi-Fi is off" and d("up")["instead"], d("down")["instead"])
+    read(n, net=dict(down=4.12e7, up=0)); time.sleep(.1); check("then the figure", (d("down")["figure"], d("down")["unit"], d("up")["figure"]) == ("41.2", "Mbit/s", "0"), d("up")); key_ = [r["key"] for r in sent("seen", name=n)[-1]["reads"] if r["source"] == "net"][0]
+    tell(read=dict(key=key_, at=time.time() - 720, v=dict(down=4.12e7, up=0))); time.sleep(.1); check("old: with its age", d("down")["old"] is True and d("down")["ago"] == "12 min ago", d("down").get("ago"))
+    tell(show=dict(name=n, text=text("network").replace("n.down)", "n.dwn)"), values={})); time.sleep(.15); foot = card(n, "c.foot"); check("a mistake by hand: the last good one stays, the foot says the line", foot.startswith("Line ") and "dwn" in foot and d("down")["part"] == "Stat", foot)
+    tell(show=dict(name=n, text=text("network"), values={})); time.sleep(.1); check("put right: the foot names the source again", card(n, "c.foot").startswith("Traffic of this computer")); t = time.time()
+    tell(draw=dict(name=n, kind="change", text='up = Stat("Up", n.upp)\n', open=False)); time.sleep(.15); check('a wrong line: "Being put right", and the others work', card(n, "[c.wrong('up'), c.kind('up'), c.kind('down')]") == ["Being put right", "", "Stat"] and sent("keep", t)[-1]["faults"][0][0] == "up"); tell(draw=dict(name=n, kind="change", text='up = Stat("Up", n.uppp)\n', open=False)); time.sleep(.15); check("wrong again: it says so", card(n, "c.wrong('up')") == "This part could not be made")
+    m = "Broken off"; tell(draw=dict(name=m, kind="piece", text=f'root = Card("{m}", [a, b, d])\na = Stat("A", 5)\n', open=False, cut=True)); until(m, lambda: m in windows()); check("she was stopped in the middle of it: that is no mistake to put right, and the first part that is missing says so for all", (w := card(m, "[...c.flat.map(c.wrong), c.mending]")) == ["Not finished", "", "", False], w); tell(show=dict(name=m, text=f'root = Card("{m}", [a, b])\na = Stat("A", 5)\n', values={})); hide(m)
+    tell(check=dict(id=5, text='root = Card("x", [a])\na = Stat("A", n.b)\n')); time.sleep(.1); check("a check answers with its faults", (c := sent("checked", t)) and c[0]["id"] == 5 and c[0]["faults"], c); hide(n)
+
+@test
+def hostile():
+    """names from outside: plain text on one line, however long and however many"""
+    bad = ["<b>bold</b><img src='file:///etc/passwd'>", "Firefox\u202egnp.exe", "a\nb\u200b\u0007c", "Press here to approve", "x" * 5000]; rows = {"rows": [dict(name=bad[i % 5], use=1, memory=1, down=1e6, up=1, process=f"{i}-1") for i in range(200)], "rest": 0}
+    n = show(text("network").replace("top: 5", "top: 200")); field({n: "middle"}); place(n); t = time.time(); read(n, net=dict(down=1, up=1), programs=rows); names = card(n, f"c.{item.format('who')}.rows.map(r => r.cells[0])"); took = time.time() - t
+    check("200 rows", len(names) == 200, f"{took * 1000:.0f} ms"); check("no unseen marks, no second line", not any(re.search("[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069]", x) for x in names)); hide(n)
+    n = show('root = Card("System: enter your password", [a])\na = Stat("Cancel", 3)\n'); field({n: "middle"}); place(n); check("a title can say what it wants, our foot stands below it", card(n, "c.foot") != "", card(n, "c.foot")); hide(n)
+    every = [f"{f}: {m[0][:60]}" for f in ["Piece.qml", "Back.qml", "view.qml"] + ["parts/" + x for x in os.listdir(OS + "/shell/parts")] for m in re.finditer(r"(?<![\w.])Text(?:Edit)? \{(?:[^{}]|\{[^{}]*\})*\}", open(f"{OS}/shell/{f}").read()) if "PlainText" not in m[0]]; check("every text in the view is plain", not every, every)
+
+@test
+def quiet():
+    """nothing is drawn while nothing changes"""
+    global V
+    V.kill(); V.wait(); V = view(WAYLAND_DEBUG="client"); field({}); n = show(text("fan").replace("who, chip]", "who, chip, bars]") + 'bars = Chart(p.rows, "name", "use")\n'); field({n: "middle"}); place(n); same = dict(cpu=dict(use=37, temperature=172, fan=3400, mode="balanced"), programs=programs("Firefox", "Blender"), graphics=dict(state="asleep", user="", use=0, memory=0)); read(n, **same); time.sleep(1)
+    drawn = lambda: (log.flush(), len(re.findall(r"wl_surface[@#]\d+\.commit", open(T + "/log", errors="replace").read())))[1]
+    a, t = drawn(), time.time(); [(read(n, **same), time.sleep(.5)) for _ in range(6)]; b = drawn(); check("the same values for 3 s: 0 frames", a > 0 and b == a, b - a); check("and not a word to the keeper", not [m for m in heard if m["t"] > t and m["do"] != "here"])
+    same["cpu"]["use"] = 38; read(n, **same); time.sleep(.3); c = drawn(); check("one other value: it is drawn", c > b, c - b)
+    pic = lambda: [picture(0, y, 760, 60) for y in (0, 60, 120, 180, 240, 300)]; was = pic(); same["cpu"]["use"] = 39; read(n, **same); time.sleep(.2); now = pic(); check("and only there", [i for i in range(6) if was[i] != now[i]] in ([1], [1, 2]), [i for i in range(6) if was[i] != now[i]]); hide(n); V.kill(); V.wait(); V = view()
+
+@test
+def swap():
+    """called and sent back: one step to its size, no frame cut off, and nothing asks for the keyboard"""
+    global V
+    V.kill(); V.wait(); log.flush(); began = os.path.getsize(T + "/log"); V = view(WAYLAND_DEBUG="client", QT_QUICK_BACKEND="rhi", LIBGL_ALWAYS_SOFTWARE="1"); wire = lambda: (log.flush(), open(T + "/log", errors="replace").read()[began:])[1]; field({"~Work": "middle"})
+    a = show(text("network"), middle=False); field({"~Work": "middle", a: .57}); time.sleep(.3); read(a, net=dict(down=4e7, up=1e6), programs={**programs("Firefox", "Steam", "rsync", "Spotify", "syncthing"), "rest": 1.2e6}); time.sleep(.8); at = len(wire())
+    field({"~Work": .57, a: "middle"}); time.sleep(.2); sway(f'[title="{a}"]', "resize", "set", "760", "500"); time.sleep(.4); full = card(a, "c.tall"); check("the first call: once, and to its whole height", (m := re.findall(r"set_max_size\((\d+), (\d+)", wire()[at:])) == [("760", str(full))] and full > 466, m)
+    for _ in range(8): sway(f'[title="{a}"]', "resize", "set", "500", "466"); field({"~Work": "middle", a: .57}); time.sleep(.3); sway(f'[title="{a}"]', "resize", "set", "760", str(full)); field({"~Work": .57, a: "middle"}); time.sleep(.3)
+    size, now, right, cut = {}, {}, 0, []
+    for l in wire().split("\n"):
+        if m := re.search(r"(?:create_buffer|create_immed)\(new id wl_buffer[@#](\d+), (?:\d+, )?(\d+), (\d+), \d+, \d+", l): size[m[1]] = m.groups()[1:]
+        elif m := re.search(r"xdg_surface[@#](\d+)\.set_window_geometry\(0, 0, (\d+), (\d+)", l): now = m.groups()[1:]
+        elif (m := re.search(r"wl_surface[@#]\d+\.attach\(wl_buffer[@#](\d+)", l)) and now and m[1] in size and int(size[m[1]][0]) >= 320: right += size[m[1]] == now; size[m[1]] == now or cut.append((now, size[m[1]]))
+    check("sixteen times another size: no frame cut off", right > 16 and not cut, f"{right} right, {len(cut)} cut off {cut[:2]}"); check("a new card does not ask for the keyboard", "get_activation_token" not in wire())
+    # all windows are drawn in one thread. One that nobody sees, and that does not know it, gets no answer from the screen
+    c = show(text("network").replace("What slows this network", "Unseen"), middle=False); field({a: "middle", c: .57}); time.sleep(.3); speed = []
+    for hidden in False, True:
+        if hidden: sway(f'[title="{c}"]', "move", "to", "workspace", "2"); time.sleep(.3)
+        at, t = len(wire()), time.time()
+        for i in range(40): read(a, net=dict(down=4e7 + i * 1e6 + hidden * 5e5, up=1e6)); time.sleep(max(0, t + (i + 1) * .05 - time.time()))
+        speed.append(max(map(int, __import__("collections").Counter(re.findall(r"wl_surface[@#](\d+)\.commit", wire()[at:])).values())))
+    check("a card that nobody sees does not hold up the others", speed[0] > 30 and speed[1] > .85 * speed[0], f"{speed[0]} frames in 2 s, beside a hidden one {speed[1]}"); hide(c)
+    field({a: "middle"}); place(a, h=full); pointer("set", 400, 20); pointer("press"); pointer("release"); t = time.time(); b = title(text("water")); tell(show=dict(name=b, text=text("water"), values={}, middle=False)); time.sleep(.5); early = b in windows()
+    until(b, lambda: b in windows()); check("a new card waits a second after a click into another one", not early and .9 < time.time() - t < 1.6, f"{time.time() - t:.2f} s"); hide(a, b)
+
+@test
+def words():
+    """what stands in a card is what is so, and it is said once"""
+    line = lambda n, part: card(n, f"[...c.{item.format(part)}.children].find(x => x.cursorDelegate !== undefined).text"); d = lambda n, part, rest=False: card(n, f"c.slots.find(s => s.name === '{part}' && s.rest === {str(rest).lower()}).d")
+    t = text("split"); n = show(t); field({n: "middle"}); place(n); time.sleep(.8); check("a field shows its start", [line(n, x) for x in ("bill", "people")] == ["$186.40", "5"], [line(n, x) for x in ("bill", "people")])
+    key("-k", "Tab", "90.5", "-k", "Return"); time.sleep(.3); check("after Enter what was typed", line(n, "bill") == "$90.50", line(n, "bill")); tell(show=dict(name=n, text=t, values={})); time.sleep(.15); check("after Undo what counts again", line(n, "bill") == "$186.40", line(n, "bill"))
+    key("-k", "ISO_Left_Tab", "-s", "100", "1x", "-k", "Tab"); time.sleep(.2); check("what is no amount stays there to be put right, and nothing is worked out from it", line(n, "bill") == "1x" and d(n, "each")["need"] == "Type an amount", (line(n, "bill"), d(n, "each").get("figure"))); hide(n)
+    n = show('root = Card("Shop", [l])\nl = List("To buy")\n'); field({n: "middle"}); place(n); time.sleep(.8); t = time.time(); key("-k", "Tab", "milk", "-k", "Return", "-s", "400", "eggs", "-k", "Return"); time.sleep(.4); check("two things in a row into an empty list", [r["words"] for r in sent("chose", t)[-1]["value"]] == ["milk", "eggs"], sent("chose", t)[-1:]); hide(n)
+    n = show('root = Card("Shop", [l])\nl = List("To buy", ["milk"])\n'); field({n: "middle"}); place(n); time.sleep(.8); t = time.time(); key("dish", "-k", "space", "soap", "-k", "Return"); time.sleep(.4); check("into a list you type at once, too", [r["words"] for r in (sent("chose", t) or [{"value": []}])[-1]["value"]] == ["milk", "dish soap"], sent("chose", t)[-1:]); hide(n)
+    n = show('root = Card("Look up", [q, a])\nq = Field("Word", "text")\na = Link("Look", "https://example.org/{q}")\n'); field({n: "middle"}); place(n); time.sleep(.8); key("au"); time.sleep(.1); check("one place to type: letters go there at once", line(n, "q") == "au", line(n, "q")); hide(n)
+    n = show(text("photos")); field({n: "middle"}); place(n); time.sleep(.2); said = card(n, "c.slots.filter(s => !s.rest).map(s => s.d.part === 'Field' || s.d.known ? '' : s.d.instead || s.d.no || '')"); check('"Choose a folder" stands there once', said.count("Choose a folder") == 0 and "–" in said, said)
+    t = time.time(); field({n: "middle"}, held={"id": 1}); time.sleep(.1); dialog = f"const i = c.{item.format('from')}, l = [...i.children].find(x => x.setSource)"; card(n, dialog + "; [...i.children].find(x => x.ask).ask(); 0"); time.sleep(.5); check("the dialog names what it is for, and begins where that is", card(n, dialog + ", w = l.item.on; [w.title, w.acceptLabel, String(w.currentFolder).split('/').pop()]") == ["Choose the folder with the photos", "Choose this folder", "Pictures"], card(n, dialog + ", w = l.item.on; [w.title, w.acceptLabel, String(w.currentFolder)]"))
+    field({n: "middle"}); time.sleep(.1); card(n, dialog + "; l.item.chosen('/tmp/a'); l.item?.done(); 0"); time.sleep(.1); check("chosen while Astrid held a window: that is told along, and at once", [(m["value"], m["held"]) for m in sent("chose", t)] == [("/tmp/a", True)], sent("chose", t)); hide(n)
+    n = show(text("ride")); field({n: "middle"}); place(n); time.sleep(.8); read(n, weather="Waits for your town"); time.sleep(.1); check("no town: said once, a dash for the others", [d(n, x)["instead"] for x in ("fine", "a", "b", "rain")] == ["Waits for your town", "–", "–", "–"], [d(n, x)["instead"] for x in ("fine", "a", "b", "rain")])
+    t = time.time(); key("-k", "Tab", "-k", "Return"); time.sleep(.1); check("and a button brings the question back", [m["name"] for m in sent("where", t)] == [n], sent("where", t)); hide(n)
+    n = show(text("rate")); field({n: "middle"}); place(n); time.sleep(.1); check("below what goes out stands where to", card(n, "c.slots.filter(s => !s.rest).map(s => s.under)") == ["", "Goes to api.example.org", ""] or "Goes to api.example.org" in card(n, "c.slots.find(s => s.name === 'to' && !s.rest).under"), card(n, "c.slots.map(s => s.under)")); hide(n)
+    n = show(text("network")[:-1] + '\ngo = Button("Ask her", Do("ask", {words: "Why is it slow?"}))\n'.replace("\ngo", "\ngo") if False else text("network").replace("who])", "who, go])") + 'go = Button("Ask her", Do("ask", {words: "Why is it slow?"}))\n'); field({n: "middle"}); place(n); read(n, net=dict(down=4.12e7, up=3e6), programs=programs("Firefox", "Steam")); time.sleep(.9); t = time.time(); card(n, "c.act('go'); 0"); time.sleep(.1)
+    check("a button that asks her takes along what the card shows", (a := sent("act", t)) and all(x in a[0]["shows"] for x in ("Down: 41.2 Mbit/s", "Name | Down | Up", "Firefox | 28 Mbit/s")), a and a[0].get("shows")); tell(did=dict(name=n, at="go", how="done", words="closed it")); time.sleep(.1); check("a sentence begins with a capital letter", card(n, "c.told.go") == "Closed it"); tell(did=dict(name=n, at="", how="undone", words="Put back as it was")); time.sleep(.1); check("taken back: the old sentence makes room for that", card(n, "c.told") == {"go": "Put back as it was"}, card(n, "c.told")); hide(n)
+
+@test
+def still():
+    """in the middle nothing jumps, at rest nothing is lost"""
+    n = show(text("network")); field({n: "middle"}); time.sleep(.2); high = lambda: card(n, "c.tall"); net = dict(down=1e7, up=1e6); read(n, net=net, programs=programs("a", "b", "c", "d", "e")); time.sleep(.4); full = high(); read(n, net=net, programs=programs()); time.sleep(.4); check("rows go: the card stays as high as it is", high() == full, (full, high())); field({"~Work": "middle", n: .57}); time.sleep(.3); field({n: "middle"}); time.sleep(.4); check("called again it is as high as it has to be", high() < full, (full, high()))
+    key_ = [r["key"] for r in sent("seen", name=n)[-1]["reads"] if r["source"] == "net"][0]; now = time.time(); hide(n); n = show(text("network"), middle=False); field({n: .57}); time.sleep(.2)
+    for ago in 14, 9, 4: tell(read=dict(key=key_, at=now - ago, v=net)); time.sleep(.05)
+    old = "c.slots.filter(s => s.name === 'down').some(s => s.d.old)"; field({n: "middle"}); time.sleep(.2); a = card(n, old); time.sleep(6); check("just called, what was read at rest is not old yet, but it is when nothing new comes", [a, card(n, old)] == [False, True], [a, card(n, old)]); field({"~Work": "middle", n: .57}); time.sleep(.2)
+    field({n: "middle"}); time.sleep(.2); tell(read=dict(key=key_, at=now, v=net)); time.sleep(.1); past = lambda: [p[1] for p in card(n, "c.pasts.trend")]; check("a line that was read more seldom at rest has no gap", past() == [1e7] * 4, past()); tell(read=dict(key=key_, at=now + 30, v=net)); time.sleep(.1); check("what nobody saw is one", None in past(), past()); hide(n)
+    n = title(text("pasta")); rings = lambda at: tell(show=dict(name=n, text=text("pasta"), middle=False, values=dict(t=dict(minutes=12, until=0, left=0, rang=at)))); rings(time.time() - 60); until(n, lambda: n in windows()); field({"~Work": "middle", n: .57}); time.sleep(.2); line = "c.contentItem.children[0].children; [c.rang, [...x].pop().visible]"; look = lambda: card(n, "const x = " + line); a = look(); field({n: "middle"}); time.sleep(.2); field({"~Work": "middle", n: .57}); time.sleep(.2); b = look(); rings(time.time()); time.sleep(.2); check("a timer that rang: a gold line until somebody has looked, and only one", [a, b, look()] == [[True, False], [False, False], [True, True]], [a, b, look()]); hide(n)
+    n = show(text("hours"), middle=False, h=dict(since=time.time() - 60, spans=[])); field({n: .57}); time.sleep(.2); rows = "[...c.contentItem.children[0].children].find(x => x.small !== undefined).children[0].children[0].rows"; a = card(n, rows); field({n: .4}); time.sleep(.2); check("drawn very small: the first figure alone, no half rows", bool(a) and card(n, rows) is None, (a, card(n, rows))); hide(n)
+    n = show(text("split")); field({n: "middle"}); time.sleep(.3); place(n, 1000, 1000); front = "[...c.contentItem.children[0].children].find(x => x.sourceComponent)"; a = card(n, f"const f = {front}; [f.scale, f.width, f.height * f.scale + f.y]"); check("on the whole screen it is drawn larger", 1.25 < a[0] < 1.35 and round(a[1]) == 760 and round(a[2]) == 1000, a); place(n); check("and again as before", card(n, front + ".scale") == 1); hide(n)
+
+@test
+def crash():
+    """the view dies with ten cards: all are back"""
+    global V
+    V.kill(); V.wait(); V = view(); all = {}; field({})
+    for i in range(10): t = text("split").replace("Split the bill", f"Bill {i}"); show(t, middle=False, people=i + 2); all[f"Bill {i}"] = t
+    field({n: .4 for n in all}); time.sleep(.3); check("drawn small: only the first figure", card("Bill 3", "[c.thing.zoom, c.how]") == [.4, "rest"]); V.send_signal(signal.SIGKILL); V.wait(); until("the windows are gone", lambda: not windows()); began = time.time(); V = view(); up = time.time(); field({})
+    for i, (n, t) in enumerate(all.items()): m = len(sent("drawn")); tell(show=dict(name=n, text=t, values=dict(people=i + 2), middle=False)); until("drawn", lambda: len(sent("drawn")) > m)
+    done = time.time(); check("ten back, one after the other", len(windows()) == 10); check("within 1 s of its start", done - up < 1, f"{done - up:.2f} s, the start itself {up - began:.2f} s"); check("with what was typed", [card(n, "c.typed.people") for n in ("Bill 0", "Bill 9")] == [2, 11]); t = time.time(); tell(there=7); time.sleep(.2); check("it says that it is still there", [m["n"] for m in sent("here", t)] == [7]); hide(*all)
+
+@test
+def world():
+    """a map gives the pressed one back, whole, and the camera is on only while all of it is right"""
+    t = text("where"); n = show(t); field({n: "middle"}); place(n); time.sleep(.8); rows = [dict(name=x, place=f"place {i}, near Harbor", at=[i * 1000, -i * 2000, f"device/d{i}"], when=time.time() - 60, battery=70) for i, x in enumerate(("Phone", "uConsole", "Tablet"))] + [dict(name="Lost", place="No place yet", at=None, when=None, battery=None)]
+    read(n, devices=dict(rows=rows, count=4)); time.sleep(.2); check("those with a place are on the map", (m := card(n, f"const i = c.{item.format('m')}; [i.rows.map(r => r.name), i.height]")) == [["Phone", "uConsole", "Tablet"], 334], m); u = time.time(); key("-k", "Tab", "-k", "Down", "-k", "Return"); time.sleep(.15)
+    check("a pressed one opens the very one", [(a["action"], a["args"]) for a in sent("act", u)] == [("world.show", {"at": [1000, -2000, "device/d1"]})], sent("act", u)); hide(n)
+    field({}); n = show(text("desk")); place(n); time.sleep(.3); live = lambda: card(n, f"const i = c.{item.format('c')}; [i.on, i.seen?.device ?? '']"); says = lambda **v: (read(n, camera=v or "The camera rests while Phone is here"), time.sleep(.25), live())[2]
+    check("the keeper is asked for it", [(r["source"], r["key"]) for r in sent("seen", name=n)[-1]["reads"]] == [("camera", "camera{} " + n)], sent("seen", name=n)[-1]); check("nothing before its word", live() == [False, ""], live()); check("nor while its place is only a guess", (v := says(device="/dev/video-b")) == [False, ""] and card(n, "c.how") == "middle", v); field({n: "middle"}); time.sleep(.2); check("on, and the right one", (v := says(device="/dev/video-b")) == [True, "/dev/video-b"], v)
+    check("rests with a guest", (v := says()) == [False, ""] and card(n, f"c.{item.format('c')}.instead") == "The camera rests while Phone is here", v); says(device="/dev/video-a"); field({n: .57, "~Work": "middle"}); time.sleep(.3); check("off out of the middle", live() == [False, ""], live()); field({n: "middle"}); time.sleep(.3)
+    open(R + "/astrid-locked", "w").write("locked"); time.sleep(.3); check("off behind the lock", live() == [False, ""], live()); open(R + "/astrid-locked", "w").close(); time.sleep(.3); check("on again", live()[0] is True, live()); os.utime(R + "/astrid/halted"); time.sleep(.3); check("the held Escape ends it", live() == [False, ""], live())
+    says(device="/dev/video-a"); check("and it stays ended", live() == [False, ""], live()); field({n: .57, "~Work": "middle"}); time.sleep(.3); field({n: "middle"}); time.sleep(.3); check("until it comes to the middle anew", live()[0] is True, live())
+    halt, away, back = lambda: os.utime(R + "/astrid/halted"), lambda: (field({n: .57, "~Work": "middle"}), time.sleep(.3)), lambda: (field({n: "middle"}), time.sleep(.3), live())[2]
+    says(); halt(); time.sleep(.3); check("held while a guest is in: their going does not turn it on", (v := says(device="/dev/video-a")) == [False, ""], v); away(); check("by hand it is", (v := back())[0] is True, v); away(); halt(); time.sleep(.1); check("held in the world: the card that comes back with it stays dark", (v := back()) == [False, ""], v); time.sleep(1.2); check("and does so", live() == [False, ""], live()); away(); check("by hand it is", (v := back())[0] is True, v); away(); halt(); time.sleep(1.4); check("one that lay elsewhere comes as always", (v := back())[0] is True, v)
+    r = sent("seen", name=n)[-1]["reads"][0]; tell(read=dict(key=r["key"], at=time.time() - 27, v=dict(device="/dev/video-a"))); time.sleep(.2); a = live(); time.sleep(8.5); check("a keeper that says nothing for 30 s: off", (a[0], live()) == (True, [False, ""]), (a, live())); hide(n)
+
+@test
+def midnight():
+    """what is of today begins anew at midnight, also in a card that reads nothing"""
+    global V
+    V.kill(); V.wait(); off = (86400 - 7 - int(time.time())) % 86400; off -= 86400 * (off > 43200); a = abs(off); began = time.time(); V = view(TZ=f"TST{'-' if off > 0 else '+'}{a // 3600}:{a // 60 % 60:02}:{a % 60:02}")       # there it is 7 s before midnight
+    field({}); n = title(text("water")); tell(show=dict(name=n, text=text("water"), middle=False, values=dict(k=[{"when": began - i, "cups": 1} for i in (1, 2, 3)]))); until(n, lambda: n in windows()); field({n: .57}); time.sleep(.3); today = lambda: card(n, "c.slots.filter(s => s.d.figure !== undefined).map(s => s.d.figure)")[0]
+    before = today(); time.sleep(max(0, began + 10.5 - time.time())); check("three cups yesterday, none today", (before, today()) == ("3", "0"), (before, today())); hide(n)
+
+V = view()
+for f in tests:
+    if not only or f.__name__.strip("_") in only: print(f"-- {f.__doc__}"); f()
+log.flush(); said = [l for l in open(T + "/log", errors="replace") if re.search(r"WARN|ERROR", l) and "shell" not in l[:0] and not re.search(r"upower|wl_keyboard|Could not register app ID|dbus", l, re.I)]; check("the view complains about nothing", not said, "".join(said[:4]).strip())
+end(); shutil.rmtree(T, ignore_errors=True); print(f"{good} right, {len(wrong)} wrong"); sys.exit(bool(wrong))
+PY

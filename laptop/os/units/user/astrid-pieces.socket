@@ -1,0 +1,7 @@
+[Unit]
+Description=The keeper of the pieces, when somebody asks for it
+
+[Socket]
+ListenStream=%t/astrid/pieces.sock
+SocketMode=0600
+DirectoryMode=0700

@@ -1,0 +1,7 @@
+# piece 1
+# under cost: from Miles, Miles for a gallon and A gallon
+root = Card("Gas for the trip", [cost, miles, price, use])
+miles = Field("Miles", "number", 340)
+price = Field("A gallon", "money", 3.80)
+use = Slider("Miles for a gallon", 10, 60, 30)
+cost = Stat("Gas", miles / use * price)

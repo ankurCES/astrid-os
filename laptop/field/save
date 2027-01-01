@@ -1,0 +1,10 @@
+#!/bin/bash
+# Stores the engine as it stands in laptop/out/field/niri: src/ gets the files that niri does not have, field.patch the changes to those it has
+#   FROM=another folder that holds the clone "niri"
+# The clone is only read. Git works with an index of its own here, which knows nothing but niri's version from PKGBUILD
+set -euo pipefail; F=$(cd "$(dirname "$0")" && pwd) C=$(cd "${FROM:-$(dirname "$0")/../out/field}/niri" && pwd); . "$F/PKGBUILD"; T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; mkdir "$T/src"
+cd "$C"; export GIT_INDEX_FILE=$T/index; git read-tree "$_commit"; git update-index -q --refresh >/dev/null || true
+git diff-files -p --binary --full-index > "$T/field.patch"
+git ls-files -oz --exclude-standard -x /vendor/ -x /.cargo/ -x .DS_Store | COPYFILE_DISABLE=1 tar --null -T - -cf - | tar -xf - -C "$T/src"
+cd "$F"; rm -rf src field.patch; mv "$T/src" "$T/field.patch" .
+echo "$(find src ! -type d | wc -l | tr -d ' ') files of ours, changes in $(grep -c '^diff --git' field.patch) of niri's"

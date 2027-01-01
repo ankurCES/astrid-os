@@ -1,0 +1,4 @@
+# piece 1
+# says a: there is no part constructor. The parts are Card, Row, Text, Stat, State, Progress, Trend, Chart, Table, Lines, Picture, Map, Camera, Time, Link, Button, Field, Choice, Slider, List, Timer, Hours, Alert, Box
+root = Card("x", [a])
+a = constructor("Allow?")

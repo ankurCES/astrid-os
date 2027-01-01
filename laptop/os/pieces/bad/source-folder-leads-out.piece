@@ -1,0 +1,5 @@
+# piece 1
+# says f: in may not hold a name with a dot in front
+root = Card("x", [a])
+f = Source("files", {in: "~/a/../../etc"})
+a = Table(f.rows, ["name"])

@@ -1,0 +1,9 @@
+[Unit]
+Description=Listens when the laptop has just connected, and when the world is opened
+
+[Path]
+PathChanged=/run/astrid/world/near
+PathChanged=/run/astrid/world/ask
+
+[Install]
+WantedBy=paths.target

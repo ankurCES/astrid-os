@@ -1,0 +1,12 @@
+[Unit]
+Description=Where changes to the system are proposed
+
+[Socket]
+ListenStream=/run/astrid/root.sock
+SocketGroup=wheel
+SocketMode=0660
+# The door may ask for one thing, that a lost device is taken off the list (rootd.py)
+ExecStartPost=-/usr/bin/setfacl -m u:astrid-door:rw /run/astrid/root.sock
+
+[Install]
+WantedBy=sockets.target

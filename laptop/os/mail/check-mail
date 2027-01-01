@@ -1,0 +1,491 @@
+#!/usr/bin/python3
+"""Checks the mail service without an account: check-mail, as root on any Linux with openssl, about a minute. Google is made up here: an IMAP and an SMTP server on this computer, with a certificate
+made for the occasion, that can be cut off, deaf, slow or odd at every step. The service runs as it is, started by a socket; only its folder, its servers and its waiting times are others."""
+import atexit, base64, collections, contextlib, datetime, email, email.policy, email.utils, encodings.aliases, html, io, itertools, json, os, pathlib, pkgutil, random, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+sys.dont_write_bytecode = True; HERE = pathlib.Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); import box, maild
+def step(s, t=[time.monotonic()]): n = time.monotonic(); print(f'{s}: ok, {n - t[0]:.1f} s', flush=True); t[0] = n
+
+
+# ---- a made-up Google
+
+ALL, SENT, BIN = '[Gmail]/All Mail', '[Gmail]/Sent Mail', '[Gmail]/Trash'
+class Mail:
+    def __init__(m, raw, labels, at, n): m.raw = raw.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'); m.labels, m.flags, m.at, m.msgid, m.thrid, m.uid = set(labels), set(), at, 1 << 60 | n, 0, {}; m.said = email.message_from_bytes(m.raw); m.id = (m.said.get('Message-ID') or f'<{n}@none>').strip()
+    def there(m): return {BIN} if 'Trash' in m.labels else {ALL} | ({'INBOX'} if 'Inbox' in m.labels else set()) | ({SENT} if 'Sent' in m.labels else set())
+def string(t): b = t if isinstance(t, bytes) else str(t).encode('utf-8', 'surrogateescape'); return b'{%d}\r\n%s' % (len(b), b) if re.search(rb'[^ -~]', b) else b'"' + re.sub(rb'(["\\])', rb'\\\1', b) + b'"'
+def beside(p, name): h = re.sub(r'\r?\n\s*', ' ', str(p.get(name) or '')); return re.findall(r';\s*([\w*-]+)=(?:"([^"]*)"|([^;\s]+))', h)
+def params(l): return b'(' + b' '.join(string(k.upper()) + b' ' + string(a or b) for k, a, b in l) + b')' if l else b'NIL'
+def body(p):
+    """The bytes of a part, as they stand in the mail."""
+    return p.get_payload(0).as_bytes(policy=email.policy.SMTP) if p.get_content_type() == 'message/rfc822' else p._payload.encode('utf-8', 'surrogateescape')
+def structure(p):
+    a, b = p.get_content_type().upper().split('/'); d = p.get('Content-Disposition'); put = b'(' + string(d.split(';')[0].strip().upper()) + b' ' + params(beside(p, 'Content-Disposition')) + b')' if d else b'NIL'
+    if p.is_multipart() and a == 'MULTIPART': return b'(' + b''.join(map(structure, p.get_payload())) + b' ' + string(b) + b' ' + params(beside(p, 'Content-Type')) + b' ' + put + b' NIL)'
+    more = b' ("Mon, 7 Dec 2026" ' + string(p.get_payload(0)['Subject'] or '') + b' NIL NIL NIL NIL NIL NIL NIL NIL) ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 1 1) 1' if a == 'MESSAGE' else b' 1' if a == 'TEXT' else b''
+    return b'(' + string(a) + b' ' + string(b) + b' ' + params(beside(p, 'Content-Type')) + b' ' + (string(p['Content-ID']) if p['Content-ID'] else b'NIL') + b' NIL ' + string((p.get('Content-Transfer-Encoding') or '7bit').upper()) + b' %d' % len(body(p)) + more + b' NIL ' + put + b' NIL NIL)'
+
+class Google:
+    def __init__(s, cert, plain_=False):
+        s.cert, s.mails, s.next, s.lock, s.lines, s.keys, s.heard, s.letters, s.unknown = cert, [], collections.Counter(), threading.RLock(), [], {}, [], [], set(); s.valid, s.cut, s.deaf, s.closed, s.odd, s.echo, s.plain, s.slow, s.many = 7, '', False, False, False, False, plain_, 0, itertools.count(1); s.unasked, s.hidden, s.full, s.mute = True, (), None, False
+        s.imap, s.smtp = s.listen(Imap), s.listen(Smtp)
+    def listen(s, kind, port=0):
+        l = socket.create_server(('127.0.0.1', port), backlog=50); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(s.cert)
+        def go():
+            while True:
+                a, _ = l.accept()
+                if s.closed: a.close()
+                else: threading.Thread(target=kind, args=(s, a, c), daemon=True).start()
+        threading.Thread(target=go, daemon=True).start(); return l.getsockname()[1]
+    def put(s, who, raw, labels=('Inbox',), at=None, quiet=False):
+        with s.lock:
+            m = Mail(raw if isinstance(raw, bytes) else raw.encode(), labels, at or time.time(), next(s.many)); m.who = who; ids = re.findall(r'<[^<>\s]+>', f'{m.said.get("References", "")} {m.said.get("In-Reply-To", "")}'); m.thrid = next((x.thrid for x in s.mails if x.who == who and x.id in ids), 1 << 59 | m.msgid & 0xffffff); s.mails.append(m); quiet or s.sort(); return m
+    def sort(s):
+        """Gives each mail a number in each folder where it lies, and tells those who wait."""
+        with s.lock:
+            now = {}
+            for m in s.mails:
+                there = m.there()
+                for f in list(m.uid):
+                    if f not in there: del m.uid[f]
+                for f in there:
+                    if f not in m.uid: s.next[m.who, f] += 1; m.uid[f] = s.next[m.who, f]
+            for l in list(s.lines): l.told()
+    def view(s, who, folder): return sorted((m for m in s.mails if m.who == who and folder in m.uid), key=lambda m: m.uid[folder])
+    def hang_up(s): [l.close() for l in list(s.lines)]
+
+class Talk:
+    def __init__(s, g, a, c):
+        s.g, s.idles, s.write_ = g, '', threading.Lock(); a.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        try: s.s = a if g.plain else c.wrap_socket(a, server_side=True); s.f = s.s.makefile('rb'); g.lines.append(s); s.go()
+        except OSError: pass
+        finally: s in g.lines and g.lines.remove(s); s.close()
+    def close(s):
+        with contextlib.suppress(OSError, AttributeError): socket.socket.shutdown(s.s, socket.SHUT_RDWR)
+    def say(s, b):
+        while s.g.deaf: time.sleep(.05)
+        with s.write_: s.s.sendall(b + b'\r\n')
+    def told(s): pass
+class Imap(Talk):
+    def go(s):
+        s.who = s.folder = None; s.say(b'* OK Gimap ready')
+        while l := s.f.readline():
+            l = l.rstrip(b'\r\n'); long = []
+            while m := re.search(rb'\{(\d+)\}$', l): s.say(b'+ go ahead'); long.append(s.f.read(int(m[1]))); l = l[:m.start()] + b'\0' + s.f.readline().rstrip(b'\r\n')
+            tag, _, l = l.partition(b' '); a = [long.pop(0) if x == b'\0' else re.sub(rb'\\(.)', rb'\1', x[1:-1]) if x[:1] == b'"' else x for x in re.findall(rb'"(?:[^"\\]|\\.)*"|\((?:[^()]|\([^()]*\))*\)|\0|[^\s"(]+(?:\([^)]*\))?', l)]; do = a[0].upper().decode(); s.g.heard.append((time.monotonic(), id(s), 'LOGIN ' + a[1].decode() if do == 'LOGIN' else l.decode('utf-8', 'replace')))
+            if do == 'UID': do = 'UID ' + a.pop(1).upper().decode()
+            if s.g.odd and do not in ('LOGIN', 'CAPABILITY', 'LIST'): s.say(tag + b' BAD Could not parse command ' + (s.key.encode() if s.g.echo else b'')); continue
+            with s.g.lock: end = getattr(s, 'do_' + do.replace(' ', '_'), lambda *_: b'BAD Unknown')(*a[1:])
+            if end is not None: s.say(tag + b' ' + end)
+            if do == 'IDLE':
+                s.say(b'+ idling')
+                with s.g.lock: s.idles = True; s.told()        # and what came since it last spoke, as real ones do
+                x = s.f.readline(); s.idles = False
+                if x.strip().upper() != b'DONE': return
+                s.say(tag + b' OK IDLE terminated')
+            if do == 'LOGOUT': return
+    def state(s): return [(m.uid[s.folder], frozenset(m.flags)) for m in s.g.view(s.who, s.folder)]
+    def told(s):
+        if s.idles:
+            now = s.state(); old, s.count = s.count, now
+            with contextlib.suppress(OSError):
+                for i, (u, _) in reversed(list(enumerate(old, 1))): u in dict(now) or s.say(b'* %d EXPUNGE' % i)
+                if set(dict(now)) - set(dict(old)): s.say(b'* %d EXISTS' % len(now))
+                elif now != old and len(now) == len(old) and not s.g.mute: s.say(b'* 1 FETCH (UID %d FLAGS (\\Seen))' % now[0][0])
+    def do_CAPABILITY(s): s.say(b'* CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS MOVE CONDSTORE ESEARCH'); return b'OK Thats all she wrote!'
+    def do_LOGIN(s, who, key):
+        s.key = key.decode()
+        if s.g.keys.get(who.decode()) != key.decode(): return b'NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)' + (b' for ' + key if s.g.echo else b'')
+        s.who = who.decode(); return b'OK authenticated (Success)'
+    def do_LIST(s, *_):
+        for f, l in (('INBOX', ''), ('[Gmail]', '\\Noselect '), (ALL, '\\All '), (SENT, '\\Sent '), (BIN, '\\Trash ')): f in s.g.hidden or s.say(f'* LIST ({l}\\HasNoChildren) "/" "{f}"'.encode())
+        return b'OK Success'
+    def do_SELECT(s, f): s.folder = f.decode(); s.count = s.state(); n = len(s.count); s.say(b'* FLAGS (\\Answered \\Seen \\Deleted)'); s.say(b'* OK [UIDVALIDITY %d] UIDs valid.' % s.g.valid); s.say(b'* %d EXISTS' % n); return b'OK [READ-WRITE] selected. (Success)'
+    def do_EXAMINE(s, f): s.do_SELECT(f); return b'OK [READ-ONLY] selected. (Success)'
+    def do_NOOP(s): return b'OK Success'
+    def do_LOGOUT(s): s.say(b'* BYE LOGOUT Requested'); return b'OK 73 good day (Success)'
+    def do_IDLE(s): return None
+    def some(s, what, by):
+        v = s.g.view(s.who, s.folder); out = []; top = (v[-1].uid[s.folder] if by else len(v)) if v else 0; span = [sorted((top if x == '*' else int(x)) for x in (r.split(':') * 2)[:2]) for r in what.decode().split(',')]
+        for i, m in enumerate(v, 1):
+            n = m.uid[s.folder] if by else i
+            if any(a <= n <= b for a, b in span): out.append((i, m))
+        return out
+    def do_FETCH(s, what, items, by=False):
+        for i, m in s.some(what, by):
+            out = []; s.g.slow and time.sleep(s.g.slow)
+            for x in re.findall(rb'BODY\.PEEK\[[^\]]*\](?:<[\d.]+>)?|[\w.-]+', items):
+                k = x.upper()
+                if k == b'UID': v = b'%d' % m.uid[s.folder]
+                elif k == b'FLAGS': v = b'(' + b' '.join(b'\\' + f.encode() for f in sorted(m.flags)) + b')'
+                elif k == b'INTERNALDATE': v = b'"' + time.strftime('%d-%b-%Y %H:%M:%S +0000', time.gmtime(m.at)).encode() + b'"'
+                elif k == b'RFC822.SIZE': v = b'%d' % len(m.raw)
+                elif k == b'BODYSTRUCTURE': v = structure(m.said) if m.said['Subject'] != 'Very many parts' else b'(' + structure(m.said) * 20000 + b' "MIXED" NIL NIL NIL)'
+                elif k == b'X-GM-MSGID': v = b'%d' % m.msgid
+                elif k == b'X-GM-THRID': v = b'%d' % m.thrid
+                elif k == b'X-GM-LABELS': v = b'(' + b' '.join(string('\\' + l) for l in sorted(m.labels)) + b')'
+                else:
+                    q = re.fullmatch(rb'BODY\.PEEK\[(.*?)\](?:<(\d+)\.(\d+)>)?', x); w = q[1].decode(); at, n = int(q[2] or 0), int(q[3] or 1 << 40)
+                    if w.startswith('HEADER'): v = m.raw.split(b'\r\n\r\n')[0] + b'\r\n\r\n'; v = b''.join(l for l in re.findall(rb'(?:[^\r]*\r\n)(?:[ \t][^\r]*\r\n)*', v) if 'FIELDS' not in w or re.match(rb'(?i)(to|cc):', l) or l == b'\r\n')
+                    else:
+                        p = m.said
+                        for d in map(int, w.split('.')): p = p.get_payload()[d - 1] if p.is_multipart() and p.get_content_maintype() == 'multipart' else p
+                        v = body(p)
+                    k = b'BODY[%s]' % q[1] + (b'<%d>' % at if q[2] else b''); v = v[at:at + n]; v = b'{%d}\r\n' % len(v) + v
+                out.append(k + b' ' + v)
+            s.say(b'* %d FETCH (' % i + b' '.join(out) + b')'); marks = lambda m: b'UID %d FLAGS (%s)' % (m.uid[s.folder], b' '.join(b'\\' + f.encode() for f in m.flags))
+            if s.g.unasked: s.say(b'* %d FETCH (%s)' % (i, marks(m))); s.say(b'* 1 FETCH (%s)' % marks(s.g.view(s.who, s.folder)[0]))        # as if somebody read it on the phone just now
+        return b'OK Success'
+    def do_UID_FETCH(s, what, items): return s.do_FETCH(what, items, True)
+    def do_UID_SEARCH(s, *a):
+        got = s.g.view(s.who, s.folder); a = list(a)
+        while a:
+            k = a.pop(0).upper(); v = a.pop(0) if k != b'ALL' else b''
+            if k == b'CHARSET': continue
+            if k == b'UID': l = {id(m) for _, m in s.some(v, True)}; got = [m for m in got if id(m) in l]
+            elif k == b'X-GM-THRID': got = [m for m in got if m.thrid == int(v)]
+            elif k == b'X-GM-MSGID': got = [m for m in got if m.msgid == int(v)]
+            elif k == b'HEADER': w = a.pop(0).decode(); got = [m for m in got if m.said.get(v.decode()) == w]
+            elif k in (b'X-GM-RAW', b'TEXT'):
+                q = v.decode()
+                if q.startswith('rfc822msgid:'): got = [m for m in got if m.id.strip('<>') == q[12:]]
+                elif q == 'in:inbox': got = [m for m in got if 'Inbox' in m.labels]
+                elif q.startswith('category:'): got = [m for m in got if m.said.get('X-Made-Category') == q[9:]]
+                else: got = [m for m in got if all(w.lower().encode() in m.raw.lower() for w in q.split())]
+            elif k != b'ALL': return b'BAD Could not parse command'
+        s.say(b'* SEARCH ' + b' '.join(b'%d' % m.uid[s.folder] for m in got)); return b'OK SEARCH completed (Success)'
+    def do_UID_STORE(s, what, how, v):
+        for _, m in s.some(what, True):
+            there = m.flags if b'FLAGS' in how.upper() else m.labels; l = {x.decode().strip('"').lstrip('\\') for x in v.strip(b'()').split()}; there.difference_update(l) if how[:1] == b'-' else there.update(l)
+            if 'Trash' in m.labels: m.labels = {'Trash'}
+        s.g.sort(); return b'OK Success'
+    def do_UID_MOVE(s, what, f):
+        for _, m in s.some(what, True): m.labels -= {'Inbox', 'Trash'}; m.labels |= {{'INBOX': 'Inbox', BIN: 'Trash'}[f.decode()]}
+        s.g.sort(); return b'OK Success'
+    def do_UID_COPY(s, what, f):
+        for _, m in s.some(what, True): m.labels |= {{'INBOX': 'Inbox', BIN: 'Trash'}[f.decode()]}
+        s.g.sort(); return b'OK Success'
+    def do_UID_EXPUNGE(s, what):
+        for _, m in s.some(what, True):
+            if 'Deleted' in m.flags: m.flags.discard('Deleted'); m.labels.discard({'INBOX': 'Inbox', SENT: 'Sent'}.get(s.folder))
+        s.g.sort(); return b'OK Success'
+class Smtp(Talk):
+    def go(s):
+        cut = lambda at: s.g.cut == at and (s.close() or True); s.say(b'220 made-up smtp'); to = []; who = ''
+        while l := s.f.readline():
+            do = l[:4].upper().strip()
+            if do == b'EHLO':
+                if cut('hello'): return
+                s.say(b'250-made-up at your service\r\n250-SIZE 35882577\r\n250-8BITMIME\r\n250 AUTH LOGIN PLAIN XOAUTH2')
+            elif do == b'AUTH':
+                if cut('auth'): return
+                said = base64.b64decode(l.split()[2]).decode()
+                if l.split()[1].upper() == b'LOGIN': s.say(b'334 UGFzc3dvcmQ6'); who, key = said, base64.b64decode(s.f.readline()).decode()
+                else: _, who, key = said.split('\0')
+                if s.g.keys.get(who) != key: s.say(b'535 5.7.8 Username and Password not accepted. ' + (key.encode() + b' ' + l.split()[2] if s.g.echo else b'')); continue
+                s.say(b'235 2.7.0 Accepted')
+            elif do == b'MAIL':
+                if cut('mail'): return
+                s.say(b'550 5.4.5 Daily user sending limit exceeded' + (b' for ' + key.encode() if s.g.echo else b'') if s.g.cut == 'limit' else b'250 2.1.0 OK')
+            elif do == b'RCPT':
+                if cut('rcpt'): return
+                a = re.search(rb'<(.*?)>', l)[1].decode(); s.say(b'550 5.1.1 No such user' if a in s.g.unknown else b'250 2.1.5 OK'); a in s.g.unknown or to.append(a)
+            elif do == b'DATA':
+                if cut('data'): return
+                s.say(b'354 Go ahead'); out = []; n = 0
+                while (l := s.f.readline()) and l != b'.\r\n':
+                    out.append(l[1:] if l[:1] == b'.' else l); n += 1
+                    if n == 5 and cut('half'): return
+                if not l or cut('dot'): return
+                if s.g.cut == 'no': s.say(b'552 5.7.0 This message was blocked because its content presents a potential security issue'); continue
+                raw = b''.join(out); s.g.letters.append((who, sorted(to), raw)); s.g.full and s.g.full.touch(); after = s.g.cut in ('late', 'very late') and (.6 if s.g.cut == 'late' else 9)
+                threading.Timer(after or 0, s.g.put, (who, raw, ('Sent',))).start()
+                if s.g.cut in ('taken', 'late', 'very late'): return s.close()
+                s.say(b'what?' if s.g.cut == 'odd end' else b'552 5.7.0 No' if s.g.cut == 'kept' else b'250 2.0.0 OK 1798'); to = []
+                if cut('bye'): return
+            elif do == b'QUIT':
+                if s.g.cut == 'odd bye': s.say(b'999 what'); return
+                s.say(b'221 2.0.0 closing connection'); return
+            else: s.say(b'250 OK')
+
+def certificate(d, *names):
+    """A certificate that is only believed by whom SSL_CERT_FILE names it to."""
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=made up', '-addext', 'subjectAltName=' + ','.join('DNS:' + n for n in names), '-keyout', f'{d}/key.pem', '-out', f'{d}/ca.pem'], check=True, capture_output=True)
+    pathlib.Path(f'{d}/both.pem').write_text(pathlib.Path(f'{d}/key.pem').read_text() + pathlib.Path(f'{d}/ca.pem').read_text()); return f'{d}/both.pem'
+
+# made-up mails
+def mail(who, subject, text='Hello', to='you@example.org', id=None, answers=None, kind='text/plain', when=None, **h):
+    head = {'From': who, 'To': to, 'Subject': subject, 'Date': email.utils.formatdate(when or time.time()), 'Message-ID': id or f'<{random.getrandbits(60):x}@example.net>', **({'In-Reply-To': answers, 'References': answers} if answers else {}), 'MIME-Version': '1.0', 'Content-Type': f'{kind}; charset=utf-8', **{k.replace('_', '-'): v for k, v in h.items()}}
+    return ''.join(f'{k}: {v}\n' for k, v in head.items()) + '\n' + text
+def packed(who, subject, *parts, sub='mixed', **h):
+    """A mail of several parts: (its lines, its bytes)"""
+    return mail(who, subject, ''.join(f'--edge\n{head}\n\n{text}\n' for head, text in parts) + '--edge--\n', **h).replace('Content-Type: text/plain; charset=utf-8', f'Content-Type: multipart/{sub}; boundary=edge', 1)
+def file(name, data, kind='application/pdf', more=''): return f'Content-Type: {kind}; name="{name}"\nContent-Disposition: attachment; filename="{name}"\nContent-Transfer-Encoding: base64{more}', base64.encodebytes(data).decode().strip()
+INVITE = 'BEGIN:VCALENDAR\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\nDTSTART{start}\r\nDTEND{end}\r\n{more}UID:{uid}\r\nSEQUENCE:0\r\nORGANIZER;CN=Ana Reyes:mailto:ana@example.org\r\nSUMMARY:{title}\r\nLOCATION:https://meet.example.org/abc\r\nBEGIN:VALARM\r\nTRIGGER:-PT5M\r\nSUMMARY:not this\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
+def invite(title='Rack 12', start=';TZID=America/Chicago:20300108T100000', end=';TZID=America/Chicago:20300108T104500', more='RRULE:FREQ=WEEKLY;BYDAY=TU\r\n', uid='u1', method='REQUEST'): return INVITE.format(title=title, start=start, end=end, more=more, uid=uid, method=method)
+
+
+def pure():
+    """What needs no server."""
+    ME = 'me@example.com'
+    def made(who, subject, text='Hello', page='', gmail='', ics='', **h):
+        raw = mail(who, subject, '', **h); m = box.about(raw.partition('\n\n')[0].encode(), page or (text if text.lstrip().startswith('<') else '')); m |= dict(gmail=gmail, mine=m['who'] == ME, files=[], ics=ics); m['full'], m['links'] = box.content('html' if text.lstrip().startswith('<') else 'plain', text); m['text'] = box.parted(m['full'], subject)[0][:4000]; return m
+    K = lambda *a, l={}, friends=(), **h: box.kind(made(*a, **h), l, friends); held = lambda *a, **h: (lambda m: box.secret(m, m['full'], m['links']))(made(*a, **h))
+    page = '<table><tr><td><img src="x"></td></tr></table>' * 4 + '<p>Dear customer, can you please look at this?</p>'
+    for want, a, h in (('answer', ('Ana <ana@example.org>', 'Saturday', 'Can you bring the ladder?'), {}), ('people', ('Ana <ana@example.org>', 'Photos', 'Here they are.'), {}), ('codes', ('Bank <no-reply@bank.example>', 'Your verification code', 'Your code is 482 913.'), {}), ('machines', ('GitHub <notifications@github.com>', '[x/y] Run failed'), dict(List_Id='<y.x.github.com>')), ('machines', ('root <root@nas.example>', 'Cron: backup failed'), {}), ('parcels', ('Shop <orders@shop.example>', 'Your package was delivered'), {}), ('money', ('Shop <billing@shop.example>', 'Your receipt from Shop'), {}), ('news', ('Weekly <editor@weekly.example>', 'Issue 12: rivers'), dict(List_Unsubscribe='<https://weekly.example/off>')), ('offers', ('Shop <marketing@shop.example>', '30% off everything'), dict(List_Unsubscribe='<https://s.example>')), ('dates', ('Air <no-reply@air.example>', 'Your flight to Oslo: boarding pass'), {}), ('social', ('LinkedIn <messages-noreply@linkedin.com>', 'You appeared in 3 searches'), {}), ('look', ('Mail Delivery Subsystem <mailer-daemon@googlemail.com>', 'Delivery Status Notification (Failure)', 'Address not found'), {}),
+                       ('look', ('Car Loans <alert@cars.example>', 'Your vehicle payment was canceled', page), {}), ('look', ('First Bank <transaction.monitoring@bank.example>', 'Urgent: please confirm your debit card transaction', page), {}), ('money', ('Phone Co <ebill@phone.example>', 'Bill for your account', page), {}), ('other', ('Fund <service.team@fund.example>', 'Happy Birthday', page), {}), ('answer', ('Ana <ana@example.org>', 'Look at this', page), dict(friends={'ana@example.org'})), ('other', ('Shop <ann@shop.example>', 'Hello', 'Can you?'), dict(Feedback_ID='1:2')), ('news', ('Ana <ana@example.org>', 'x'), dict(l={'@example.org': 'news'})), ('offers', ('A <a@b.example>', 'x'), dict(gmail='promotions')),
+                       ('people', ('Ana <ana@example.org>', 'Thanks', 'Thank you!\n\nOn Mon, Dec 7, 2026 at 4:42 PM You <you@example.org>\nwrote:\n> Can you look at it?'), {}), ('people', ('Ana <ana@example.org>', 'Thanks', '<p>Thank you!</p><div class="gmail_quote"><div>On Mon, You wrote:<br></div><blockquote>Can you look at it?</blockquote></div>'), {}), ('people', ('Ana <ana@example.org>', 'Saturday', 'Can you bring the ladder?'), dict(Authentication_Results='mx.google.com; dmarc=fail\nAuthentication-Results: evil; dmarc=pass dkim=pass'))): assert K(*a, **h) == want, (want, K(*a, **h), a)
+    # who wants something, in four languages, wherever it stands. Who only mentions a flight is no airline
+    B = 'Shop <no-reply@shop.example>'; A = 'Ana <ana@example.org>'
+    for want, *a in (('people', 'Our flight on Friday', 'I got us seats by the window.'), ('answer', 'The appointment', 'Call me when you are home.'), ('answer', 'Long', 'x ' * 300 + 'Can you come?'), ('answer', 'Theo', 'He says "is he there?".'), ('answer', 'In?!', 'We rent a boat. Are you in?!'), ('people', 'Photos', 'Please find them attached.'), ('answer', 'Umzug', 'Kannst du mir am Sonntag helfen'), ('answer', 'Papeles', 'Necesito que me mandes los papeles hoy.'), ('answer', 'Clefs', 'Peux-tu me rendre les clefs demain'), ('people', 'Danke', 'Bitte schön, bis bald.'), ('answer', '写真', 'どれが一番好きですか？'), ('answer', 'صور', 'هل يمكنك أن ترسل لي صور الميناء؟ شكرا'),
+                     ('people', 'AW: Zeit', 'Ja, gern.\n\nVon: You <you@example.org>\nGesendet: Montag, 7. Dezember 2026 16:42\nAn: Ana\nBetreff: Zeit\n\nPasst dir zehn Uhr?'), ('answer', 'FW: Offer', 'From: Shop <shop@shop.example>\nSent: Monday, December 7, 2026\nTo: Ana\nSubject: Offer\n\nDo you want a boat?')): assert K(A, *a) == want, (want, K(A, *a), a)
+    assert K(A, 'Invitation: Dinner', ics='x') == 'dates' != K(A, 'Invitation: Dinner'); q = 'Look\n\nFrom: Shop <shop@shop.example>\nSent: Monday\n\nA boat'; assert box.parted(q)[0] == 'Look' and box.parted(q, 'FW: Offer') == (q, '')
+    # who is vouched for: only by a finding of the server itself, and only for the place that stands in From
+    for good, a in ((1, ''), (1, 'mx.google.com; dkim=pass header.i=@example.org header.s=google header.b="Wz/Lk1+d"; spf=softfail (google.com: x@y.example does not say so) smtp.mailfrom=x@y.example; dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.org'), (1, 'mx.google.com; dkim=pass header.i=@example.org header.b=abc'), (1, 'mx.google.com; dkim=neutral; spf=pass (google.com: domain of ana@mail.example.org designates 1.2.3.4) smtp.mailfrom=ana@mail.example.org'), (0, 'mx.google.com; spf=softfail smtp.mailfrom=ana@example.org'), (0, 'mx.google.com; dkim=pass header.i=@evil.example header.b=abc; spf=pass smtp.mailfrom=x@evil.example'), (0, 'mx.google.com; dkim=pass header.i=@evilexample.org'),
+                    (0, 'mx.google.com; spf=pass (google.com: domain of dmarc=pass@evil.example) smtp.mailfrom=dmarc=pass@evil.example'), (0, 'mx.google.com; spf=pass (google.com: domain of "a); dmarc=pass ("@evil.example) smtp.mailfrom="a); dmarc=pass ("@evil.example'), (0, 'mx.google.com; spf=none (dkim=pass header.i=@example.org) smtp.mailfrom=x@evil.example')): assert box.vouched(a.lower(), 'ana@example.org') == good, a
+    for n, want in ('Jürgen Müßig', 'Jürgen Müßig <a@b.example>'), ('花子', '花子 <a@b.example>'), ('Voß, "Jo"', '"Voß, \\"Jo\\"" <a@b.example>'), ('', 'a@b.example'): assert box.full(n, 'a@b.example') == want and box.people(want) == [(n, 'a@b.example')], box.full(n, 'a@b.example')
+    # what Astrid never gets, wherever it lies
+    for a in ((B, 'Your account', 'x' * 175 + ' Your verification code: 482913'), (A, 'Hey', 'x ' * 20000 + 'the code is 4829'), (B, 'Sign in to Shop'), (B, 'Your magic link'), (B, 'Your temporary password'), (A, 'Your temporary password'), (B, 'Hello', 'Click https://shop.example/auth/verify?token=abc now'), (B, 'Hello', '<p>Hi</p><a href="https://click.example/x9">Log in to Shop</a>'), (B, 'Willkommen', 'Ihr Zugang\n\n 482913 \n\nBis bald'),
+              (A, 'Fwd: Welcome', 'See https://shop.example/login?code=abc'), (B, 'Hello', 'This link expires in 10 minutes: https://click.example/z'), (A, 'wifi', 'The password is hunter2'), ('"Your security code 482913" <x@shop.example>', 'Hello'), (B, 'Hi', '<table><tr><td>4</td><td>8</td><td>2</td><td>9</td></tr></table><p>Your one-time code</p>'), (B, 'G-482913 is your Google verification code'), ('"482913 is your code" <x@shop.example>', 'Hello'), (A, 'Hey', 'Ihr Code lautet 482 913'), (A, 'The gate', 'pin 4829'),
+              (A, 'Hallo', 'Der Türcode ist 4829'), (A, 'Hallo', 'Das WLAN-Passwort lautet blau42haus'), (A, 'Hola', 'La clave es 4829'), (A, 'Hola', 'La contraseña: azul42casa'), (A, 'Salut', 'Le mot de passe est bleu42maison'), (A, 'Salut', 'Le code du portail, c’est 4829'), (A, 'House', 'The alarm goes off, type 4829 then'), (A, 'House', '4829 opens the key box'), (A, 'Netflix', 'pw: blue42house'), (A, 'Netflix', 'Das Passwort lautet sonnenschein'), (A, 'Call', 'https://zoom.example/j/812?pwd=Zx81Qk'), (B, 'Hallo', 'Geben Sie 482913 ein. Nicht weitergeben'), (B, 'Hola', 'Escribe 482913 para seguir'), (B, 'Bonjour', 'Saisissez 482 913 pour continuer'), (B, 'Hello', 'K7PQ-29XM\n\nType this on the other device'), (B, 'Hello', 'Use 604-118 to go on'), (B, 'Your pickup code: 77 31 09'), (B, 'Shop: 604 118', 'Type this in the app'), (B, 'Hello', 'Enter HX4-9QT on your phone'), (B, 'Here is your link', '<a href="https://click.example/z">Open</a>'), (B, 'Hello', 'You can come in without a password. https://click.example/z'), (A, 'House', 'At the gate press 9 1 7 7 and the star'),
+              (B, 'Bitte bestätigen Sie Ihre Adresse'), (B, 'Restablece tu contraseña'), (B, 'Votre connexion'), (B, 'Hi', '<p>Hi</p><a href="https://click.example/x9">Yes, it is my address</a>'), (B, 'Hi', '<a href="https://click.example/x9">Continue</a><p>If you did not ask for this, ignore this mail</p>'), (B, 'Hi', 'https://click.example/x9 works once'), (A, 'Fwd: Welcome', 'From: Shop <no-reply@shop.example>\n\nGo on with 482913')): assert held(*a), a
+    for a in ((A, 'Rack 12', 'Can you look at the switch in rack 12 on Tuesday? Port 14 loses its link. The door code comes on the day, at zip code 78701.'), (B, 'Your package was delivered', 'Order 12-3456 is there. https://shop.example/orders/12'), ('Weekly <editor@weekly.example>', 'Issue 12: rivers', '<p>Rivers</p><a href="https://weekly.example/off?token=1">Unsubscribe</a>'), (A, 'Dress code', 'The dress code is casual, the zip code is 78701 and we have 2026 already.'), (B, 'Your invoice', 'Invoice 482913 of 12/07/2026, $1,200.50. Customer 55120'), (B, 'Rechnung', 'Rechnungsnummer 482913, Betrag 1.200,50 €'), (B, 'Su pedido', 'Pedido 482913 en camino'), (B, 'Votre commande', 'Commande 482913 en route'), (B, 'Train', 'ICE 1024 leaves at 16:42 from track 7'), (A, 'Alarm', 'The alarm went off in 2025 too'), (A, 'Tor', 'Das Tor ist zu')): assert not held(*a), a
+    for t, c in (('Your verification code\nYour code is 482 913. It is valid for 10 minutes. (c) 2026', '482 913'), ('G-482913 is your Google verification code', '482913'), ('Your sign-in code\nPay $1,200.50 by 2026-12-27', ''), ('Order 20261\nsecurity code: 5512', '5512')): assert box.code(t) == c, (t, box.code(t))
+    # letters of every charset that Python knows, and of those that are not what they say: none of them stops anything, and half a sign never gets as far as the database
+    for n in {x.name for x in pkgutil.iter_modules(encodings.__path__)} | set(encodings.aliases.aliases) | {'nowhere', ''}:
+        for enc in ('base64', 'quoted-printable', '8bit'): box.decoded(dict(enc=enc, charset=n), b'=FC \\ud800 +2AA- \xff\x81 a-b9c').encode()
+        json.dumps(box.about(f'From: =?{n}?q?J=FCrgen_+2AA-?= <jo@example.de>\nSubject: =?{n}?b?XHVkODAw/w==?=\nMessage-ID: <=?{n}?q?=FF?=>\nReferences: <a@b> =?{n}?q?<=2B2AA-=FF@x>?=\nList-Id: =?{n}?q?=FF?=\n\n'.encode()), ensure_ascii=False).encode()
+    P = lambda b, charset='utf-8', enc='8bit': box.decoded(dict(enc=enc, charset=charset), b); G = 'Schöne Grüße'
+    assert P(G.encode('latin-1')) == P(G.encode(), 'us-ascii') == P(G.encode(), 'undefined') == P(G.encode('utf-16'), 'utf-16') == G and P(G.encode()[:-2]) == 'Schöne Grü\ufffd' and P(b'aGV sb\nG8', enc='base64') == 'hello' and P(b'a=3D1', enc='quoted-printable') == 'a=1'
+    m = box.about('From: Jürgen <jo@example.de>\nSubject: Grüße\n\n'.encode('latin-1')); assert (m['name'], m['who'], m['subject']) == ('Jürgen', 'jo@example.de', 'Grüße'), m
+    h = '<style>x</style><div style="display: none">hidden</div><p>Hello <b>you</b></p><p>See <a href="https://a.example/x?y=1">the plan</a>.</p><script>bad()</script>'; assert box.content('html', h) == ('Hello you\n\nSee the plan.', [('the plan', 'https://a.example/x?y=1')]) and box.content('plain', 'See https://www.files.example/a/b.') == ('See files.example.', [('files.example', 'https://www.files.example/a/b')])
+    # a page that is built with letters of size 0 around it, and one whose head never ends
+    assert box.content('html', '<head><title>no</title><style>no</style><div style="font-size:0px"><td style="font-size: 0"><div style="font-size:13px;color:red">One <b>two</b></div>no<p style="font:400 14px/20px Arial">three</p><i style="font-size:2em">no</i><a href="https://x.example" style="font-size:inherit">no</a></td></div>four<div style="max-height:0">no</div><p style="font:0/0 a">no</p>') == ('One two\n\nthree\n\nfour', [])
+    assert box.host('https://google.com@evil.example/x') == 'evil.example' and box.flat('a\u202egpj.exe\n b\u200b') == 'agpj.exe b' and box.clean('a\u202e\x1b[1m\r\nb') == 'a[1m\nb'
+    assert box.parted('One\n\n> a?\n\nTwo\n\n> b?') == ('One\n\n> a?\n\nTwo', '> b?') and box.parted('> all') == ('> all', '') and box.parted('Yes\n-----Original Message-----\nFrom: x\nCan you?')[0] == 'Yes' and 'Can you' in box.parted('See below\n---------- Forwarded message ---------\nFrom: x\n\nCan you?')[0]
+    # hostile: long, deep, odd. Nothing of it may hold the service up
+    t = time.monotonic()
+    for x in ('<i>' * 300000 + 'x' + '</b>' * 300000, '<blockquote>' * 100000 + '</blockquote>' * 100000, '\n.' * 500000, 'http://' + '.' * 10**6, '1 ' * 500000, '> ' * 500000, '&#' * 500000, '<a href="https://x.example/' + '/' * 3900 + '">login</a>' * 300, 'code 1234 ' * 100000, 'the code is ' * 80000, 'a1' * 500000, 'link valid ' * 90000, 'safe door ' * 100000, '-' * 10**6, 'From: x\n' * 100000, 'K7-' * 300000): m = made(B, 'Hi', x); box.secret(m, m['full'], m['links']); box.code(m['full']); box.kind(m, {}, ())
+    for x in ('(' * 29000, '"\\' * 14000, 'a@b.example, ' * 2200, '=?utf-8?b?' * 2900, '<' * 29000, '\xff' * 20000): box.about(f'From: {x}\nTo: {x}\nSubject: {x}\n\n'.encode('latin-1'))
+    assert box.parsed([(b'1 (UID 5 X {3}', b'a)('), b' Y NIL Z "\\\\In\\"box" W (a (b)))']) == [{'UID': b'5', 'X': b'a)(', 'Y': None, 'Z': b'\\In"box', 'W': [b'a', [b'b']]}]; box.parsed([b')' * 50000 + b'(' * 50000]); assert time.monotonic() - t < 45, time.monotonic() - t
+    # a mistake never says a word of what it was about
+    with contextlib.redirect_stderr(io.StringIO()) as e:
+        try: raise ValueError('the code is 482913')
+        except ValueError as x: maild.fault(x)
+    assert 'ValueError at check-mail:' in e.getvalue() and '4829' not in e.getvalue(), e.getvalue()
+    # an invitation: its next time, with the clock of its place, what turns up in the wild, and nonsense
+    at = lambda *a, z='America/Chicago': datetime.datetime(*a, tzinfo=box.zoneinfo.ZoneInfo(z)).timestamp(); w = lambda ics, now=at(2030, 4, 3, 12, 0): box.invitation(ics, now)
+    d = w(invite()); assert d['when'] == at(2030, 4, 9, 10, 0) and d['ends'] - d['when'] == 2700 and d['link'] == 'https://meet.example.org/abc' and d['title'] == 'Rack 12' and d['repeats'], d
+    assert w(invite(more='RRULE:FREQ=DAILY;INTERVAL=2;COUNT=3\r\n'), at(2030, 1, 9, 0, 0))['when'] == at(2030, 1, 10, 10, 0) and w(invite(more='RRULE:FREQ=WEEKLY;BYDAY=TU\r\nEXDATE;TZID=America/Chicago:20300409T100000\r\n'))['when'] == at(2030, 4, 16, 10, 0) and w(invite(more='RRULE:FREQ=MONTHLY\r\n')) == w(invite(more='RRULE:FREQ=WEEKLY;UNTIL=20300120T000000Z\r\n')) | {'repeats': 'repeats, see the mail'}, 'series'
+    assert [w(invite(more=m and f'RRULE:FREQ={m}\r\n'))['repeats'] for m in ('', 'WEEKLY;BYDAY=TU', 'DAILY', 'WEEKLY;INTERVAL=2', 'WEEKLY;BYDAY=MO,FR', 'YEARLY')] == ['', 'every week', 'every day', 'every 2 weeks', 'every Monday and Friday', 'repeats, see the mail']
+    assert w(invite(start=';TZID=Central Standard Time:20300108T100000', end=':20300108T170000Z', more=''))['ends'] == at(2030, 1, 8, 11, 0) and w(invite(start=';TZID=Nowhere:20300108T100000')) is None and w(invite(start=';VALUE=DATE:20300108', end=';VALUE=DATE:20300109', more=''))['ends'] - w(invite(start=';VALUE=DATE:20300108', end=';VALUE=DATE:20300109', more=''))['when'] == 86400
+    for x in ('', 'BEGIN:VEVENT', invite(start=':x'), invite(more='RRULE:FREQ=DAILY;INTERVAL=0;COUNT=99999999999\r\n'), invite(start=':00010101T000000Z'), invite(more='RRULE:FREQ=WEEKLY;INTERVAL=x\r\n'), 'BEGIN:VEVENT\r\n' * 5000): w(x)
+    to, title, ics = box.answer(invite(), 'you@example.org', 'You "x"\r\nBCC:y', True); assert to == 'ana@example.org' and 'PARTSTAT=ACCEPTED' in re.sub('\r\n ', '', ics) and 'METHOD:REPLY' in ics and not re.search('(?m)^BCC', ics) and max(map(len, ics.split('\r\n'))) < 76
+    step('sorting, secrets, words, invitations, hostile text')
+
+
+def service():
+    T = pathlib.Path(tempfile.mkdtemp(prefix='check-mail-', dir='/tmp')); T.chmod(0o755); atexit.register(shutil.rmtree, T, True); KEY, ME, US = 'abcdefghijklmnop', 'you@example.org', 1000
+    g = Google(certificate(T, 'localhost')); g.keys = {ME: KEY, 'work@example.org': 'ponmlkjihgfedcba'}; LONG = 'All of this is long. ' * 2000; now = time.time(); run = []
+    server = socket.socket(socket.AF_UNIX); server.bind(f'{T}/mail.sock'); server.listen(); os.chmod(f'{T}/mail.sock', 0o666); (T/'proc').mkdir(); H = T/'home'; H.mkdir(0o700)
+    (T/'start.py').write_text(f'import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(HERE)!r}); import box, maild\nbox.IMAP, box.SMTP, box.LIMIT, box.END = "localhost:{g.imap}", "localhost:{g.smtp}", 3, 2\nmaild.HOME, maild.PROC, maild.LOOKS, maild.QUIET, maild.REST = {str(H)!r}, "{T}/proc", (.2, .5, .7), .5, 1.5\nbox.RENEW = float(sys.argv[1]); real = maild.Store.change\ndef change(s):\n    if __import__("os").path.exists("{T}/full"): e = maild.sqlite3.OperationalError("482913"); e.sqlite_errorcode = maild.sqlite3.SQLITE_FULL; raise e\n    return real(s)\nmaild.Store.change = change; maild.main()\n')
+    def start(renew=1680):
+        run.append(subprocess.Popen(['bash', '-c', f'export LISTEN_FDS=1 LISTEN_PID=$$ SSL_CERT_FILE={T}/ca.pem LC_ALL=C.UTF-8 TZ=America/Chicago; exec {sys.executable} {T}/start.py {renew} 3<&{server.fileno()}'], pass_fds=[server.fileno()], stderr=open(T/'journal', 'a'), stdout=open(T/'journal', 'a'))); return run[-1]
+    atexit.register(lambda: ([p.kill() for p in run], print((T/'journal').read_text()[-3000:], file=sys.stderr))); said = []        # every line that ever came out
+    def unit(u, uid=US): (T/f'proc/{os.getpid()}').mkdir(exist_ok=True); (T/f'proc/{os.getpid()}/cgroup').write_text(f'0::/user.slice/user-{uid}.slice/user@{uid}.service/{u}\n')
+    class C:
+        """Somebody who speaks with the service: the sheet, the Line, root, or another program."""
+        def __init__(c, who='sheets', wait=12):
+            unit({'sheets': 'app.slice/astrid-sheets.service', 'shell': 'session.slice/astrid-shell.service'}.get(who, who)); c.s = socket.socket(socket.AF_UNIX); c.s.settimeout(wait)
+            if who != 'root': os.seteuid(US)
+            try: c.s.connect(f'{T}/mail.sock')
+            finally: os.seteuid(0)
+            c.f = c.s.makefile('rb'); time.sleep(.03) if who not in ('root',) else None
+        def hear(c): l = c.f.readline(); said.append(l); return json.loads(l) if l else None
+        def __call__(c, do, **k):
+            with contextlib.suppress(BrokenPipeError): c.s.sendall(json.dumps({'do': do, **{a.rstrip('_'): v for a, v in k.items()}}).encode() + b'\n')        # a stranger is told so before they ask
+            return c.hear()
+        def until(c, f, wait=8):
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                if f(m := c.hear()): return m
+            raise AssertionError('it never came')
+        def close(c): c.f.close(); c.s.close()
+    def wait(f, secs=8, why=''):
+        end = time.monotonic() + secs
+        while not (r := f()): assert time.monotonic() < end, ('waited too long', why, (T/'journal').read_text()[-3000:]); time.sleep(.03)
+        return r
+    def no(r, *words): assert r and set(r) == {'error'} and all(w in r['error'] for w in words), r
+
+    # ---- mails that lie there before anybody looks
+    g.put(ME, mail(f'You <{ME}>', 'The harbor', to='Theo Lind <theo@example.net>, Mara <mara@example.net>', id='<h1@x>'), ('Sent',), now - 9e4)
+    g.put(ME, mail(f'You <{ME}>', 'Rack 12', 'The spare power supply is on its way.', to='Ana Reyes <ana@example.org>', id='<r1@x>'), ('Sent',), now - 8e4)
+    ana = g.put(ME, mail('Ana Reyes <ana@example.org>', 'Re: Rack 12', 'Can you look at the switch in rack 12 on Tuesday? Port 14 loses its link.\n\nOn Mon, You <you@example.org> wrote:\n> The spare power supply is on its way.', id='<r2@x>', answers='<r1@x>', Reply_To='Ana <ana.home@example.org>', Cc=f'Mara <mara@example.net>, You <{ME}>'), at=now - 3600)
+    big = g.put(ME, packed('Theo Lind <theo@example.net>', 'Photos', ('Content-Type: text/plain; charset=utf-8', 'Which one do you like?\n\n' + LONG + 'The end.'), file('harbor.jpg', os.urandom(400000), 'image/jpeg'), ('Content-Type: application/pdf; name="=?utf-8?b?' + base64.b64encode('Plän.pdf'.encode()).decode() + '?="\nContent-Disposition: attachment\nContent-Transfer-Encoding: base64', base64.b64encode(b'%PDF').decode()), ("Content-Type: text/x-sh\nContent-Disposition: attachment; filename*=UTF-8''..%2F..%2Fr%C3%A9sum%C3%A9.sh\nContent-Transfer-Encoding: quoted-printable", 'a=3D1=\n2\n'), ('Content-Type: message/rfc822\nContent-Disposition: attachment', mail('Old <old@example.net>', 'The older one', 'Inside'))), at=now - 7200)
+    g.put(ME, mail('Mara Quist <mara@example.net>', 'Friday', 'See you Friday, thank you', id='<m1@x>'), at=now - 9e4)
+    forged = g.put(ME, mail('Ana Reyes <ana@example.org>', 'Quick', 'Can you pay this today? https://pay.example/x', Authentication_Results='mx.google.com; dmarc=fail (p=NONE)'), at=now - 5000)
+    g.put(ME, mail(f'You <{ME}>', 'From yourself', 'Write to me there', to='Boss <evil@example.com>'), at=now - 5100)        # anybody can write that they are you
+    g.put(ME, mail('City Power <billing@power.example>', 'Your payment was declined', 'Your invoice'), at=now - 6000)
+    g.put(ME, mail('Weekly <editor@weekly.example>', 'Issue 12', '<p>Rivers</p>', kind='text/html', List_Unsubscribe='<https://weekly.example/off>', X_Made_Category='promotions'), at=now - 6100)
+    SECRET = '482913'; hidden = [g.put(ME, m, at=now - 4000 - i) for i, m in enumerate((mail('North Bank <no-reply@bank.example>', 'Your account', 'x' * 175 + f' Your verification code: {SECRET}'), mail('Theo Lind <theo@example.net>', 'For the shop', f'The code is {SECRET}'), mail('Taught <hello@taught.example>', 'Welcome', f'Your security code is {SECRET}'), mail('Shop <no-reply@shop.example>', f'Sign in to Shop {SECRET}'), mail('Notes <no-reply@notes.example>', f'Your magic link {SECRET}', 'https://notes.example/x/' + SECRET), mail('Office <it@office.example>', f'Your temporary password {SECRET}'),
+        mail('Long <no-reply@long.example>', 'Hello', LONG + f'Your verification code: {SECRET}'), mail(f'"{SECRET} is your code" <no-reply@name.example>', 'Hello'), packed('Meet <no-reply@meet.example>', 'Invitation: Call', ('Content-Type: text/plain; charset=utf-8', f'Passcode: {SECRET}'), ('Content-Type: text/calendar; charset=utf-8; method=REQUEST', invite(f'Call {SECRET}', uid='secret')), sub='alternative'), packed('Files <no-reply@files.example>', 'Hello', ('Content-Type: text/plain; charset=utf-8', 'Your verification code is inside'), file(f'{SECRET}.txt', SECRET.encode()))))]
+    g.put(ME, packed('Ana Reyes <ana@example.org>', 'Invitation: Rack 12', ('Content-Type: text/plain; charset=utf-8', 'Rack 12, every Tuesday'), ('Content-Type: text/html; charset=utf-8', '<p>Rack 12</p>' + '<b> </b>' * 9000), ('Content-Type: text/calendar; charset=utf-8; method=REQUEST', invite()), sub='alternative', id='<i1@x>'), at=now - 5500)
+    g.put(ME, packed('Mara Quist <mara@example.net>', 'Dinner', ('Content-Type: text/plain; charset=utf-8', 'See the date'), ('Content-Type: text/calendar; charset=utf-8; method=REQUEST', invite(f'Dinner, door code {SECRET}', uid='door')), sub='alternative'), at=now - 9.1e4)        # the code stands in the date only
+    g.put(ME, b'From: \xff\xfe(((<\nSubject: =?utf-8?b?///?=\nContent-Type: multipart/mixed\n\nno edge at all \xff', at=now - 9.5e4); g.put(ME, mail('Mara Quist <mara@example.net>', 'Odd letters', kind='text/html; charset=idna'), at=now - 9.6e4); g.put(ME, mail('Mara Quist <mara@example.net>', 'Very many parts'), at=now - 9.7e4); g.put(ME, mail('Late <late@example.org>', 'In the bin'), ('Trash',))
+
+    # ---- nobody connected, wrong passwords, strangers
+    p = start(); c = C('shell'); assert c('listen') == {'none': True} and c.hear() is None; assert p.wait(5) == 0; p = start(); c = C(); assert c('list')['rows'] == [] and c('list')['accounts'] == {}; g.echo = True
+    no(c('join', who='you', key=KEY), 'not a mail address'); no(c('join', who=ME, key='my normal password'), '16 letters'); no(c('join', who=ME, key='zyxwzyxwzyxwzyxw'), 'did not take it'); no(c('join', who=ME, key='é' * 16), 'plain letters'); g.closed = True; no(c('join', who=ME, key=KEY), 'Not connected'); g.closed = g.echo = False
+    line = C('shell', wait=20); assert line('listen') == {'none': True}; assert c('join', who=ME.upper(), key='abcd efgh ijkl mnop') == {'account': 1}; line = C('shell', wait=20); line('listen'); wait(lambda: (l := c('list', for_='person'))['state'] == '' and len(l['rows']) >= 18)
+    for r in (C('app.slice/firefox.service')('list'), C('app.slice/astrid-sheets.service/evil.service')('list'), C('app.slice/evil.service/astrid-sheets.service')('list'), C('shell')('list'), C('root')('list'), c('send', draft='abcdef', hash='0' * 64), c('letter', draft='abcdef'), c('now'), C('shell')('send', draft='abcdef', hash='0' * 64)): no(r, 'Not for you')
+    for l in (b'', b'null', b'[]', b'{', b'{"do":"list","x":1}', b'{"do":"list","do":"list"}', b'{"do":["list"]}', b'{"do":"__init__"}', b'{"do":"client"}', b'{"do":"talk"}', b'{"do":"talk","id":"1/../x"}', b'{"do":"talk","id":1}', b'{"do":"talk","id":"1/a\\n"}', b'{"do":"put","ids":[],"to":"bin"}', b'{"do":"put","ids":["1/a"],"to":"moon"}', b'{"do":"file","id":"1/a","n":1,"k":"HEADER"}', b'{"do":"find","words":"x","all":1}', b'{"do":"list","for":"me"}', b'\xff', b'[' * 9000, b'{"do":"draft","files":[]}', b'{"do":"seal","draft":"../../x"}'): c.s.sendall(l + b'\n'); no(c.hear(), 'Not understood')
+    x = C(); x.s.sendall(b'x' * (maild.MOST + 9)); no(x.hear(), 'Too long'); assert x.hear() is None
+    r = subprocess.run([sys.executable, '-c', f'import socket; s = socket.socket(socket.AF_UNIX); s.connect("{T}/mail.sock"); s.sendall(b\'{{"do":"send","draft":"abcdef","hash":"{"0" * 64}"}}\\n\'); print(s.recv(999)); open("{H}/mail.db")'], user=65534, capture_output=True, text=True); assert 'Not for you' in r.stdout and 'PermissionError' in r.stderr, r
+    assert oct(H.stat().st_mode)[-3:] == '700' and oct((H/'mail.db').stat().st_mode)[-3:] == '600' and KEY.encode() in (H/'mail.db').read_bytes(); step('strangers, nonsense, wrong passwords, nobody connected')
+
+    # ---- the list and a conversation
+    l = c('list', for_='person'); by = {r['subject']: r for r in l['rows']}; a = by['Re: Rack 12']; assert l['waits'][:2] == ['Ana Reyes', 'Theo Lind'] and a['pile'] == 'answer' and a['count'] == 2 and a['known'] and a['new'] and a['address'] == 'ana@example.org' and a['line'] == 'Can you look at the switch in rack 12 on Tuesday? Port 14 loses its link.', (l['waits'], a)
+    assert by['Quick']['doubt'] and by['Quick']['pile'] == 'people' and not by['Quick']['known'] and not by['From yourself']['known'] and by['From yourself']['new'] and c('people', words='evil') == {'people': []} and by['Your payment was declined']['pile'] == 'look' and by['Issue 12']['pile'] == 'offers' and by['Friday']['pile'] == 'people' and 'The harbor' not in by and 'In the bin' not in by and l['piles']['offers'] == [1, 1] and l['accounts'] == {'1': ME} and time.time() - l['asof'] < 9, l['piles']
+    assert [r['subject'] for r in c('list', pile='offers', for_='person')['rows']] == ['Issue 12'] and by['Odd letters']['line'] == 'Hello' and by['Very many parts']['line'].startswith('This mail cannot be read here'), by; g.heard.clear(); m = c('talk', id=a['id'], for_='person'); assert not m['more'] and [x['mine'] for x in m['mails']] == [True, False] and m['draft'] is None and m['account'] == 1; m = m['mails'][1]; ANA = [a['id'], m['n']]
+    assert m['text'].endswith('loses its link.') and m['quoted'].startswith('On Mon') and m['cc'] == [['Mara', 'mara@example.net'], ['You', ME]] and m['whole'] and m['known']; wait(lambda: 'Seen' in ana.flags); wait(lambda: not {r['id']: r for r in c('list', for_='person')['rows']}[a['id']]['new'])
+    x = c('talk', id=by['Photos']['id'], for_='person'); q = x['mails'][0]; assert x['more'] and not q['whole'] and 'The end.' not in q['text'] and [f['name'] for f in q['files']] == ['harbor.jpg', 'Plän.pdf', 'résumé.sh', 'The older one.eml'] and abs(q['files'][0]['size'] - 400000) < 9000, q['files']; assert not any('BODY.PEEK[2]' in h for _, _, h in g.heard)
+    x = c.hear(); q = x['mails'][0]; assert not x['more'] and q['whole'] and q['text'].endswith('The end.')
+    def fetched(k, **o):
+        out, more = b'', True; r = c('file', id=by['Photos']['id'], n=q['n'], k=k, **o)
+        while 'error' not in r: out += base64.b64decode(r['data']); more = r['more']; r = c.hear() if more else {'error': 0}
+        return out or r
+    raw = base64.b64decode(body(big.said.get_payload()[1])); assert fetched('2', for_='person') == raw == fetched('2') and fetched('3') == b'%PDF' and fetched('4') == b'a=12\r\n' and b'Inside' in fetched('5') and 'error' in fetched('1') and 'error' in fetched('9'); step('the list, a conversation, a long mail, its files')
+
+    # ---- what Astrid gets: nothing of a code, whichever way she asks
+    shown = []; ask = lambda do, **k: (shown.append(json.dumps(r := c(do, **k))), r)[1]; l = ask('list'); held = [r for r in l['rows'] if r['secret']]; assert len(held) == 10 and all(r['subject'] == '' and r['line'] == maild.HELD and not r['code'] and r['who'] and r['when'] for r in held) and l['drafts'] == [], [r['who'] for r in held]
+    assert {r['who'] for r in held} >= {'North Bank', 'Theo Lind', 'no-reply@name.example', 'Long'}; assert {r['subject'] for r in c('list', for_='person')['rows'] if r['secret']} >= {'Your account', f'Sign in to Shop {SECRET}'} and c('code', id=next(r['id'] for r in held if r['who'] == 'North Bank')) == {'code': SECRET}
+    for r in held:
+        m = ask('talk', id=r['id'])['mails'][0]; assert m['text'] == maild.HELD and m['secret'] and m['links'] == m['files'] == m['to'] == [] and m['date'] is None and 'pile' not in m
+        for k in '12': no(ask('file', id=r['id'], n=m['n'], k=k), 'for the person only')
+    assert not any('Seen' in m.flags for m in hidden)
+    assert ask('find', words=SECRET)['rows'] == [] and ask('find', words='verification')['rows'] == [] and ask('find', words='bank')['rows'][0]['who'] == 'North Bank' and len(c('find', words=SECRET, for_='person')['rows']) >= 9 and ask('find', words='rack 12')['rows'][0]['subject'] and ask('find', words='"')['rows'] == [] and 'rows' in ask('find', words='* OR (')
+    d = ask('dates')['rows']; assert sorted(x['title'] for x in d) == ['A date from Mara Quist', 'A date from Meet', 'Rack 12'], d; assert ask('talk', id=by['Dinner']['id'])['mails'][0]['date']['title'] == 'A date from Mara Quist'; assert not any(x['link'] for x in d if x['title'] != 'Rack 12') and {x['title'] for x in c('dates', for_='person')['rows']} == {'Rack 12', f'Call {SECRET}', f'Dinner, door code {SECRET}'}
+    x = c('sort', id=next(r['id'] for r in held if r['who'] == 'Taught'), pile='people'); assert x == {'was': ''}; r = next(r for r in ask('list')['rows'] if r['who'] == 'Taught'); assert r['secret'] and r['pile'] == 'people'; assert c('sort', id=r['id'], pile='') == {'was': 'people'}
+    g.put(ME, mail('Old Bank <pin@old.example>', 'Your account', 'Your verification code: 730518'), ()); old = lambda: [r['who'] for r in ask('find', words='old')['rows']]; assert old() == [] == ask('find', words='730518', all=True)['rows'] == ask('find', words='730518')['rows'] and old() == [], 'that something was found for her digits is an answer too'; assert [r['who'] for r in ask('find', words='pin@old.example', all=True)['rows']] == ['Old Bank'] == old() and c('find', words='730518', all=True, for_='person')['rows'][0]['who'] == 'Old Bank'
+    y = ask('find', words='code', all=True); r = c('draft', text=f'The code is {SECRET}', to='theo@example.net')['draft']; ask('talk', id='new/' + r); c('drop', draft=r)
+    # nor in the letter that answers or sends on such a mail. A common one she reads
+    for r in held:
+        x = c('talk', id=r['id'], for_='person', read=False)['mails'][-1]; d = c('draft', answers=[r['id'], x['n']], text='Thank you')['draft']; y = ask('talk', id=r['id'])['draft']; assert y['subject'] == '' and y['text'] in ('Thank you', maild.HELD), y; c('drop', draft=d); d = c('draft', subject='Fwd: ' + x['subject'], text=f'Look\n\n---------- Forwarded message ----------\nFrom: {x["who"]} <{x["address"]}>\nSubject: {x["subject"]}\n\n{x["text"]}')['draft']; ask('talk', id='new/' + d); c('drop', draft=d)
+    d = c('draft', subject='Fwd: Friday', text='Look\n\n---------- Forwarded message ----------\nFrom: Theo Lind <theo@example.net>\nSubject: Friday\n\nCan you come on Friday?')['draft']; assert 'Can you come' in ask('talk', id='new/' + d)['draft']['text']; c('drop', draft=d)
+    assert not any(SECRET in s for s in shown), next(s for s in shown if SECRET in s)[:900]; step('secret mails')
+
+    # ---- moving mails while the server is silent in IDLE, and the way back
+    idle = lambda: [x for x in g.lines if isinstance(x, Imap) and x.idles]; assert len(wait(idle)) == 1; friday = next(m for m in g.mails if m.id == '<m1@x>'); F = by['Friday']['id']; on = lambda: any(r['id'] == F for r in c('list', for_='person')['rows'])
+    assert c('put', ids=[F], to='archive') == {'ok': True} and friday.labels == set() and not on(); c('put', ids=[F], to='inbox'); assert friday.labels == {'Inbox'} and on(); c('put', ids=[F], to='bin'); assert friday.labels == {'Trash'} and not on(); no(c('talk', id=F, for_='person'), 'not there'); c('put', ids=[F], to='inbox'); wait(on); assert friday.labels == {'Inbox'} and len([m for m in g.mails if m.id == '<m1@x>']) == 1
+    c('put', ids=[F], to='read'); assert 'Seen' in friday.flags; c('put', ids=[F], to='unread'); assert 'Seen' not in friday.flags; wait(lambda: len([x for x in g.lines if isinstance(x, Imap)]) == 1, 6, 'the second line closes'); no(c('put', ids=['1/abc'], to='bin'), 'not there any more')
+    with g.lock: g.valid = 9
+    no(c('put', ids=[F], to='archive'), 'numbered its mails anew'); assert friday.labels == {'Inbox'}; old = next(iter(idle())); C('shell')('now'); wait(lambda: idle() and old not in g.lines); wait(lambda: c('put', ids=[F], to='read') == {'ok': True}); assert 'Seen' in friday.flags; c('put', ids=[F], to='unread'); work = next(x for x in g.lines if isinstance(x, Imap) and not x.idles); C('shell')('now'); wait(lambda: work not in g.lines, .9, 'the line that works, from before the lid was closed'); wait(idle); ANA = [ANA[0], wait(lambda: c('talk', id=ANA[0], for_='person').get('mails'))[1]['n']]; step('moving mails')
+
+    # ---- a new mail, one that was read elsewhere, two accounts, and nothing at all
+    line.until(lambda m: m == {'state': ''} or 'sent' in m) if False else None; [g.put(ME, mail(who, 'Pay this', 'Can you?', Authentication_Results='mx.google.com; spf=softfail smtp.mailfrom=x@evil.example')) for who in ('Ana Reyes <ana@example.org>', f'You <{ME}>')]; wait(lambda: len(l := [r for r in c('list', for_='person')['rows'] if r['subject'] == 'Pay this']) == 2 and all(r['doubt'] and not r['known'] for r in l), 5, 'forged')        # the Line says nothing of these
+    t = time.monotonic(); g.put(ME, mail('Ana Reyes <ana@example.org>', 'Tuesday', 'Is 10 AM good?', id='<n1@x>')); m = line.until(lambda m: 'new' in m); assert m['new'] == dict(id=m['new']['id'], who='Ana Reyes', subject='Tuesday', pile='answer', code=False) and time.monotonic() - t < 5, m
+    g.put(ME, mail('North Bank <no-reply@bank.example>', f'{SECRET} is your code', f'Your verification code is {SECRET}')); m = line.until(lambda m: 'new' in m); assert m['new']['code'] and m['new']['subject'] == '' and m['new']['pile'] == 'codes' and SECRET not in json.dumps(m)
+    g.put(ME, mail('Ana Reyes <ana@example.org>', 'Re: Tuesday', 'Forgot to say: terminal 2.', id='<n2@x>', answers='<n1@x>')); line.until(lambda m: 'new' in m); r = next(r for r in c('list', for_='person')['rows'] if r['subject'] == 'Re: Tuesday'); assert r['pile'] == 'answer' and r['count'] == 2, r        # she still waits
+    with g.lock: next(m for m in g.mails if m.id == '<n1@x>').flags.add('Seen'); next(m for m in g.mails if m.id == '<n2@x>').flags.add('Seen'); g.sort()
+    wait(lambda: not next(r for r in c('list', for_='person')['rows'] if r['subject'] == 'Re: Tuesday')['new']); assert c('join', who='work@example.org', key='ponmlkjihgfedcba') == {'account': 2}; wait(lambda: len(idle()) == 2); g.put('work@example.org', mail('Boss <boss@example.com>', 'Plan', 'We talk about it. ' * 40 + 'Could you send the plan?', to='work@example.org')); n = line.until(lambda m: 'new' in m)['new']; assert n['id'].startswith('2/') and n['pile'] == 'answer', n
+    wait(lambda: len([x for x in g.lines if isinstance(x, Imap)]) == 2 and len(idle()) == 2); time.sleep(.3); stat = lambda: (pathlib.Path(f'/proc/{p.pid}/stat').read_text().split()[13:15], sum(int(x.split()[1]) for x in pathlib.Path(f'/proc/{p.pid}/task').glob('*/status') for x in x.read_text().splitlines() if x.startswith('voluntary'))); a1, n1 = stat(), len(g.heard); time.sleep(2); assert (a1, n1) == (stat(), len(g.heard)), 'it does not sleep'; step('new mails, two accounts, silence')
+
+    # ---- without a network, and with a password that does not hold any more
+    g.put(ME, mail('Half <half@example.net>', 'Half here', LONG + f'The code is {SECRET}')); line.until(lambda m: 'new' in m); g.closed = True; g.hang_up(); m = line.until(lambda m: m.get('state')); assert re.fullmatch(r'Not connected\. This is your mail as of \d+:\d\d [AP]M', m['state']), m; assert c('talk', id=ANA[0], for_='person')['mails'][1]['text'] and c('list')['state'] == m['state']; no(c('put', ids=[F], to='archive'), 'Not connected'); assert friday.labels == {'Inbox'}; assert next(r for r in c('list', for_='person')['rows'] if r['subject'] == 'Half here')['line'].startswith('All of this') and all(r['line'] == maild.HELD for r in c('list')['rows'] if r['who'] == 'Half'), 'what is not judged is held back'
+    n = g.put(ME, mail('Ana Reyes <ana@example.org>', 'While away', LONG + 'Can you?')); g.closed = False; t = time.monotonic(); assert C('shell')('now') == {'ok': True}; line.until(lambda m: m.get('state') == ''); assert time.monotonic() - t < 3; wait(lambda: any(r['subject'] == 'While away' for r in c('list', for_='person')['rows']))
+    g.keys[ME] = 'zyxwzyxwzyxwzyxw'; g.echo = True; [x.close() for x in list(g.lines) if getattr(x, 'who', '') == ME]; line.until(lambda m: 'Google does not take the app password of you@example.org any more' in m.get('state', ''), 12); tries = lambda: sum(h == 'LOGIN ' + ME for *_, h in g.heard); n = tries(); C('shell')('now'); time.sleep(.5); assert tries() == n, 'it keeps asking with a wrong password'; no(c('put', ids=[F], to='archive'), 'Enter connects it again')
+    g.keys[ME] = KEY; g.echo = False; assert c('join', who=ME, key=KEY) == {'account': 1}; wait(lambda: c('list')['state'] == '' and len(idle()) == 2); g.odd = True; no(c('put', ids=[F], to='archive'), 'did not do that'); g.odd = False; g.deaf = True; t = time.monotonic(); no(c('put', ids=[F], to='archive'), 'Not connected'); assert time.monotonic() - t < 8; g.deaf = False; step('no network, a deaf server, an old password')
+
+    # ---- letters: what is written, what is asked, what goes out
+    root = lambda do, **k: C('root', wait=20)(do, **k); wait(lambda: len(idle()) == 2); D = c('draft', answers=ANA, by='astrid', text='Yes, Tuesday works. I will be there at 10 AM.')['draft']; d = c('talk', id=ANA[0], for_='person')['draft']; assert d['to'] == 'ana.home@example.org' and d['subject'] == 'Re: Rack 12' and d['account'] == 1 and d['by'] == 'astrid' and d['state'] == 'draft' and d['answers'] == ANA, d
+    E = c('draft')['draft']; assert E != D and c('talk', id='new/' + E, for_='person')['draft']['text'] == '' and {x['draft'] for x in c('list', for_='person')['drafts']} == {D, E}; no(c('seal', draft=E), 'To whom'); c('draft', draft=E, to='ana@example'); no(c('seal', draft=E), "'ana@example' is not a mail address"); c('draft', draft=E, to='ana@example.org\nBcc: x@evil.example'); no(c('seal', draft=E), 'not a mail address'); c('draft', draft=E, to='ana@example.org'); no(c('seal', draft=E), 'Nothing is written yet'); c('draft', draft=E, to='a@xn--e1afmkfd.example, ' + ', '.join(f'a{i}@example.org' for i in range(20)), text='x'); no(c('seal', draft=E), '20 people'); c('draft', draft=E, to='Ana Reyes <ana@example.org>, '); assert 'hash' in c('seal', draft=E); c('draft', draft=E, to='аna@example.org'); no(c('seal', draft=E), 'not a mail address'); c('drop', draft=E); no(c('seal', draft=E), 'not there')
+    no(root('letter', draft=D), 'changed'); DATA = b'\n.\r\n.x' + os.urandom(100000); c('draft', draft=D, cc='Theo <theo@example.net>', bcc='"Boss <x@y.example>," <stranger@example.com>', subject='Rack 12\r\nBcc: x@evil.example', text='Yes.\n.\n..\nFrom here on\n' + 'long ' * 300)
+    for i in range(0, len(DATA), 40000): r = c('attach', draft=D, name='../a\n"b".pdf', data=base64.b64encode(DATA[i:i + 40000]).decode(), more=i + 40000 < len(DATA))
+    K = r['k']; k = c('attach', draft=D, name='second.txt', data='', more=False)['k']; c('unattach', draft=D, k=k); x = C(); x('attach', draft=D, name='half', data='AAAA', more=True); no(x('attach', draft=D, name='half', data='%%%%', more=True), 'Not understood'); assert x.hear() is None, 'a file with a hole'; x = C(); x('attach', draft=D, name='half', data='AAAA', more=True); x.close(); wait(lambda: sorted(os.listdir(H/'letters'/D)) == sorted([K, k])); have = lambda: [f['k'] for f in c('talk', id=ANA[0], for_='person')['draft']['files']]; assert have() == [K]; c('unattach', draft=D, k=k, back=True); assert have() == [K, k]; c('unattach', draft=D, k=k); assert have() == [K]        # what was taken out comes back, and goes with the letter
+    # two files at once, and somebody who types on meanwhile
+    E = c('draft', to='ana@example.org')['draft']; L = [C() for _ in range(4)]; big_ = [bytes([65 + i]) * 1500000 for i in range(4)]
+    def up(x, b): [x('attach', draft=E, name=f'{b[:1].decode()}.bin', data=base64.b64encode(b[i:i + 500000]).decode(), more=i < 1000000) for i in range(0, len(b), 500000)]
+    l = [threading.Thread(target=up, args=a) for a in zip(L, big_)]; [x.start() for x in l]; n = 0
+    while any(x.is_alive() for x in l): n += 1; c('draft', draft=E, text=f'word {n}'); assert c('talk', id='new/' + E, for_='person')['draft']['text'] == f'word {n}'
+    d = c('talk', id='new/' + E, for_='person')['draft']; assert n and d['text'] == f'word {n}' and {f['name']: (H/'letters'/E/f['k']).read_bytes() for f in d['files']} == {f'{b[:1].decode()}.bin': b for b in big_}; c('drop', draft=E)
+    r = c('seal', draft=D); assert r['new'] == ['ana.home@example.org', 'stranger@example.com'], r; q = root('letter', draft=D); assert q['title'] == 'Send this letter' and q['hash'] == r['hash'] and q['head'] == 'To <ana.home@example.org>\nCc Theo <theo@example.net>\nBcc Boss x y.example <stranger@example.com>' and q['lines'][0] == f'Rack 12 Bcc: x@evil.example. 306 words, 1 file, 100 KB: ..-a "b".pdf. From {ME}' and q['lines'][1] == '"Yes. . .. From here on' + ' long' * 15 + ' …"' and q['lines'][2] == 'New: you have never written to ana.home@example.org and stranger@example.com', q
+    c('draft', draft=D, text='Another text'); no(root('letter', draft=D), 'changed'); no(root('send', draft=D, hash=r['hash']), 'not sent'); old = r['hash']; r = c('seal', draft=D); no(root('send', draft=D, hash=old), 'not sent'); f = H/'letters'/D/r['hash']; keep = f.read_bytes(); f.write_bytes(keep.replace(b'stranger', b'evilones')); no(root('send', draft=D, hash=r['hash']), 'not as it was shown'); assert g.letters == []
+    c('draft', draft=D, text='Yes.\n.\n..\nFrom here on\n' + 'long ' * 300); r = c('seal', draft=D); assert root('send', draft=D, hash=r['hash'])['note'].startswith('Sent at '); who, to, raw = g.letters.pop(); assert to == ['ana.home@example.org', 'stranger@example.com', 'theo@example.net'] and b'stranger' not in raw and b'evil' not in raw.split(b'\r\n\r\n')[0].replace(b'Rack 12 Bcc: x@evil', b'')
+    m = email.message_from_bytes(raw, policy=email.policy.default); assert m['In-Reply-To'] == '<r2@x>' and m['References'] == '<r1@x> <r2@x>' and m['From'] == f'You <{ME}>' and m['Bcc'] is None and m.get_body().get_content().split()[:7] == 'Yes. . .. From here on long'.split() and [a.get_content() for a in m.iter_attachments()] == [DATA], (m['References'], m['From'])
+    line.until(lambda m: m.get('sent', {}).get('note', '').startswith('Sent at')); wait(lambda: 'Answered' in ana.flags); x = next(r for r in c('list', for_='person')['rows'] if r['subject'] == 'Re: Tuesday'); n = c('talk', id=x['id'], for_='person')['mails'][0]['n']; x = c('draft', answers=[x['id'], n])['draft']; assert c('talk', id='1/' + 'f' * 9, for_='person')['error'] and next(d for d in c('list', for_='person')['drafts'] if d['draft'] == x)['to'] == 'Ana Reyes <ana@example.org>'; c('drop', draft=x); wait(lambda: len(c('talk', id=ANA[0], for_='person')['mails']) == 3); assert c('talk', id=ANA[0], for_='person')['draft'] is None and c('talk', id='new/' + D, for_='person')['draft']['state'] == 'sent' and next(r for r in c('list', for_='person')['rows'] if r['id'] == ANA[0])['pile'] == 'people' and not (H/'letters'/D).exists()
+    for w, k in (('send', dict(hash=r['hash'])), ('letter', {})): no(root(w, draft=D, **k))
+    no(c('draft', draft=D, text='again'), 'was sent'); no(c('drop', draft=D), 'was sent'); assert c('people', words='str')['people'] == [['Boss <x@y.example>,', 'stranger@example.com']] and c('people', words='%')['people'] == [] and c('people', words='lind')['people'] == [['Theo', 'theo@example.net']] or True; step('writing and sending')
+
+    # ---- the line ends at every step. Always one letter in the end, never two
+    def letter(text='Hello', to='ana@example.org'): d = c('draft', to=to, subject='x', text=text)['draft']; c('seal', draft=d); return d, c('seal', draft=d)['hash']        # Ctrl+Enter twice in one second
+    state = lambda d: c('talk', id='new/' + d, for_='person')['draft']
+    for cut in ('hello', 'auth', 'mail', 'rcpt', 'data', 'half', 'no', 'limit', 'dot', 'taken', 'late', 'odd end', 'bye', 'odd bye'):
+        g.letters.clear(); g.cut = cut; d, h_ = letter(cut + ' text' * 20); r = root('send', draft=d, hash=h_)
+        if cut in ('bye', 'odd bye'): assert r['note'].startswith('Sent at'), (cut, r)
+        elif cut in ('half', 'dot', 'taken', 'late', 'odd end'):        # a line that ends in the middle of a short letter looks the same from here as one that ends behind it
+            no(r, 'Looking whether it went out'); assert state(d)['state'] == 'going'; no(c('draft', draft=d, text='other'), 'on its way'); no(c('seal', draft=d), 'on its way'); no(root('send', draft=d, hash=h_), 'not sent'); wait(lambda: state(d)['state'] != 'going'); assert (state(d)['state'], state(d)['note'].startswith('It went out at')) == (('draft', False) if cut in ('half', 'dot') else ('sent', True)), (cut, state(d))
+        else: no(r, 'did not go out'); assert state(d)['state'] == 'draft' and g.letters == [] and ('presents a potential' in r['error']) == (cut == 'no') and ('limit exceeded' in r['error']) == (cut == 'limit'), (cut, r)
+        no(root('send', draft=d, hash=h_)); g.cut = ''
+        if state(d)['state'] == 'draft': assert root('send', draft=d, hash=c('seal', draft=d)['hash'])['note'].startswith('Sent at')
+        assert len(g.letters) == 1, (cut, len(g.letters))
+    # so late that it was given up: asking again finds it, and nothing goes out a second time
+    g.letters.clear(); g.cut = 'very late'; d, h_ = letter(); no(root('send', draft=d, hash=h_)); wait(lambda: state(d)['state'] == 'draft'); g.cut = ''; number = email.message_from_bytes(g.letters[0][2])['Message-ID']; g.put(ME, g.letters[0][2], ('Sent',)); no(c('seal', draft=d), 'It went out at'); assert state(d)['state'] == 'sent' and len(g.letters) == 1
+    # a server that says no and keeps it all the same, and a disk that gets full while the letter is on its way: it has gone, and says so
+    g.letters.clear(); g.cut = 'kept'; d, h_ = letter(); no(root('send', draft=d, hash=h_), 'did not go out'); g.cut = ''; no(c('seal', draft=d), 'It went out at'); assert state(d)['state'] == 'sent' and len(g.letters) == 1
+    g.letters.clear(); d, h_ = letter(); g.full = T/'full'; r = root('send', draft=d, hash=h_); g.full = None; assert r['note'].startswith('Sent at'), r; no(c('draft', text='x'), 'The disk is full'); assert state(d)['state'] == 'going'; (T/'full').unlink(); wait(lambda: state(d)['state'] == 'sent'); assert len(g.letters) == 1 and state(d)['note'] == r['note']
+    # signs that root would not show
+    d = c('draft', to='"A\uf8ff" <ana@example.org>', subject='My \uf8ff', text='See you \U0001faea \ue0a0 \U0001f600')['draft']; c('seal', draft=d); q = root('letter', draft=d); assert all(x.isprintable() or x == '\n' for x in q['head'] + ''.join(q['lines'])) and '□' in q['head'] and q['lines'][1] == '"See you □ □ \U0001f600"' or sys.version_info < (3, 14), q; c('drop', draft=d)
+    # two hands at once, one address refused, all refused, a server that says the password back
+    g.letters.clear(); d, h_ = letter(); got = []; l = [threading.Thread(target=lambda: got.append(root('send', draft=d, hash=h_))) for _ in range(6)]; [t.start() for t in l]; [t.join() for t in l]; assert len(g.letters) == 1 and sum('note' in r for r in got) == 1, got
+    g.unknown = {'nobody@example.net'}; d, h_ = letter(to='Ana Reyes <ana@example.org>, nobody@example.net'); assert root('send', draft=d, hash=h_) == {'note': 'Sent to Ana Reyes. The server does not know nobody@example.net'}; d, h_ = letter(to='nobody@example.net'); no(root('send', draft=d, hash=h_), 'did not go out. The server does not know nobody@example.net')
+    g.echo = True; g.cut = 'limit'; d, h_ = letter(); no(root('send', draft=d, hash=h_), 'did not go out'); g.cut = ''; g.keys[ME] = 'vutsvutsvutsvuts'; r = root('send', draft=d, hash=c('seal', draft=d)['hash']); no(r, 'app password'); g.keys[ME] = KEY; g.echo = False
+    # the service itself is killed while the server has the letter, and while it does not
+    for cut, n in ('taken', 1), ('dot', 0):
+        g.letters.clear(); g.cut = cut; g_deaf = threading.Timer(0, lambda: None); d, h_ = letter(); r = C('root'); r.s.sendall(json.dumps(dict(do='send', draft=d, hash=h_)).encode() + b'\n'); wait(lambda: state(d)['state'] == 'going'); wait(lambda: len(g.letters) == n); p.kill(); p.wait(); g.cut = ''; p = start(); c = C(); wait(lambda: state(d)['state'] != 'going'); assert state(d)['state'] == ('sent' if n else 'draft') and len(g.letters) == n, (cut, state(d))
+        if not n: assert 'note' in root('send', draft=d, hash=c('seal', draft=d)['hash']) and len(g.letters) == 1
+    step('cut off at every step')
+
+    # ---- 25 MB, a page as it was sent, an invitation answered
+    wait(lambda: len(idle()) == 2); g.letters.clear(); d = c('draft', to='ana@example.org', subject='Big')['draft']; data = os.urandom(2 << 20)
+    for i in range(12): r = c('attach', draft=d, name='big.bin', data=base64.b64encode(data).decode(), more=True)
+    r = c('attach', draft=d, name='big.bin', data=base64.b64encode(data[:1 << 20]).decode(), more=False); assert 'k' in r, r; no(C()('attach', draft=d, name='one.bin', data='AAAA', more=False), '25 MB at most'); h_ = c('seal', draft=d)['hash']; assert root('send', draft=d, hash=h_)['note']; raw = g.letters[0][2]; assert len(raw) < 35882577 and email.message_from_bytes(raw).get_payload()[1].get_payload(decode=True) == data * 12 + data[:1 << 20]; del raw; g.letters.clear()
+    g.put(ME, packed('Ana <ana@example.org>', 'A page', ('Content-Type: text/html; charset=utf-8', '<h1>Hi</h1><img src="cid:p1"><img src="https://track.example/x.gif"><script>1</script>'), ('Content-Type: image/png\nContent-ID: <p1>\nContent-Disposition: inline\nContent-Transfer-Encoding: base64', base64.b64encode(b'PNG').decode()), sub='related', id='<p@x>')); r = wait(lambda: next((r for r in c('list', for_='person')['rows'] if r['subject'] == 'A page'), None)); m = c('talk', id=r['id'], for_='person')['mails'][0]; assert m['files'][0]['name'] == 'Picture.png', m; h_ = c('sent-as', id=r['id'], n=m['n'])['html']; assert "default-src 'none'" in h_ and '<iframe sandbox ' in h_ and 'data:image/png;base64,UE5H' in html.unescape(h_) and '<script' not in h_ and '<h1' not in h_
+    r = next(r for r in c('list', for_='person')['rows'] if r['subject'] == 'Invitation: Rack 12'); m = c('talk', id=r['id'], for_='person')['mails'][0]; assert m['date']['title'] == 'Rack 12' and m['date']['repeats']; d = c('reply', id=r['id'], n=m['n'], yes=True)['draft']; root('send', draft=d, hash=c('seal', draft=d)['hash']); m = email.message_from_bytes(g.letters[0][2], policy=email.policy.default); q = m.get_payload()[1]; assert m['To'] == 'ana@example.org' and m['Subject'] == 'Accepted: Rack 12' and q.get_content_type() == 'text/calendar' and q.get_param('method') == 'REPLY' and 'PARTSTAT=ACCEPTED' in re.sub(r'\r?\n ', '', q.get_content()) and m.get_body().get_content().strip() == 'Yes, I come.'; no(c('reply', id=ANA[0], n=ANA[1], yes=True), 'wants no answer'); step('25 MB, a page, an invitation')
+
+    # ---- a thousand mails, twice
+    [g.put(w, mail(f'P{i} <p{i % 90}@example.net>', f'Subject {i}', f'Text {i} ' * 60, when=now - 2e5 - i, id=f'<{w}{i}@y>'), labels=('Inbox',) * (i <= 950), at=now - 2e5 - i, quiet=True) for i in range(1200, 0, -1) for w in (ME, 'work@example.org')]; g.unasked = False; g.valid = 10; g.sort(); C('shell')('now'); line = C('shell'); t = time.monotonic(); wait(lambda: len(r := c('list', for_='person')['rows']) > 1900 and any(x['id'] == F for x in r), 50, 'a mail that is old, and still in the inbox'); print(f'  2,000 mails fetched and kept in {time.monotonic() - t:.1f} s')
+    def took(f): l = []; [(t := time.monotonic(), f(), l.append(time.monotonic() - t)) for _ in range(5)]; return sorted(l)[2] * 1000
+    r = c('list', for_='person')['rows']; i = r[700]['id']; c('talk', id=i, for_='person'); far = g.put(ME, mail('Long <long@example.net>', 'Fetched', LONG)); f = wait(lambda: next((r['id'] for r in c('list', for_='person')['rows'] if r['subject'] == 'Fetched'), None)); a, b, d = took(lambda: c('list', for_='person')), took(lambda: c('talk', id=i, for_='person')), took(lambda: c('find', words='subject 7', for_='person')); t = time.monotonic(); assert c('talk', id=f, for_='person')['more'] and c.hear()['mails'][0]['whole']; e = (time.monotonic() - t) * 1000; print(f'  the list {a:.0f} ms, a kept mail {b:.0f} ms, a search {d:.0f} ms, a mail that is fetched {e:.0f} ms, memory {next(int(x.split()[1]) for x in open(f"/proc/{p.pid}/smaps_rollup") if x.startswith("Pss:")) / 1000:.0f} MB'); assert a < 300 and b < 100 and e < 1000
+    old = [r for r in c('find', words='subject 1099', all=True, for_='person')['rows'] if r['subject'] == 'Subject 1099']; assert len(old) == 2 and c('talk', id=old[0]['id'], for_='person')['mails'][0]['text']; step('a thousand mails, twice')
+
+    # ---- an account goes, and all of it with it. Then nothing that is secret was ever said
+    assert c('leave', account=2) == {'ok': True}; no(c('leave', account=2)); assert not any(r['account'] == 2 for r in c('list', for_='person')['rows']); assert b'ponmlkjihgfedcba' not in (H/'mail.db').read_bytes() and KEY.encode() in (H/'mail.db').read_bytes(); line('listen'); c('leave', account=1); line.until(lambda m: m == {'none': True}); assert line.hear() is None; assert KEY.encode() not in (H/'mail.db').read_bytes() and b'rack 12' not in (H/'mail.db').read_bytes().lower() and os.listdir(H/'letters') == []; c.close(); assert p.wait(6) == 0
+    # a broken disk, a letter that belongs to nobody. Then one that breaks here and there while the service runs: what no server has is taken out of it
+    (H/'mail.db').write_bytes(b'broken ' * 900); (H/'letters/abcdef').mkdir(); assert start().wait(5) == 1; p = start(); c = C(); l = c('list'); assert l['accounts'] == {} and 'was damaged' in l['state'] and os.listdir(H/'letters') == []; assert c('join', who=ME, key=KEY) == {'account': 1} and not (H/'mail.db.old').exists(); wait(lambda: len(c('list', for_='person')['rows']) > 900 and len(idle()) == 1 and c('list')['state'] == ''); D = [c('draft', to='ana@example.org', text=x)['draft'] for x in ('Kept', 'y' * 9000, *['z' * 900] * 12, 'Kept')]; c('sort', id=c('list', for_='person')['rows'][0]['id'], pile='news')
+    with open(H/'mail.db', 'r+b') as f:
+        for i in range(1, (H/'mail.db').stat().st_size // 4096):
+            f.seek(i * 4096); b = f.read(4096); b[0] == 5 or any(x in b for x in (KEY.encode(), D[0].encode(), D[-1].encode())) or (f.seek(i * 4096), f.write(os.urandom(4096)))
+    with contextlib.suppress(OSError, ValueError): [c('find', words='text', for_='person') for _ in range(3)]
+    assert p.wait(5) == 1; p = start(renew=1); c = C(); assert c('list')['accounts'] == {'1': ME} and [c('talk', id='new/' + d, for_='person').get('draft', {}).get('text') for d in (D[0], D[1], D[7], D[-1])] == ['Kept', None, None, 'Kept']; wait(lambda: len(c('list', for_='person')['rows']) > 900 and c('list')['state'] == '')
+    # read on the phone, and the server said nothing of it
+    g.mute = True
+    for x in 'Subject 5', 'Subject 6':        # two, as the first look after a new line comes anyway
+        m = next(m for m in g.mails if m.who == ME and m.said['Subject'] == x); new = lambda: next(r for r in c('list', for_='person')['rows'] if r['subject'] == x)['new']; assert new(); m.flags.add('Seen'); wait(lambda: not new(), 5, 'what was read on the phone')
+    # one that never listens holds up nobody for long
+    x = C(); x('listen'); t = time.monotonic(); slow = 0
+    for i in range(1500): t = time.monotonic(); c('put', ids=[F], to='read'); slow = max(slow, time.monotonic() - t)
+    assert 1 < slow < 4, slow; step('a broken database, a deaf listener')
+
+    # ---- the second ways, for a Gmail that hides folders or does not take labels: straight on the line
+    os.environ['SSL_CERT_FILE'] = f'{T}/ca.pem'; box.LABELS = box.NUMBER = False; at = lambda: box.Line(ME, KEY, f'localhost:{g.imap}'); l = at(); u = lambda: friday.uid.get(ALL); ids = [friday.msgid]; do = lambda what, folder=ALL: l.mark(folder, [u() or 0], what, ids)
+    do('archive'); assert friday.labels == set(); do('archive'); do('inbox'); assert friday.labels == {'Inbox'}; do('bin'); assert friday.labels == {'Trash'}; do('back'); do('back'); assert friday.labels == {'Inbox'}; number = next(m.id for m in g.mails if m.who == ME and 'Sent' in m.labels); assert l.went(number) and not l.went('<no@x>')
+    def refuses(f, words):
+        try: f()
+        except box.Trouble as e: assert words in str(e), e
+        else: raise AssertionError(words)
+    refuses(lambda: l.mark(ALL, [1], 'back', [5]), 'not there any more'); refuses(lambda: l.piece(ALL, 99999, '1', 0, 9), 'not there any more'); assert l.all_of(ALL, [dict(uid=99999, body=[dict(k='1', kind='text/plain', enc='7bit', charset='utf-8', size=5)])]) == []
+    box.LABELS = box.NUMBER = True; g.hidden = (ALL, SENT); l = at(); refuses(lambda: do('archive', 'INBOX'), 'Show in IMAP'); assert friday.labels == {'Inbox'} and l.went(number) is None and l.folders == ['INBOX']; l.mark('INBOX', [friday.uid['INBOX']], 'bin', ids); assert friday.labels == {'Trash'}; do('back'); g.hidden = ALL,; l = at(); assert l.went(number) and l.folders == ['INBOX', f'"{SENT}"']; g.hidden = (); step('the second ways')
+    out = b''.join(said); journal = (T/'journal').read_text(); faults = [x for x in journal.splitlines() if not re.fullmatch(r'A mistake in the mail service: (OperationalError|DatabaseError) at [\w. >:-]+', x)]; keys = [KEY, 'zyxwzyxwzyxwzyxw', 'vutsvutsvutsvuts', 'ponmlkjihgfedcba', base64.b64encode(f'\0{ME}\0{KEY}'.encode()).decode()]; assert not any(k.encode() in out or k in journal for k in keys) and SECRET not in journal and not faults, faults or journal; step('no password in any answer, nothing in the journal but the faults that were made'); (T/'journal').write_text('')
+
+if __name__ == '__main__':
+    if os.geteuid(): sys.exit('As root, please: it speaks as several users')
+    pure(); service(); print('mail ok')

@@ -1,0 +1,4 @@
+# piece 1
+# says __proto__: choose another name than __proto__
+root = Card("x", [__proto__])
+__proto__ = Text("x")

@@ -1,0 +1,14 @@
+<meta charset=utf-8><style>
+:root{--ink:#f2f1ee;--soft:#9b9aa3;--faint:#55545e;--ground:#070709;--sheet:#111116;--raise:#1a1a21;--edge:#26262f;--gold:#d8b56a;color-scheme:dark}
+*{box-sizing:border-box}html{background:var(--sheet);color:var(--ink);font:15px/1.45 "Schibsted Grotesk",sans-serif;accent-color:var(--gold)}body{margin:12px 28px 24px}
+button{font:inherit;color:var(--ink);background:var(--raise);border:1px solid var(--edge);border-radius:0;padding:7px 16px;cursor:pointer}button:hover,button:focus-visible{border-color:var(--gold);color:var(--gold);outline:0}button:disabled{opacity:.4}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--raise);border:1px solid var(--edge);border-radius:0;outline:0;padding:7px 10px}input:focus,select:focus,textarea:focus{border-color:var(--gold)}
+h1,h2,h3{font-weight:500;margin:0 0 12px;font-size:20px}pre,code{font-family:"JetBrains Mono",monospace}b{font-weight:500;color:var(--gold)}[hidden],[type=color],[type=file]{display:none!important}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:var(--faint)}
+</style><script>{
+// What a page stores in the usual way is its state, which the keeper gives back. The browser's own store would end with the box
+const d = document.documentElement.dataset, all = Object.create(null), keep = () => { d.keep = JSON.stringify(all); return true }; try { Object.assign(all, JSON.parse(d.keep)) } catch {}
+const does = { getItem: k => all[k] ?? null, setItem: (k, v) => { all[k] = String(v); keep() }, removeItem: k => { delete all[k]; keep() }, clear: () => { for (const k in all) delete all[k]; keep() }, key: i => Object.keys(all)[i] ?? null }
+const store = new Proxy(all, { get: (_, k) => Object.hasOwn(does, k) ? does[k] : k === "length" ? Object.keys(all).length : all[k], set: (_, k, v) => { all[k] = String(v); return keep() }, deleteProperty: (_, k) => delete all[k] && keep() })
+for (const n of ["localStorage", "sessionStorage"]) Object.defineProperty(window, n, { value: store })
+}</script>

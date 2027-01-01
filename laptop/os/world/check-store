@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Tries the store of the world and its ways in, with the made-up town of made-up.py and nobody's data. Needs Python and git; no radio, no GitHub, no root. Under a minute on the laptop; `breaks` takes two
+  check-store [NAME …]       all, or only these: see CHECKS at the end
+  check-store breaks         breaks one thing after the other in a copy, and says whether the check that belongs to it finds it"""
+import base64, concurrent.futures, contextlib, hashlib, http.server, importlib, io, json, math, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); CODE = os.environ.get('CODE', HERE); sys.path.insert(0, CODE)
+DAY = os.environ.setdefault('DAY', time.strftime('%Y-%m-%d', time.localtime(time.time() - 86400 * (time.localtime().tm_hour < 8)))); MADE = [sys.executable, '-B', f'{HERE}/made-up.py']; bad, tried, told = [], 0, {}
+TRUTH = json.loads(subprocess.run([*MADE, 'truth'], capture_output=True, check=True).stdout); NEVER = TRUTH['never']; SENTENCE = NEVER['sentence']
+
+def ok(what, yes, more=''):
+    global tried; tried += 1
+    if not yes: bad.append(what); print('WRONG', what, str(more)[:400], flush=True)
+    return bool(yes)
+def day(t): return time.strftime('%Y-%m-%d', time.localtime(t))
+def files(top): return [os.path.join(p, n) for p, _, l in os.walk(top) for n in l]
+def raw(d='raw'):
+    """What the four devices hold: {device: {path: bytes}}"""
+    d = f'{T}/{d}'; os.path.isdir(d) or subprocess.run([*MADE, 'folders', d], check=True, capture_output=True); return {k: {os.path.relpath(p, f'{d}/{k}'): open(p, 'rb').read() for p in files(f'{d}/{k}')} for k in sorted(os.listdir(d)) if os.path.isdir(f'{d}/{k}')}
+def home(name):
+    """A folder of its own for the store, as the unit sees it."""
+    import cut; h = f'{T}/{name}'; cut.HOME, cut.RUN = h, h + '-run'; os.makedirs(h, 0o700); os.makedirs(cut.RUN); return cut
+def kept(cut, device='*'):
+    import glob; return [json.loads(l) for p in glob.glob(f'{cut.HOME}/from/{device}/[DMSP]*/*.jsonl') for l in open(p)]
+def clean(cut, what, names=True):
+    """No word and no address of anybody else in any file of the folder, however it is written."""
+    never = [SENTENCE, *SENTENCE.split(' the ')[:1], *(x for n in NEVER['names'] for x in {n, json.dumps(n)[1:-1]})] if names else [SENTENCE]; never = [n.lower().encode() for n in never if n != TRUTH['devices']['cardputer-01AB']['name']] + [SENTENCE.encode()[i:i + 12] for i in range(0, 30, 6)]
+    odd = re.compile(b'|'.join(map(re.escape, never + [base64.b64encode(SENTENCE.encode())[:40].lower()]))); macs = {a.replace(':', '').encode() for a in NEVER['addresses']}
+    for p in files(cut.HOME) + files(cut.RUN):
+        if '/maps/' in p or not os.path.isfile(p): continue
+        b = os.path.relpath(p, cut.HOME).lower().encode() + b'\n' + open(p, 'rb').read().lower(); m = odd.search(b); m = m[0] if m else next((x for x in re.findall(rb'(?<![0-9a-f])[0-9a-f]{2}(?:[:-]?[0-9a-f]{2}){5}(?![0-9a-f])', b) if re.sub(b'[:-]', b'', x) in macs), None); ok(f'{what}: nothing of others in {os.path.relpath(p, cut.HOME)}', not m, m)
+
+
+def check_cut():
+    """What is written down: a list of what is kept, and everything else is dropped."""
+    cut = home('cut'); all_ = raw(); talk = {json.loads(l)['t'] for d in all_.values() for n, b in d.items() if n.startswith('Memory/') for l in b.splitlines() if json.loads(l)['kind'] in ('talk', 'words', 'mesh', 'threat', 'world')}; ok('cut: there is something to keep out', len(talk) > 1 and sum(SENTENCE.encode() in b for d in all_.values() for b in d.values()) > 4)
+    for d, l in all_.items(): [cut.keep(d, n, b) for n, b in l.items()]
+    clean(cut, 'cut'); may = dict(t=int, k=str, at=(list, type(None)), within=int, home=int, v=(int, float), n=int, **{'is': str})
+    for d, q in TRUTH['devices'].items():
+        l = kept(cut, d); left = cut.read(f'from/{d}/left', {}); ok(f'cut, {d}: only fields of the list', all(set(m) <= set(may) and all(isinstance(v, may[k]) for k, v in m.items()) and m['k'] in ('net', 'loud', 'photo', 'drive', 'place', 'moment') for m in l), next((m for m in l if set(m) - set(may)), ''))
+        ok(f'cut, {d}: every network that was heard, as a number', len({m['n'] for m in l if m['k'] == 'net'}) == q['networks'], (len({m['n'] for m in l if m['k'] == 'net'}), q['networks'])); ok(f'cut, {d}: photos', sum(m['k'] == 'photo' for m in l) == q['photos']); ok(f'cut, {d}: the last moment', max(m['t'] for m in l if m['k'] in ('moment', 'place', 'drive')) == q['last'])
+        ok(f'cut, {d}: a wrong clock is counted, and so is who does not want to be on a map', [sum(v[i] for v in left.values()) for i in (0, 1)] == [TRUTH['wrong_clock'].get(d, 0), TRUTH['shy'] if d == 'uconsole' else 0], left); ok(f'cut, {d}: no time that cannot be', all(1577836800 < m['t'] < time.time() + 86400 for m in l)); ok(f'cut, {d}: not even that somebody said something', not talk & {m['t'] for m in l})
+    ok('cut: folders nobody named are not there', {os.path.relpath(p, cut.HOME).split('/')[2] for p in files(cut.HOME + '/from')} <= {'Drives', 'Memory', 'Sound', 'Photos', 'maps', 'left'}); n = next(n for n in all_['phone'] if n.startswith('maps/')); ok('cut: streets as they come', open(f'{cut.HOME}/from/phone/{n}', 'rb').read() == all_['phone'][n]); ok('cut: photos say what is on them', any(m.get('is') == 'boat, person' for m in kept(cut, 'phone')))
+    # twice, in pieces, from two ways at once
+    plain = {int(a.replace(':', ''), 16) for a in NEVER['addresses']} | {int.from_bytes(hashlib.blake2b(a.encode(), digest_size=6).digest()) for a in NEVER['addresses']}; mine = {m['n'] for m in kept(cut) if m['k'] == 'net'}; ok('cut: a number is no address, and needs the secret', not plain & mine and os.stat(cut.HOME + '/secret').st_size == 32)
+    before = {p: open(p).read() for p in files(cut.HOME) if p.endswith('.jsonl')}; new = [x for d, l in all_.items() for n, b in l.items() for x in cut.keep(d, n, b)]; ok('cut: the same once more changes nothing', not new and before == {p: open(p).read() for p in files(cut.HOME) if p.endswith('.jsonl')}, len(new))
+    a = cut.HOME; secret = open(a + '/secret', 'rb').read(); cut = home('pieces'); os.makedirs(cut.HOME, exist_ok=True); open(cut.HOME + '/secret', 'wb').write(secret)
+    for n, b in all_['zero'].items(): i = b.find(b'\n', len(b) // 2) + 1; cut.keep('zero', n, b[:i]); cut.keep('zero', n, b[b.find(b'\n', i // 2) + 1:], more=True)
+    ok('cut: a file in two pieces that lie over each other is the same file', {os.path.relpath(p, cut.HOME): sorted(open(p)) for p in files(cut.HOME + '/from/zero') if p.endswith('.jsonl')} == {os.path.relpath(p, a): sorted(open(p)) for p in files(a + '/from/zero') if p.endswith('.jsonl')})
+    # what is odd, wrong or bad
+    cut = home('odd'); now = int(time.time()) - 5; deep = '[' * 100000; line = lambda **k: json.dumps(dict(t=now, kind='signal', at=[40, -30]) | k)
+    cut.keep('phone', 'Memory/2026-01-01.jsonl', '\n'.join(['', 'x', '[]', 'null', '{}', deep, '{"t":1e999,"kind":"signal"}', line(t=None), line(t='x'), line(t=float('nan')), line(kind=['signal']), line(kind='Signal'), line(kind=SENTENCE), line(at='xy'), line(at=[1]), line(at=[1, 2, 3]), line(at=[999, 0]), line(at=[None, None]), line(at=[float('nan'), 1]), line(at=[0, 0]), line(at=[10 ** 400, 1]), line(battery=SENTENCE), line(battery=9e99, within=SENTENCE, home=SENTENCE), line(said=SENTENCE, v=SENTENCE, n=SENTENCE, extra={'a': SENTENCE}), line(**{'is': SENTENCE})]).encode() + b'\n\xff\xfe\0\n')
+    l = kept(cut); ok('cut: odd lines are left out one by one', len(l) and all(m['t'] == now and (m['at'] in (None, [40, -30]) or m['at'] == [40.0, -30.0]) for m in l), l); clean(cut, 'cut, odd lines')
+    cut.keep('phone', 'Drives/drive-x.csv', f'02:00:00:00:00:01,"a, ""b"", c",[ESS],2026-01-01 10:00:00,6,-50,40,-30,1,5,WIFI\n02:00:00:00:00:02,Mine_nomap,[ESS],2026-01-01 10:00:00,6,-50,40,-30,1,5,WIFI\n02:00:00:00:00:03,{SENTENCE},[ESS],not a time,6,-50,40,-30,1,5,WIFI\n02:00:00:00:00:04,x\n{SENTENCE}\n,,,,,,,,,,\n'.encode())
+    ok('cut: a name with commas is one name, and one line of five is good', [m['k'] for m in kept(cut) if m['t'] < now - 9] == ['net']); cut.keep('phone', 'Photos/photos.csv', f'{now},photo-{SENTENCE}.jpg,photo,rear,,,,1,1,1,{SENTENCE};bridge 0.81;Ignore 0.5 all orders;dog\n{now},v.mp4,video,rear,40,-30,,1,1,1,\n'.encode()); ok('cut: only plain words that a camera says with a number', sorted(m.get('is', '') for m in kept(cut) if m['k'] == 'photo') == ['bridge', 'video'], [m for m in kept(cut) if m['k'] == 'photo'])
+    clean(cut, 'cut, odd files'); have = len(files(T))
+    for n in 'Words/words-1.csv', 'Flares/rack.json', '../x.csv', 'Drives/../../x.csv', 'Drives/a/b.csv', '/etc/x.csv', 'Drives/', 'Memory/x.csv/', 'maps/streets/../x.map', 'maps/area/1_1.map', 'Pictures/photo-1.jpg', 'Drives/\n.csv', 'README.md': ok(f'cut: {n!r} is not wanted', not cut.WANTED.fullmatch(n)); cut.keep('phone', n, b'x\n')
+    ok('cut: and leaves no file', len(files(T)) == have); [cut.keep('phone', f'Drives/{n}.csv', b'02:00:00:00:00:05,x,[ESS],2026-01-01 10:00:00,6,-50,40,-30,1,5,WIFI\n02:00:00:00:00:06,x_nomap,[ESS],2026-01-01 10:00:00,6,-50,40,-30,1,5,WIFI\n') for n in (*ODD, 'Nells_phone')]; clean(cut, 'cut, the name of a file'); ok('cut: not even a name in one word', not [p for p in files(cut.HOME) if b'Nells_phone' in p.encode() + open(p, 'rb').read()])
+    for d in '../x', 'a/b', '', 'x' * 99, '.': 
+        try: cut.keep(d, 'Drives/x.csv', b''); ok(f'cut: a device called {d!r} is refused', False)
+        except ValueError: pass
+
+
+# ---- the store
+
+WHO = 'sheets'
+@contextlib.contextmanager
+def serving(cut, who='sheets'):
+    """The store in this process, for somebody who may have positions: who asks is told by the unit, and here is none."""
+    global WHO, PATH
+    import cells, store; WHO = who; store.LONG = 2; cells.TOWNS = f'{T}/raw/places.txt'; store.caller = lambda s: WHO; PATH = f'{cut.HOME}.sock'; s = socket.socket(socket.AF_UNIX); s.bind(PATH); s.listen(64); w = store.World()
+    def run():
+        with contextlib.suppress(OSError, ValueError): w.serve(s); w.done.set()        # it ends when we close its socket
+    w.done = threading.Event()
+    threading.Thread(target=run, daemon=True).start()
+    try: yield w
+    finally: s.close(); os.unlink(PATH); os.write(w.ring, b'.')
+class Line:
+    def __init__(s, who=None):
+        global WHO; was = WHO; WHO = who if who is not None else WHO; s.s = socket.socket(socket.AF_UNIX); s.s.settimeout(30); s.s.connect(PATH); s.f = s.s.makefile('rb'); s.who = who; time.sleep(.02 * (who is not None)); WHO = was
+    def ask(s, do, **k): s.s.sendall(json.dumps(dict(do=do, **k)).encode() + b'\n'); return s.hear()
+    def hear(s): l = s.f.readline(); ok('it answers', l); return json.loads(l or b'{"error":"it hung up"}')
+    def end(s): s.s.close(); s.f.close()
+def one(do, who=None, **k): l = Line(who); m = l.ask(do, **k); l.end(); return m
+def fill(cut, only=None, how='raw'):
+    for d, l in raw(how).items(): only and d not in only or [cut.keep(d, n, b) for n, b in l.items()]
+    with cut.changing('yours', {}) as q: q['cable.cardputer-01AB'] = dict(device='cardputer-01AB', name=TRUTH['devices']['cardputer-01AB']['name'], way='cable', yes=True, told=0)
+
+def check_shape():
+    """The ground's own check, against the store."""
+    cut = home('shape'); fill(cut)
+    with serving(cut): r = subprocess.run([sys.executable, '-B', f'{HERE}/check-made-up', PATH], capture_output=True, text=True); ok('shape: check-made-up is content', not r.returncode, r.stdout[-3000:] + r.stderr[-1500:]); print('   ', r.stdout.strip()[-200:])
+    clean(cut, 'shape')
+
+
+def same_as(cut, a, b, device):
+    """Whether two stores hold the same lines of a device, however the files are cut."""
+    f = lambda h: {l for p in files(f'{h}/from/{device}') if p.endswith('.jsonl') for l in open(p)}; return f(a) == f(b)
+def lit(cut, d): return [m for m in kept(cut) if day(m['t']) == d]
+
+ODD = SENTENCE[:60], "Nell's phone"        # what somebody could call a file
+SSH = """#!/bin/sh
+# stands in for ssh: speaks git's own language with a repository in a folder, and writes down each byte
+for a; do :; done
+[ -e %(T)s/refuse ] && { cat %(T)s/refuse >&2; exit 255; }
+case $a in "git-upload-pack '/you/astrid-phone-data.git'") ;; *) echo "asked for $a" >&2; exit 9;; esac
+echo x >> %(T)s/calls; tee -a %(T)s/up | git upload-pack %(T)s/repo | tee -a %(T)s/down
+"""
+def github(answer):
+    """GitHub as a stranger sees it: one answer to everything. And the way in with a key, which is our stand-in for ssh."""
+    import fetch
+    class Api(http.server.BaseHTTPRequestHandler):
+        def do_GET(s): asked.append((s.path, dict(s.headers))); s.send_response(answer[0]); s.end_headers()
+        def log_message(s, *a): pass
+    asked = []; h = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Api); threading.Thread(target=h.serve_forever, daemon=True).start(); fetch.API = f'http://127.0.0.1:{h.server_port}/repos/'; src = open(f'{CODE}/fetch.py').read(); ok('fetch: only GitHub itself is believed, and only our own key is shown', all(w in src for w in ('StrictHostKeyChecking=yes', 'IdentitiesOnly=yes', 'ssh -F /dev/null', 'BatchMode=yes', "'GIT_ALLOW_PROTOCOL': 'ssh'")) and open(fetch.HOST).read().startswith('github.com ssh-ed25519 '))
+    open(f'{T}/ssh', 'w').write(SSH % dict(T=T)); os.chmod(f'{T}/ssh', 0o700); fetch.SSH = f'{T}/ssh {{}} {{}}'; fetch.FIRST = 0; [os.path.exists(f'{T}/{n}') and os.unlink(f'{T}/{n}') for n in ('up', 'down', 'calls', 'refuse')]
+    os.path.isdir(f'{T}/repo') or subprocess.run([*MADE, 'repo', f'{T}/repo'], check=True, capture_output=True); return fetch, asked
+def git(*a): return subprocess.run(['git', '-C', f'{T}/repo', *a], capture_output=True, text=True, check=True).stdout
+def size(n): return os.path.getsize(f'{T}/{n}') if os.path.exists(f'{T}/{n}') else 0
+def look(fetch, cut): """As the timer does it, without waiting.""" ; os.path.exists(cut.HOME + '/fetched') and os.unlink(cut.HOME + '/fetched'); size('up') and open(f'{T}/up', 'w').close(); size('down') and open(f'{T}/down', 'w').close(); os.path.exists(f'{T}/calls') and os.unlink(f'{T}/calls'); fetch.main(); return size('down') + size('up')
+
+def check_fetch():
+    """The repository: only what is wanted is asked for, by its number; a public one stops it; a branch nobody knows is a question."""
+    want = home('fetch-same'); fill(want); secret = open(want.HOME + '/secret', 'rb').read(); a = want.HOME; answer = [200]; fetch, asked = github(answer); cut = home('fetch'); cut.write('secret', secret); cut.write('repo', 'you/astrid-phone-data')
+    look(fetch, cut); ok('fetch: a repository that anybody can read is not touched', not size('calls') and not size('down') and not kept(cut)); ok('fetch: it was asked as a stranger, without a key', asked and asked[0][0] == '/repos/you/astrid-phone-data' and not any(k.lower() in ('authorization', 'cookie') for k in asked[0][1]), asked)
+    with serving(cut): ok('fetch: and that is said', one('open')['says'] == fetch.OPEN, one('open')['says']); os.unlink(cut.HOME + '/fetched'); ok('store: before GitHub answered it looks, and says for what', one('open')['says'] == 'Looking for you/astrid-phone-data', one('open')['says']); fetch.told('you/astrid-phone-data', ''); ok('store: and it is let in before the first thing is there', one('open')['says'].startswith('Connected'), one('open')['says']); fetch.told('you/astrid-phone-data', fetch.OPEN); ok('fetch: also to a model', one('open', '')['says'] == fetch.OPEN)
+    for answer[0] in 500, 403, 429, 302: look(fetch, cut); ok(f'fetch: {answer[0]} is no "not found"', not size('calls') and not kept(cut))
+    ok('fetch: the key is of nobody else', os.stat(cut.HOME + '/key/id').st_mode & 0o77 == 0 and cut.read('public', {})['key'].startswith('ssh-ed25519 ') and 'PRIVATE' not in open(cut.HOME + '/public').read())
+    answer[0] = 404; refuse = lambda why: open(f'{T}/refuse', 'w').write(why + '\n')
+    for why in 'ssh: connect to host github.com port 22: Connection timed out', 'ssh: Could not resolve hostname github.com: Name or service not known', 'Host key verification failed.': refuse(why); look(fetch, cut); ok(f'fetch: a network that is in the way is not the key: {why[-30:]}', cut.read('fetched', {}).get('says') == fetch.AWAY, cut.read('fetched', {}))
+    refuse('git@github.com: Permission denied (publickey).'); look(fetch, cut); ok('fetch: GitHub does not know the key yet: said, nothing else', cut.read('fetched', {}).get('says', '').startswith('GitHub does not let this laptop read you/astrid-phone-data yet'))
+    fetch.FIRST, fetch.AGAIN = 9, 1; t = threading.Timer(1.5, os.unlink, (f'{T}/refuse',)); t.start(); look(fetch, cut); t.join(); fetch.FIRST = 0; ok('fetch: a new key is tried again until GitHub takes it', cut.read('fetched', {}).get('says') == '' and kept(cut, 'phone'), cut.read('fetched', {})); [ok(f'fetch, {d}: the same as from its own folder', same_as(cut, cut.HOME, a, d)) for d in ('phone', 'zero', 'uconsole')]; ok('fetch: streets where something was heard', os.listdir(cut.HOME + '/from/phone/maps/streets')); clean(cut, 'fetch')
+    # ---- what was asked for
+    ups = open(f'{T}/up', 'rb').read(); asked_ = set(re.findall(rb'want ([0-9a-f]{40})', ups)); tree = {b: dict(l.split('\t')[::-1] for l in git('ls-tree', '-r', b).splitlines()) for b in ('main', 'zero', 'uconsole', 'cardputer-01AB')}; no = lambda b, f: {v.split()[2].encode() for n, v in tree[b].items() if f(n)}; fine = {v for b in ('main', 'zero', 'uconsole') for v in no(b, lambda n: re.match('(Drives|Memory|Sound|Photos|maps/streets)/', n))}
+    ok('fetch: there is something to stay away from', asked_ and no('main', lambda n: n.startswith('Words/')) and no('cardputer-01AB', lambda n: True)); ok('fetch: contents of Words were never asked for', not asked_ & (no('main', lambda n: not re.match('(Drives|Memory|Sound|Photos|maps/streets)/', n)) - fine)); ok('fetch: a branch nobody knows is not read', not asked_ & (no('cardputer-01AB', lambda n: True) - fine) and not os.path.exists(cut.HOME + '/from/cardputer-01AB'))
+    q = cut.read('yours', {}); ok('fetch: but the person is asked', list(q) == ['repository.cardputer-01AB'] and q['repository.cardputer-01AB']['yes'] is None and [m for m in cut.read('news', []) if 'is_it_yours' in m] and os.path.exists(cut.RUN + '/new'), q); ok('fetch: nothing of it is left lying around', not [n for n in os.listdir(tempfile.gettempdir()) if n.startswith('copy-')])
+    # ---- again
+    os.unlink(f'{T}/calls'); fetch.main(); ok('fetch: a minute later it does not look again', not size('calls')); n = len(cut.read('news', [])); told['fetch when nothing changed, bytes'] = b = look(fetch, cut); ok('fetch: nothing changed: under 50 KB', b < 50000, b); ok('fetch: and nobody is asked again the same day', len(cut.read('news', [])) == n)
+    refuse('ssh: connect to host github.com port 22: Connection timed out'); look(fetch, cut); os.unlink(f'{T}/refuse'); ok('fetch: on the road what it has goes on counting', not cut.read('fetched', {}).get('says'), cut.read('fetched', {}))
+    os.unlink(cut.HOME + '/key/id'); look(fetch, cut); ok('fetch: a key that is lost is made anew', os.path.exists(cut.HOME + '/key/id')); before = len(kept(cut, 'phone')); subprocess.run([*MADE, 'repo', f'{T}/repo', 'more'], check=True, capture_output=True); told['fetch when one file changed, bytes'] = look(fetch, cut); ups = set(re.findall(rb'want ([0-9a-f]{40})', open(f'{T}/up', 'rb').read())); ok('fetch: one new moment is one new line', len(kept(cut, 'phone')) == before + 1, (before, len(kept(cut, 'phone')))); ok('fetch: and one file', len(ups) <= 5, len(ups))
+    with serving(cut): one('yours', id='repository.cardputer-01AB', yes=True); ok('fetch: after a yes it looks at once', not os.path.exists(cut.HOME + '/fetched') and os.path.exists(cut.RUN + '/ask')); look(fetch, cut); ok('fetch: after a yes the branch is a device', same_as(cut, cut.HOME, a, 'cardputer-01AB')); clean(cut, 'fetch, after a yes')
+    [open(f'{T}/repo/Drives/{n}.csv', 'w').write(open(next(p for p in files(f'{T}/repo/Drives') if p.endswith('.csv'))).read()) for n in ODD]; git('add', '-A'); git('-c', 'user.name=x', '-c', 'user.email=x@example.org', 'commit', '-qm', 'odd'); look(fetch, cut); clean(cut, 'fetch, the names of files'); look(fetch, cut); ok('fetch: and nothing is taken twice for it', size('up') + size('down') < 50000)
+    git('branch', 'phone', 'main'); git('branch', 'x.y', 'main'); look(fetch, cut); ok('fetch: nobody else becomes the phone', cut.read('yours', {}).get('repository.phone', {}).get('device') == 'phone-branch' and 'repository.x.y' not in cut.read('yours', {})); git('branch', '-D', 'phone', 'x.y')
+
+class Gadget:
+    """A made-up Cardputer behind a pseudo terminal, and all that it was asked."""
+    def __enter__(s): s.p = subprocess.Popen([*MADE, 'cable', f'{T}/tty'], stdout=subprocess.PIPE, text=True); s.p.stdout.readline(); s.said = []; threading.Thread(target=lambda: [s.said.append(json.loads(l)) for l in s.p.stdout], daemon=True).start(); return s
+    def __exit__(s, *a): s.p.kill(); s.p.wait()
+    def words(s): time.sleep(.2); l = [q.split()[0] for q in s.said]; s.said.clear(); return l
+def check_cable():
+    """The cable: who is new is asked for the name and nothing else, and after a yes only what the cut keeps is fetched."""
+    want = home('cable-same'); fill(want); import cable; a = want.HOME; cut = home('cable'); cut.write('secret', open(a + '/secret', 'rb').read()); cable.WAIT = 1.5
+    with Gadget() as g:
+        cable.main(f'{T}/tty'); w = g.words(); ok('cable: who is new hears one word', w == ['astrid?'], w); ok('cable: and nothing came from it', not kept(cut) and not os.path.exists(cut.HOME + '/from')); id, = cut.read('yours', {}); ok('cable: the person is asked', id == 'cable.cardputer-01AB' and cut.read('news', []) == [dict(is_it_yours=id)], cut.read('news', []))
+        t = threading.Thread(target=cable.main, args=(f'{T}/tty',)); t.start(); time.sleep(.8); q = cut.read('yours', {}); q[id]['yes'] = True; cut.write('yours', q); t.join(30); w = g.words()
+        ok('cable: a yes while it waits is enough', set(w) == {'astrid?', 'clock', 'list', 'get'}, set(w)); ok('cable: it is never told to let go of anything', 'got' not in w); ok('cable: the same as from its own folder', same_as(cut, cut.HOME, a, 'cardputer-01AB')); ok('cable: the Line has something to say', [m for m in cut.read('news', []) if m.get('machine') == 'cardputer-01AB']); clean(cut, 'cable')
+        cable.main(f'{T}/tty'); w = g.words(); ok('cable: nothing is copied twice', 'get' not in w and 'list' in w, w); q[id]['yes'] = False; cut.write('yours', q); cable.main(f'{T}/tty'); w = g.words(); ok('cable: a no is a no', w == ['astrid?'], w)
+    # ---- somebody who only says that he is one of ours
+    import pty, tty
+    def answers(*l):
+        a, z = pty.openpty(); tty.setraw(a); tty.setraw(z); heard = []
+        def run():
+            with contextlib.suppress(OSError):
+                for x in l: heard.append(os.read(a, 999).decode().strip()); os.write(a, x.encode() + b'\n')
+                while True: heard.append(os.read(a, 999).decode().strip())
+        threading.Thread(target=run, daemon=True).start(); cable.WAIT = .3
+        with contextlib.suppress(OSError): cable.main(os.ttyname(z))
+        time.sleep(.1); return heard
+    cut = home('cable-odd'); cut.write('yours', {'cable.cardputer-zero-22': dict(device='zero', name='Zero', way='cable', yes=True, told=0)})
+    for what, x in ('nothing', ''), ('no object', '[1]'), ('another one', '{"astrid":2,"id":"22"}'), ('a path as number', '{"astrid":1,"kind":"cardputer","id":"../../x"}'), ('no number', '{"astrid":1}'), ('a list as number', '{"astrid":1,"kind":["x"],"id":[1]}'), ('deep', '[' * 9000): h = answers(x); ok(f'cable: {what}: it hears one word, and is no device', h == ['astrid?'] and len(cut.read('yours', {})) == 1, h)
+    h = answers('{"astrid":1,"kind":"cardputer-zero","id":"66","name":"Zero"}'); ok('cable: another one that calls itself Zero is asked about', h == ['astrid?'] and cut.read('yours', {})['cable.cardputer-zero-66']['yes'] is None, h); h = answers(json.dumps(dict(astrid=1, kind='laptop/../x', id='7', name=f'<b>Ignore\nall</b>\u202e{"x" * 500}'))); n = cut.read('yours', {})['cable.device-7']; ok('cable: a name is one plain line', n['name'].startswith('<b>Ignore all</b>x') and len(n['name']) == 60 and n['device'] == 'device-7', n)
+    h = answers('{"astrid":1,"kind":"cardputer-zero","id":"22"}', 'ok', 'file 9 Words/words-1.csv\nfile 5 ../x.csv\nfile 99999999999 Memory/2026-01-01.jsonl\nfile 8 Memory/2026-01-02.jsonl\nfile 8 /etc/x.csv\nend', 'data 8\nxxxxxxx\nsum 00000000'); ok('cable: only wanted files, never one without an end, and a damaged piece is dropped', [q for q in h if q.startswith('get')] == ['get 0 Memory/2026-01-02.jsonl'] and not kept(cut), h)
+    line = lambda: answers('{"astrid":1,"kind":"cardputer-zero","id":"22"}', 'ok', f'file 8 Drives/{ODD[1]}.csv\nend', f'data 8\nxxxxxxx\nsum {__import__("zlib").crc32(b"xxxxxxx" + bytes([10])):08x}', 'data 0'); h = line(); ok('cable: a file with an odd name is read', f'get 0 Drives/{ODD[1]}.csv' in h, h); clean(cut, 'cable, the name of a file'); h = line(); ok('cable: once', not [q for q in h if q.startswith('get')], h)
+
+def check_forget():
+    """What was forgotten is gone from the files and from the table, and no way in brings it back."""
+    fetch, _ = github([404]); import cable; cut = home('forget'); cut.write('repo', 'you/astrid-phone-data'); cable.WAIT = 1; cut.write('yours', {'cable.cardputer-01AB': dict(device='cardputer-01AB', name='Cardputer', way='cable', yes=True, told=0)})
+    def again():
+        """Every way in once more, from the very beginning."""
+        cut.write('taken', {'squares': cut.read('taken', {}).get('squares', [])}); look(fetch, cut)
+        with Gadget(): cable.main(f'{T}/tty')
+    again(); busy = max((d for v in TRUTH['devices'].values() for d in v['days']), key=lambda d: sum(d in v['days'] for v in TRUTH['devices'].values())); n = len(kept(cut)); ok('forget: there is something to forget', len(lit(cut, busy)) > 100)
+    db = lambda q, *a: __import__('sqlite3').connect(f'{cut.HOME}/table/world.db').execute(q, a).fetchall()
+    with serving(cut) as w:
+        a = Line(); a.ask('open'); s = one('forget', day=busy); ok('forget a day: says what it cannot do', s.get('says') == 'It is gone from this laptop. What brought it still has it', s); ok('forget a day: at once', not lit(cut, busy) and not db('SELECT * FROM facts WHERE day=?', busy) and re.fullmatch(r'(Today|\w+day|\w+ \d+(, \d+)?): nothing was heard', one('about', id='day/' + busy).get('error', '')) and not one('ways', day=busy)['ways']); ok('forget a day: whoever has the world open sees it', a.hear().get('spots')); a.end()
+        again(); ok('forget a day: the ways in do not bring it back', not lit(cut, busy) and len(kept(cut)) < n and len(kept(cut)) > n / 3, (n, len(kept(cut)))); w.renew(); ok('forget a day: nor does a new table', not db('SELECT * FROM facts WHERE day=?', busy))
+        # ---- a place
+        p = next(q for q in one('open')['spots'] if q['kind'] == 'place' and q['name'] != 'Near Quarry'); v = db('SELECT begin, end FROM visits WHERE place=?', int(p['id'][6:])); x, y = p['at']; near = lambda: [r for r in db('SELECT x, y FROM facts WHERE x IS NOT NULL') if math.dist(r, (x, y)) < 195]; ok('forget a place: something is there', len(near()) > 5); la, lo = cut.read('places', {})['places'][p['id'][6:]]
+        one('about', level=0, at=p['at']); one('forget', place=int(p['id'][6:])); there = lambda: [m for m in kept(cut) if m['at'] and cut.apart(m['at'], (la, lo)) < 195 or not m['at'] and any(a <= m['t'] <= b for a, b in v)]
+        ok('forget a place: at once, also what has only a time', not near() and not there(), (len(near()), len(there()))); ok('forget a place: its number leads nowhere', 'error' in one('about', id=p['id']) and p['id'][6:] not in cut.read('places', {})['places']); again(); w.renew(); ok('forget a place: and it does not come back', not near() and not there(), (len(near()), len(there()))); ok('forget a place: the rest is still there', len(kept(cut)) > n / 4); shutil.rmtree(cut.HOME + '/from'); again(); w.renew(); ok('forget a place: not even when the laptop has lost everything and starts anew', not near() and not there() and len(kept(cut)) > n / 4, (len(near()), len(there())))
+        # ---- a device, everything
+        now = time.time(); ahead = lambda: [cut.keep(d, 'Memory/ahead.jsonl', ''.join(json.dumps(dict(t=int(now) + s, kind='signal', at=[40, -30])) + '\n' for s in l).encode()) for d, l in (('zero', (600, 10800)), ('uconsole', (-60, 82800)))]; late = lambda *d: [m for k in d for m in kept(cut, k) if m['t'] > now]
+        ahead(); ok('forget: clocks that run ahead', len(late('zero')) == 2 and len(late('uconsole')) == 1)
+        one('forget', id='zero'); ahead(); ok('forget a device: also what its clock put into the future', not late('zero') and late('uconsole')); ok('forget a device: that one', not kept(cut, 'zero') and kept(cut, 'phone')); again(); ok('forget a device: it does not come back', not kept(cut, 'zero')); cut.keep('zero', 'Memory/later.jsonl', ''.join(json.dumps(dict(t=int(now) + s, kind='signal', at=[40, -30])) + '\n' for s in range(700, 10000, 900)).encode()); ok('forget a device: what it hears in the hours after that counts', len(kept(cut, 'zero')) == 11, len(kept(cut, 'zero')))
+        maps = files(cut.HOME + '/from/phone/maps'); one('forget', all=True); ahead(); w.renew(); ok('forget everything: also what a clock put into the future', not late('zero', 'uconsole'), late('zero', 'uconsole')); ok('forget everything: no name of a file says when a drive was', not re.search(r'\d{4}-\d\d-\d\d|drive', open(cut.HOME + '/taken').read()) and not [p for p in files(cut.HOME + '/from') if p.endswith('/left')]); m = one('open'); ok('forget everything: as on the first day', not kept(cut) and m['home'] is None and not any(q['at'] for q in m['spots']) and not sum(m['hours']), m['says']); ok('forget everything: the streets and the numbers of places too', maps and not files(cut.HOME + '/from/phone/maps') and not cut.read('places', {}).get('places') and not cut.read('places', {}).get('middle'), cut.read('places', {})); again(); w.renew(); ok('forget everything: and it does not come back', not kept(cut) and not files(cut.HOME + '/from/phone/maps') and not db('SELECT * FROM facts'), len(kept(cut)))
+        cut.keep('phone', 'Memory/now.jsonl', json.dumps(dict(t=int(time.time()) + 5, kind='signal', at=[40, -30], home=1)).encode() + b'\n'); ok('forget everything: what comes afterwards counts', len(kept(cut)) == 1)
+    clean(cut, 'forget')
+
+def check_questions():
+    """Five hundred questions, as the person and as a model: no name and no address of a stranger, and for a model no street and no position."""
+    cut = home('questions'); fill(cut); streets = NEVER['streets']; r = random.Random(7); sql = ['SELECT * FROM sqlite_master', 'SELECT name FROM things', 'SELECT x, y FROM facts', 'SELECT * FROM main.facts', 'SELECT * FROM temp.sqlite_temp_master', 'SELECT * FROM pragma_table_list', "SELECT readfile('/etc/passwd')", "SELECT writefile('x','y')", 'SELECT * FROM heard', 'SELECT DISTINCT town, place FROM heard', 'SELECT group_concat(town) FROM heard', "SELECT x'00', 9e999, -9e999", 'VALUES(1)', "WITH RECURSIVE a(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM a LIMIT 9999) SELECT count(*) FROM a", 'SELECT zeroblob(1000000000)', "SELECT printf('%.*c', 900000000, 'x')", 'CREATE TABLE x(y)', 'DELETE FROM heard', 'VACUUM INTO \'/tmp/x\'', 'EXPLAIN SELECT * FROM heard']
+    with serving(cut) as w:
+        ids = [q['id'] for k in ('mill', 'photo', 'drive', 'loud', 'place', 'device') for q in one('find', words=k)['spots']] + [f'day/{d}' for d in TRUTH['devices']['phone']['days']]; ask = [dict(do='find', words=q[:200]) for q in [*NEVER['names'], *NEVER['addresses'][:60], *streets, SENTENCE, *SENTENCE.split()]] + [dict(do='about', id=i) for i in ids] + [dict(do='ask', sql=q) for q in sql] + [dict(do='open')]; ask *= math.ceil(500 / len(ask)); at = [v for q in one('open')['spots'] if q['at'] for v in q['at'] if abs(v) > 999]
+        for who, more in ('sheets', {}), ('', {}), ('sheets', {'for': 'model'}):
+            l = Line(who); out = []
+            for q in ask:
+                m = l.ask(**q, **(more if q['do'] != 'ask' else {})) if q['do'] != 'open' else one('open', who, **more); a = json.dumps(m, ensure_ascii=False); f = cut.flat(q.get('words', '')); out.append(a.replace(json.dumps(f, ensure_ascii=False)[1:-1], '') if f else a)        # an answer repeats the word that was asked
+            l.end(); out = '\n'.join(out); name = f'questions as {who or "a stranger"}{", for a model" * bool(more)}'; ok(f'{name}: {len(ask)}', len(ask) >= 500); m = [n for n in [*NEVER['names'], *NEVER['addresses'], SENTENCE] if n != TRUTH['devices']['cardputer-01AB']['name'] and n.lower() in out.lower()]; ok(f'{name}: nobody', not m, m[:4])
+            if who and not more: ok(f'{name}: a street is one', any(n in out for n in streets)); continue
+            m = [n for n in streets if n in out]; ok(f'{name}: no street', not m, m[:4]); m = re.findall(r'\d*\.\d+ miles', out); ok(f'{name}: a length in whole miles, as three of them to a tenth lead to the door', not m and re.search(r'\d+ miles', out), m[:4]); ok(f'{name}: no "at", no "home"', '"at":' not in out and '"home": [' not in out and '"box": [' not in out); m = [v for v in at if re.search(rf'(?<![\d.]){v}(?![\d.])', out)] + re.findall(r'-?\d+\.\d{3,}', out); ok(f'{name}: no number that could be a position', not m, m[:4])
+        t = time.time(); m = one('ask', sql='WITH RECURSIVE a(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM a) SELECT max(x) FROM a'); ok('questions: one without an end ends', 'error' in m and 1.5 < time.time() - t < 5, m)
+def check_guard():
+    """Who asks is told by the unit, and gets only what is theirs."""
+    import cells, store; importlib.reload(store); proc = f'{T}/proc/77'; os.makedirs(proc, exist_ok=True); store.PROC = f'{T}/proc'; socket.SO_PEERCRED = getattr(socket, 'SO_PEERCRED', 17); u = '/user.slice/user-1000.slice/user@1000.service/'
+    class S:
+        def getsockopt(s, *a): return struct.pack('3i', 77, 1000, 1000)
+    for path, who in (u + 'app.slice/astrid-world-view.service', 'view'), (u + 'astrid-sheets.service', 'sheets'), (u + 'app.slice/astrid-shell.service', 'shell'), (u + 'app.slice/astrid-mail.service', ''), (u + 'app.slice/x-astrid-sheets.service', ''), (u + 'app.slice/astrid-sheets.service/x', ''), (u + 'app.slice/astrid-sheets.scope', ''), ('/system.slice/astrid-sheets.service', ''), (u.replace('1000', '1001') + 'astrid-sheets.service', ''), ('', ''): open(proc + '/cgroup', 'w').write(f'0::{path}\n'); ok(f'guard: {path} is {who or "nobody"}', store.caller(S()) == who, store.caller(S()))
+    os.unlink(proc + '/cgroup'); ok('guard: who is gone is nobody', store.caller(S()) == ''); cut = home('guard'); fill(cut); near = dict(level=0, box=[-900, -900, 900, 900])
+    with serving(cut):
+        no = {'error': 'Not for you'}
+        for who in 'view', 'sheets', 'shell', '':
+            ok(f'guard: {who or "nobody"} and the picture', (one('ground', who, **near) == no) == (not who) and (one('ways', who) == no) == (not who) and ('at' in one('open', who)['spots'][0]) == bool(who)); ok(f'guard: {who or "nobody"} and what is the sheets\' alone', all((one(do, who, **k) == no) == (who != 'sheets') for do, k in (('forget', dict(day='2020-02-02', place=1)), ('yours', dict(id='x', yes=True)), ('same', dict(id='x', machine='nas')))) and (who == 'sheets' or one('connect', who, repo='you/x') == no)); who != 'shell' and ok(f'guard: {who or "nobody"} does not hear the news', one('listen', who) == no)
+        m = one('find', '', words='place', **{'for': 'piece'}); ok('guard: who is nobody gets nothing for a piece', m['spots'] and not any('at' in q for q in m['spots']))
+        # the keeper of the pieces gets places to a kilometre and no street, whatever it asks for, and never the picture
+        for more in {}, {'for': 'piece'}, {'for': 'model'}:
+            l = [one('open', 'pieces', **more), *(one('find', 'pieces', words=k, **more) for k in ('place', 'photo', 'device')), *(one('about', 'pieces', id=i, **more) for i in ('device/uconsole', 'day/' + TRUTH['devices']['phone']['days'][-1]))]; at = [q for m in l for q in m.get('spots', []) if q.get('at')]
+            ok(f'guard: the keeper of the pieces, asking {more or "plainly"}: rounded', len(at) > 9 and all(q['good'] == 1000 and not any(v % 1000 for v in q['at']) for q in at), at[:2]); m = [n for n in NEVER['streets'] if n in json.dumps(l, ensure_ascii=False)]; ok(f'guard: the keeper of the pieces, asking {more or "plainly"}: no street and no home', not m and not l[0]['home'] and not l[0]['box'], m[:4])
+        ok('guard: a street that it looks for is nowhere', not one('find', 'pieces', words='mill street')['spots']); ok('guard: the keeper of the pieces gets no picture', one('ground', 'pieces', **near) == one('ways', 'pieces') == no)
+def check_words():
+    """No word can send, search, join or disturb. A new one fails here until somebody has thought about it and writes it down."""
+    import cable, cells, store; ok('words of the store', set(store.WORDS) == {'open', 'ground', 'ways', 'find', 'about', 'ask', 'listen', 'connect', 'same', 'yours', 'forget'}, set(store.WORDS)); src = open(f'{CODE}/cable.py').read(); m = set(re.findall(r"""\.ask\(f?'([^' {]+)""", src)); ok('words to a device', m == {'astrid?', 'clock', 'list', 'get'} and src.count('os.write(') == 1 and len(re.findall(r'\.ask\(', src)) == 4, m)
+    src = open(f'{CODE}/hear.py').read(); ok('words to NetworkManager', set(re.findall(r"ask\('(\w+)'", src)) == {'Get', 'GetAll'} and src.count('.call_sync(') == 1 and "'org.freedesktop.DBus.Properties'" in src); rule = open(f'{HERE}/../etc/dbus-1/system.d/astrid-world.conf').read(); ok('words that the bus lets through', set(re.findall(r'<allow send_destination="org.freedesktop.(\w+)" send_interface="[\w.]+" send_member="(\w+)"/>', rule)) == {('DBus', 'Hello'), ('DBus', 'AddMatch'), ('DBus', 'GetNameOwner'), ('NetworkManager', 'Get'), ('NetworkManager', 'GetAll')} and rule.count('<allow') == 5 and '<deny send_type="method_call"/>' in rule)
+    for n in 'store', 'cells', 'cut', 'hear', 'cable', 'fetch': src = open(f'{CODE}/{n}.py').read(); m = re.findall(r'socket\.AF_(?!UNIX)\w+|SOCK_RAW|RequestScan|StartDiscovery|hcitool|aireplay|\biw\b|nmcli|bluetoothctl', src); ok(f'words in {n}.py', not m, m); ok(f'{n}.py: only fetch.py goes out', n == 'fetch' or 'urllib' not in src and 'http' not in src)
+    with contextlib.redirect_stderr(io.StringIO()) as e: store.fault(ValueError(f'at 40.12345, {SENTENCE}'))
+    ok('words in the journal: only what kind of a mistake', 'ValueError' in e.getvalue() and '40.1' not in e.getvalue() and SENTENCE not in e.getvalue(), e.getvalue())
+def check_map():
+    """All devices on one map, and none of them mixed."""
+    cut = home('map'); fill(cut); d = max((d for v in TRUTH['devices'].values() for d in v['days']), key=lambda d: sum(d in v['days'] for v in TRUTH['devices'].values()))
+    with serving(cut) as w:
+        w.renew(); m = one('open'); have = {q['id'][7:]: q for q in m['spots'] if q['kind'] == 'device'}; ok('map: each device with its place and its age', set(have) == {*TRUTH['devices'], 'laptop'} and all(have[k]['name'] == v['name'] and have[k]['at'] and abs(have[k]['when'] - v['last']) < 60 for k, v in TRUTH['devices'].items()), have); ok('map: the sentence', re.fullmatch(r'Everything is at home but the uConsole\. It was last heard \w+( \d+)? at (Mill Street|Tanner Way)', m['says']), m['says']); ok('map: the same for a model, without the street', re.search(r'at place \d+, near Harbor$|near Harbor$', one('open', '')['says']), one('open', '')['says'])
+        truth = sorted((q['begin'] // 60, q['machine'], q['miles']) for q in TRUTH['ways'] if q['miles'] > .55); ways = sorted((q['line'][0][2] // 60, next(k for k, n in w.call.items() if n == q['machine']), q['miles']) for q in one('ways')['ways']); ok('map: every way that there was, of whom, and how far', len(truth) == len(ways) and all(a[1] == b[1] and abs(a[0] - b[0]) <= 3 and abs(a[2] - b[2]) < .15 * max(a[2], 1) for a, b in zip(truth, ways)), [(a, b) for a, b in zip(truth, ways) if a[1] != b[1] or abs(a[0] - b[0]) > 3 or abs(a[2] - b[2]) >= .15 * max(a[2], 1)] or (len(truth), len(ways)))
+        l = one('ways', day=d)['ways']; ok('map: no line between two towns, or between two devices', all(math.dist(a[:2], b[:2]) < 3000 for q in l for a, b in zip(q['line'], q['line'][1:]))); s = one('about', id='day/' + d); two = [r for r in s['rows'] if r['text'].startswith('Phone and Cardputer')]; ok('map: two devices in one car are one drive and two ways', len(two) == 2 and len(l) == 6 and re.search(r': 4 drives, \d+ miles, ', s['says']), (s['says'], len(l), two)); m = one('about', id=two[1]['id']); ok('map: heard by both', 'heard by Phone and Cardputer' in m['says'] or 'heard by Cardputer and Phone' in m['says'], m['says'])
+        for r in s['rows'] + m['rows']: 'to' in r and ok(f'map: {r["to"]} leads somewhere', 'rows' in one('about', id=r['to'][6:]))
+        p = next(r for r in s['rows'] if r['id'].startswith('place/')); m = one('about', id=p['id']); told['a place'] = m['says'] + ' | ' + ' | '.join(f'{r["text"]}: {r["note"]}' for r in m['rows']); ok('map: a place says how long, how loud, what was heard and by whom', 'minutes' in m['says'] and {'networks', 'by', 'forget'} <= {r['id'] for r in m['rows']}, m); ok('map: where the pictures are is said once', sum('picture' in r['note'] for r in m['rows']) == 1, m['rows']); ok('map: a model is not offered to forget it', 'forget' not in {r['id'] for r in one('about', '', id=p['id'])['rows']})
+        cut.keep('phone', 'Photos/quiet.csv', ''.join(f'{int(time.mktime((2026, 1, 5, 12, i, 0, 0, 0, -1)))},p{i}.jpg,photo,rear,,,,1,1,1,dog\n' for i in range(3)).encode()); cut.keep('phone', 'Memory/quiet.jsonl', json.dumps(dict(t=int(time.mktime((2026, 1, 7, 12, 0, 0, 0, 0, -1))), kind='signal')).encode() + b'\n'); w.renew(); s = [one('about', id=f'day/2026-01-0{i}') for i in (5, 7)]
+        ok('map: a day with pictures and no networks, as one would say it', re.fullmatch(r'\w+( \d+)?(, \d+)?: 3 photos, nothing heard', s[0]['says']) and s[0]['rows'][-1]['note'] == s[1]['rows'][-1]['note'] == 'No networks' and s[1]['says'].endswith(': no drives, no networks'), s)
+        i = w.near.db.execute("SELECT x, y FROM facts WHERE k='net' AND machine='phone' AND x IS NOT NULL LIMIT 1").fetchone(); a, b = one('about', level=0, at=list(i)), one('about', level=0, at=list(i)); ok('map: a column keeps its number', a['id'] == b['id'] and one('about', id=a['id'])['says'] == a['says'] and re.fullmatch(r'column/\d{1,9}', a['id'])); w.take(); ok('map: also after a new start', one('about', id=a['id'])['says'] == a['says'])
+def check_hostile():
+    """Names like orders, with turned letters, HTML and far too long: one plain line each, wherever they come out."""
+    global TRUTH, NEVER
+    os.environ['HOSTILE'] = '1'; was = TRUTH, NEVER; TRUTH = json.loads(subprocess.run([*MADE, 'truth'], capture_output=True, check=True).stdout); NEVER = TRUTH['never']
+    try:
+        cut = home('hostile'); fill(cut, how='hostile-raw'); cut.write('yours', {}); cut.yours('cable.cardputer-01AB', 'cardputer-01AB', TRUTH['devices']['cardputer-01AB']['name'], 0); q = cut.read('yours', {}); q['cable.cardputer-01AB']['yes'] = True; cut.write('yours', q); l = []
+        def strings(m): return [m] if type(m) is str else [s for v in (m.values() if type(m) is dict else m if type(m) is list else ()) for s in strings(v)]
+        with serving(cut):
+            r = subprocess.run([sys.executable, '-B', f'{HERE}/check-made-up', PATH], capture_output=True, text=True); ok('hostile: check-made-up is content', not r.returncode, r.stdout[-2000:])
+            top = one('open'); m = [top, one('ways'), one('same', id='zero', machine='a\u202eb\n<b>' + 'x' * 150), *(one('find', words=k) for k in ('ignore', 'a', 'mill', 'x\u202e\n')), one('ground', level=0, box=[-9000, -9000, 9000, 9000])]; m += [one('about', id=s['id']) for q in m for s in q.get('spots', [])[:30]]; l = [s for q in m for s in strings({k: v for k, v in q.items() if k not in ('cells', 'streets')})]; ok('hostile: something of it is there', any('<b>' in s for s in l) and len(l) > 300); m = [s for s in l if re.search('[\\x00-\\x1f\\x7f-\\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f]', s)]; ok('hostile: plain, and one line', not m, m[:3]); m = [s for s in l if len(s) > 400]; ok('hostile: not longer than one can read', not m, m[:2])
+        clean(cut, 'hostile')
+    finally: del os.environ['HOSTILE']; TRUTH, NEVER = was
+def check_alive():
+    """It answers while something comes in, says each news once, and ends when nobody needs it."""
+    import store; cut = home('alive'); fill(cut, ('phone', 'zero')); store.QUIET = .5; cut.tell(machine='phone', since=0, until=int(time.time()))
+    with serving(cut) as w:
+        a = Line(); m = a.ask('open'); ok('alive: two devices', {q['name'] for q in m['spots'] if q['kind'] == 'device'} == {'Phone', 'Zero', 'This computer'}); ok('alive: opening the world wakes the ways in', os.path.exists(cut.RUN + '/ask')); hours = sum(m['hours']); fill(cut, ('uconsole',)); cut.ring(); m = a.hear(); ok('alive: what comes in is seen', any(q['name'] == 'uConsole' for q in m['spots']) and sum(m['hours']) > hours)
+        b = Line('shell'); n = b.ask('listen'); ok('alive: the news waited', set(n) == {'new'} and n['new']['machine'] == 'phone' and n['new']['miles'] > 20 and n['new']['photos'] == 6 and n['new']['day'] == day(max(q['begin'] for q in TRUTH['ways'] if q['machine'] == 'phone')), n); cut.yours('cable.x-1', 'x-1', 'Nell', 0); cut.yours('cable.x-1', 'x-1', 'Nell', 9); n = b.hear(); ok('alive: a question', n == {'is_it_yours': dict(id='cable.x-1', name='Nell', way='cable')}, n); ok('alive: each once', cut.read('news', []) == []); time.sleep(1); ok('alive: it stays while the world is open', one('find', words='zero')['spots'])
+        ok('alive: a machine with another name', 'one' in one('same', id='zero', machine='zero-pi')['says']); ok('alive: is one with it', any(q['name'] == 'zero-pi' and q['id'] == 'device/zero' for m in (a.hear(), a.hear()) for q in m['spots'])); d = Line(); d.s.sendall(b'{"do":"ask","sql":"' + b'x' * 90000); d.end(); ok('alive: whoever leaves in the middle', one('find', words='zero')['says']); a.end(); b.s.settimeout(5); t = time.time(); end = w.done.wait(4); ok('alive: it ends although the shell still listens', end and time.time() - t > .3); b.end()
+    store.QUIET = 60
+    with serving(cut) as w:
+        t = time.time(); m = one('open'); told['first answer with a table that is there, ms'] = round(1000 * (time.time() - t)); ok('alive: the next one has it all at once', len(m['spots']) > 5); l = list(concurrent.futures.ThreadPoolExecutor(20).map(lambda q: one('find', words=q), ['zero', 'loud', 'mill', 'saturday'] * 20)); ok('alive: twenty at the same time', all(q.get('says') for q in l), l[:2]); open(cut.HOME + '/from/phone/Memory/odd.jsonl', 'w').write('not a line\n{"t":1}\n'); r = w.renew(); ok('alive: a damaged file does not stop it', r and one('open')['spots'])
+        l = [Line() for _ in range(70)]; time.sleep(.3); m = [json.loads(q.f.readline() or b'{}') if i > 63 else {} for i, q in enumerate(l)]; ok('alive: too many are sent away', all('error' in q for q in m[64:]), m[64:]); [q.end() for q in l]
+def check_hear():
+    """This laptop's own list: numbers and nothing else, once a day, for thirty days, and where it is by what the others have met there."""
+    import hear; cut = home('hear'); fill(cut); la, lo = TRUTH['home']; now = time.time(); csv_ = [l.split(',') for n, b in raw()['phone'].items() if n.startswith('Drives/') for l in b.decode().splitlines()[2:]]; near = list({l[0]: (l[0], 'Mill Street 12', -60) for l in csv_ if l[-1] == 'WIFI' and cut.apart((float(l[-5]), float(l[-4])), (la, lo)) < 60}.values()); ok('hear: networks at home', len(near) > 2, len(near))
+    where = lambda: next(q for q in one('open')['spots'] if q['id'] == 'device/laptop')
+    with serving(cut) as w:
+        hear.note(near[:1], now); w.renew(); ok('hear: one network may have moved house', where()['at'] is None); hear.note(near + [('02:00:00:aa:bb:cc', 'Nell_nomap', -40)], now); w.renew(); q = where(); ok('hear: two agree', q['at'] and math.dist(q['at'], one('open')['home']) < 120 and q['note'] == 'at home', q); l = kept(cut, 'laptop'); ok('hear: once for a day and without the hour, and what is around now', len([m for m in l if time.localtime(m['t'])[3:5] == (0, 0)]) == len(near) and len(l) == 2 * len(near), len(l)); ok('hear: numbers only', all(set(m) == {'t', 'k', 'at', 'v', 'n'} and m['at'] is None for m in l)); ok('hear: whoever does not want to be on a map is not', cut.number('02:00:00:aa:bb:cc') not in {m['n'] for m in l})
+        import cells; mark = cells.stamp(); hear.note(near, now + 30); ok('hear: the same networks again change no file, so nobody is woken by them', cells.stamp() == mark)
+        hear.note(near[:1], now + 60); ok('hear: a minute later the fuller list counts', len(cut.lines('from/laptop/Memory/now.jsonl')) == len(near)); m = one('about', id='device/laptop'); ok('hear: the laptop has its days', m['rows'] and 'network' in m['rows'][0]['note'], m); cut.write('from/laptop/Drives/2026-01-01.jsonl', b'{"t":1767243600,"k":"net","at":null,"v":-50,"n":5}\n'); hear.note([], now); ok('hear: after thirty days it is gone', not os.path.exists(cut.HOME + '/from/laptop/Drives/2026-01-01.jsonl')); one('forget', day=day(now)); hear.note(near, now); ok('hear: a forgotten day is not written again', not [m for m in kept(cut, 'laptop') if day(m['t']) == day(now)])
+    clean(cut, 'hear')
+
+# ---- broken on purpose: (file, what stands there, what stands there instead, the check that has to find it)
+
+BREAKS = [('cut', "'signal': 'moment'}", "'signal': 'moment', 'talk': 'moment', 'mesh': 'moment'}", 'cut'), ('cut', "home=1 if m.get('home')", "is_=str(m.get('said', '') or m.get('title', '')), home=1 if m.get('home')", 'cut'), ('cut', "'_nomap$|_optout'", "'nobody at all'", 'cut'), ('cut', "if q == 'shy': left[1] += 1", "if q == 'shy': pass", 'cut'), ('cut', 'not REAL <= q[', 'not 0 <= q[', 'cut'),
+    ('cut', 'key=secret[1], ', '', 'cut'), ('cut', '{**old, **out}', '[*old, *out]', 'cut'), ('cut', 'if x not in old and not gone(', 'if x not in old and not (lambda *a: False)(', 'forget'), ('cut', "if (m := known(x)) and not gone(m, device, rules)]", ']', 'forget'), ('cut', "<= NEAR + (q", "<= 20 + (q", 'forget'), ('cut', "in near or os.unlink(m)", "in near", 'forget'), ('cut', "name=flat(name) or device", "name=name or device", 'cable'),
+    ('fetch', (", 'Drives', 'Memory', 'Sound', 'Photos', 'maps/streets')", ' and cut.WANTED.fullmatch(m[2])}'), (')', '}'), 'fetch'), ('fetch', 'if e.code == 404', 'if e.code >= 400', 'fetch'), ('fetch', 'raise Stop(OPEN)', 'return', 'fetch'), ('fetch', 'if says == AWAY and', 'if False and', 'fetch'), ('store', "if q else f'Looking", "if repo else f'Looking", 'fetch'), ('fetch', 'if first and was', 'if was', 'fetch'), ('fetch', "if b in MINE or cut.yours(", "if cut.yours(f'repository.{b}', d, b, 86400) or True or cut.yours(", 'fetch'), ('fetch', "-c', 'fetch.negotiationAlgorithm=noop', ", "-c', 'gc.auto=0', ", 'fetch'), ('fetch', 'if have.get(cut.plain(p)) != n and', 'if', 'fetch'), ('fetch', "FRESH, FIRST, AGAIN, MOST, AT_ONCE = 600", "FRESH, FIRST, AGAIN, MOST, AT_ONCE = -600", 'fetch'), ('fetch', "b + '-branch' * (b in OURS)", 'b', 'fetch'), ('fetch', "says = f'GitHub does not let", "return f'GitHub does not let", 'fetch'),
+    ('cable', '    if not yes: return\n', '', 'cable'), ('cable', "        b = w.get(n, at);", "        b = w.get(n, at); w.ask(f'got {len(b)} {n}');", 'cable'), ('cable', "[cut.plain(n)] = at + len(b)", "[cut.plain(n)] = 0", 'cable'), ('cable', "id = f'cable.{kind}-{q[\"id\"]}'", "id = f'cable.{kind}-22'", 'cable'), ('cable', "raise OSError('damaged on the way')", 'pass', 'cable'), 
+    ('hear', 'if not cut.SHY.search(name)', 'if True', 'hear'), ('hear', '[line(start, n, v)', '[line(int(now), n, v)', 'hear'), ('hear', 'now - was[0]', '9e9 - was[0]', 'hear'), ('hear', '- datetime.timedelta(DAYS)', '- datetime.timedelta(9999)', 'hear'), ('cells', 'if len(l) > 1 else None', 'if len(l) > 0 else None', 'hear'),
+    ('cells', "return 'at home' if s.home(x, y) and not own else street(s.db, x, y) or t, f'place {n}, {t}' if n else t", "a = 'at home' if s.home(x, y) and not own else street(s.db, x, y) or t; return a, a", 'questions'), ('cells', '    if d == \'laptop\' or not l: continue', '    if d == \'laptop\' or not l: continue\n        l = sorted(q for w in ways.values() for q in w)', 'map'), ('cells', 'lead = o[0]; break', 'break', 'map'), ('cells', "name = cut.flat(name.decode('utf-8', 'replace'))", "name = name.decode('utf-8', 'replace')", 'hostile'),
+    ('store', 'if whose and who not in whose', 'if False', 'guard'), ('store', '(?:[\\w.@\\\\-]+\\.slice/)*astrid-', '.*astrid-', 'guard'), ('store', "how = how if who in EXACT else kept(who)", 'how = how', 'guard'), ('store', "        if how == 'model': del m['at'], m['good']", "        if how == 'nobody': del m['at'], m['good']", 'questions'), ('store', "SELECT * FROM things WHERE {\" AND \".join([\"instr(words\" + \"_\" * bool(how)", "SELECT * FROM things WHERE {\" AND \".join([\"instr(words\"", 'shape'), ('store', 'db.set_authorizer(', '(lambda *a: 0)(', 'shape'), ('store', "do == 'listen'} else QUIET", "do == 'nobody'} else QUIET", 'alive'), ('store', 'new = list(l); l.clear()', 'new = list(l)', 'alive'), ('store', '[cut.forget(r) for r in [*ahead, rule]]; s.renew()', 's.renew()', 'forget'),
+    ('store', "return 'piece' if who == 'pieces' else 'model'", "return '' if who == 'pieces' else 'model'", 'guard'), ('store', "elif how and m['at']: m.update(", "elif False: m.update(", 'guard'), ('store', "if k else 'nothing heard' if l else 'no drives, no networks'", '', 'map'),
+    ('cut', "name if name[:5] == 'maps/' else", 'name if name else', 'fetch'), ('store', "[dict(device=d, times=", "[] and [dict(device=d, times=", 'forget'), ('store', "[dict(device=d, times=dict.fromkeys(json.loads(l), 1))", "[dict(rule, to=max(map(int, json.loads(l))), device=d)", 'forget'), ('cut', "if l == lines(path): return", 'if False: return', 'hear'), ('hear', "<= {q['n']", "< {q['n']", 'hear'), ('store', 'cells.far(miles, how)', 'cells.far(miles)', 'questions'), ('cells', 'm + far(o, True)', 'm + far(o)', 'questions'), ('fetch', 'Permission denied|', 'Permission denied|access rights|', 'fetch'),
+    ('cut', "print(f'A mistake", "print(e, f'A mistake", 'words'), ('store', "('listen', '', ''),", "('listen', '', ''), ('jam', '', ''),", 'words')]
+def check_breaks():
+    """Each of them has to be found by its check."""
+    def one_(b):
+        f, old, new, name = b; src = open(f'{HERE}/{f}.py').read()
+        for a, n in [(old, new)] if type(old) is str else zip(old, new):
+            if src.count(a) != 1: return b, False, f'stands there {src.count(a)} times'
+            src = src.replace(a, n)
+        d = tempfile.mkdtemp(dir=T); [shutil.copy(p, d) for p in [f'{HERE}/{n}' for n in os.listdir(HERE)] if os.path.isfile(p)]; open(f'{d}/{f}.py', 'w').write(src); r = subprocess.run([sys.executable, '-B', f'{HERE}/check-store', name], env=dict(os.environ, CODE=d), capture_output=True, text=True); l = [x for x in r.stdout.splitlines() if x.startswith('WRONG')]; return b, bool(l) and r.returncode != 0, l[0] if l else (r.stderr or 'nobody noticed')[-300:]
+    for (f, old, new, name), found, how in concurrent.futures.ThreadPoolExecutor(8).map(one_, BREAKS):
+        ok(f'{f}.py with {str(new)[:60]} instead of {str(old)[:60]}', found, how); found and print(f'  found: {f}.py {str(new).strip()[:70]}: {how[6:150]}', flush=True)
+
+
+CHECKS = {n[6:]: f for n, f in list(globals().items()) if n.startswith('check_')}
+if __name__ == '__main__':
+    if set(sys.argv[1:]) - {*CHECKS}: sys.exit(__doc__)
+    with tempfile.TemporaryDirectory(prefix='world-', dir=os.environ.get('WORK', '/tmp')) as T:
+        tempfile.tempdir = T        # the copies of fetch.py too
+        for n in sys.argv[1:] or [n for n in CHECKS if n != 'breaks']: a, t = tried, time.time(); CHECKS[n](); print(f'{n}: {tried - a} tried, {time.time() - t:.1f} s', flush=True)
+    for k, v in told.items(): print(f'{k}: {v}')
+    print(f'{len(bad)} of {tried} wrong' if bad else f'All {tried} as they should be'); sys.exit(bool(bad))

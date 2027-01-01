@@ -1,0 +1,3 @@
+# piece 1
+# says root: the page is missing: --- page and then the html
+root = Box("x")

@@ -1,0 +1,9 @@
+# piece 1
+root = Card("Wi-Fi or the site", [where, a, b, c])
+where = Field("Site", "site", "example.org")
+r = Source("reach", {host: "router"}, 10)
+a = State("Wi-Fi to the router", r.ok, "Fine", "No answer")
+i = Source("reach", {host: "internet"}, 10)
+b = State("Internet", i.ok, "Fine", "Not reached")
+s = Source("reach", {host: where}, 10)
+c = State("The site", s.ok, "Answers", "Does not answer")

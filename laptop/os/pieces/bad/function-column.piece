@@ -1,0 +1,5 @@
+# piece 1
+# says a: p.rows have no price, they have name, use, memory, down, up, process
+root = Card("x", [a])
+p = Source("programs", {by: "net"})
+a = Stat("S", @Sum(p.rows, "price"))

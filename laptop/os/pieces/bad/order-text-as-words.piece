@@ -1,0 +1,5 @@
+# piece 1
+# says a: words has to be written out by you
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Button("E", Do("ask", {words: f.text}))

@@ -1,0 +1,5 @@
+# piece 1
+# says w: address may not lead into this computer or this network
+root = Card("x", [a])
+a = Stat("x", w.value)
+w = Source("web", {address: "https://nas.local/x", pick: "a"})

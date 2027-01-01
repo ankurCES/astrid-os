@@ -1,0 +1,74 @@
+#!/usr/bin/python3
+"""Changes to this computer. Each one is shown first and needs Super+Y, held for one second on the computer's own keyboard.
+
+os-sys install NAME...      programs from Arch's own repositories        os-sys remove NAME...
+os-sys app ID               a program from Flathub, such as org.blender.Blender          os-sys app-remove ID
+os-sys update               everything, to the newest versions
+os-sys service VERB NAME    start stop restart enable disable            bluetooth cups docker podman sshd tailscaled avahi-daemon
+os-sys hostname NAME        os-sys timezone ZONE                         such as America/Chicago
+os-sys states               what one can go back to                      os-sys keep NAME        os-sys goback NAME
+os-sys door open|close      a page on which your own devices can look at this laptop. Closing asks nothing
+os-sys let-in [ask] [work]  lets in the device that asks right now; ask: it may ask Astrid too, work: it may type and click here
+os-sys may NAME [ask] [work]   all that it may do from now on besides looking. Less asks nothing            os-sys let-go NAME          puts it out for good
+
+Ends with 0: allowed and done, 1: did not work, 2: wrong use, 3: refused, 4: nobody was there to answer"""
+import json, os, select, socket, sys, termios, time, tty
+
+SOCK, ASKS, GUESTS = '/run/astrid/root.sock', '/run/astrid/door/who.json', '/home/.astrid-guests/guests.json'
+ARGS = dict(update=[], service=['verb', 'name'], hostname=['name'], timezone=['zone'], keep=['name'], goback=['name'], app=['id'], states=[]) | {'app-remove': ['id']}
+
+def read(path, else_):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return else_
+
+def deaf():
+    "The held Y is typed into this terminal as well, and would be the beginning of the next command. Until what this returns is called, the terminal shows and keeps nothing"
+    try:
+        if os.tcgetpgrp(0) != os.getpgrp(): return lambda: None        # in the background
+    except OSError: return lambda: None        # no terminal
+    was = tty.setcbreak(0)
+    def hear():
+        while select.select([0], [], [], .2)[0] and os.read(0, 4096): pass        # until it is let go
+        termios.tcsetattr(0, termios.TCSAFLUSH, was)
+    return hear
+
+def may(words): return {w: w in words for w in ('ask', 'work')} if len(set(words)) == len(words) and set(words) <= {'ask', 'work'} else None
+def main(what='', *rest):
+    if what in ('install', 'remove') and rest: args = {'names': list(rest)}
+    elif what in ARGS and len(rest) == len(ARGS[what]): args = dict(zip(ARGS[what], rest))
+    elif what == 'door' and rest in (('open',), ('close',)): args = {'open': rest[0] == 'open'}
+    elif what == 'let-in' and may(rest): args = {'id': (read(ASKS, {}).get('asks') or {}).get('id', '-')} | may(rest)
+    elif what == 'let-go' and len(rest) == 1 or what == 'may' and rest and may(rest[1:]):
+        l = read(GUESTS, []); found = [k['id'] for k in l if rest[0].casefold() in (k['id'].casefold(), k['name'].casefold())]
+        if len(found) != 1: print('Which one? By its name or its number:' if l else 'No device is let in', *(f'  {k["name"]:<24} {k["id"]}' for k in l), sep='\n'); return 2
+        args = {'id': found[0]} | (may(rest[1:]) if what == 'may' else {})
+    else: print(__doc__); return 2
+    s = socket.socket(socket.AF_UNIX)
+    try: s.connect(SOCK)
+    except OSError as e: print(f'The helper for changes to the system does not answer ({e.strerror})'); return 1
+    def send(o): s.sendall(json.dumps(o).encode() + b'\n')
+    send({'do': 'states'} if what == 'states' else {'do': 'propose', 'action': what, 'args': args}); id = None; working = False; hear = lambda: None
+    try:
+        for line in s.makefile(encoding='utf-8'):
+            m = json.loads(line)
+            if 'error' in m: print(m['error'], *filter(None, [m.get('at')])); return 4 if m.get('nobody') else 1
+            if 'states' in m:
+                for q in m['states']: print(f'{"* " if q["name"] == m["running"] else "  "}{q["name"]:<24} {time.strftime("%b %-d, %-I:%M %p", time.localtime(q["when"])):<18} {q["why"]}')
+                if not m['states']: print('Nothing yet. A state is kept before every change')
+                return 0
+            if 'title' in m: id = m['id']; hear = deaf(); print(m['title'], *('  ' + l for l in m['lines']), '  $ ' + m['command'], 'Hold Super+Y for one second to allow it. Ctrl+C refuses', sep='\n', flush=True)
+            if 'out' in m: print('  ' + m['out'], flush=True)
+            if m.get('state') == 'allowed': working = True; print('Allowed', flush=True); hear(); hear = lambda: None
+            if m.get('state') == 'refused': print('Refused. Nothing was changed'); return 3
+            if m.get('state') == 'expired': print('Nobody answered. Nothing was changed'); return 4
+            if m.get('done'): print(m['note'] if m['code'] == 0 else 'Did not work: ' + m['note']); return 1 if m['code'] else 0
+    except KeyboardInterrupt:
+        if working: print('\nIt goes on by itself. The Line says how it went'); return 1
+        if id: send({'do': 'refuse', 'id': id})
+        print('\nRefused. Nothing was changed'); return 3
+    except OSError: pass
+    finally: hear()
+    print('The helper stopped answering. See: journalctl -u astrid-root'); return 1
+
+if __name__ == '__main__': sys.exit(main(*sys.argv[1:]))

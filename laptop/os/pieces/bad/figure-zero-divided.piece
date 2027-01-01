@@ -1,0 +1,5 @@
+# piece 1
+# says a: times 0 leaves nothing of the figure
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down", 0 / n.down)

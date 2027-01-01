@@ -1,0 +1,5 @@
+# piece 1
+root = Card("Where my things are", [m, n])
+d = Source("devices")
+m = Map(d.rows)
+n = Table(d.rows, ["name", "place", "when", "battery"], Do("world.show", {at: row.at}))

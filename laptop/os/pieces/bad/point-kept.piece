@@ -1,0 +1,6 @@
+# piece 1
+# says a: row holds a point, which can only be drawn or opened in the world
+root = Card("x", [a])
+h = Source("here")
+k = Keep({where: "text"})
+a = Button("Note", Do("keep.add", {keep: k, row: {where: h.at}}))

@@ -1,0 +1,5 @@
+# piece 1
+# says line 5: a line has to be name = something
+root = Card("x", [a])
+a = Text("x")
+This is a card for you.

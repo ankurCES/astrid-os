@@ -1,0 +1,28 @@
+#!/usr/bin/python3 -I
+"""The world: what the person's own devices heard, and where they are. The same words for the person and for Astrid, and always without positions and streets: "place 12, near Harbor".
+
+world                        in five lines
+world find WORDS             devices, places, days, drives, photos: harbor, saturday, bridge, loud. At most 40 rows
+world ask "SELECT ..."       one table: heard(machine, day, kind, town, place, n, level, battery). Only to read, 500 rows, 15 seconds.
+                             kind: net, loud, photo, moment. n: how many different things. level: the loudest, in dB
+world who                    who was in this computer in the last 30 days
+world show place/12          offers it as a row of the Line: device/ID  day/2026-12-26  place/N  drive/N  photo/N. The person opens it"""
+import json, os, re, socket, subprocess, sys
+
+def text(at):
+    """Through the clerk of the sheets, as he asks the store in a model's name, and has the Line say what is read."""
+    s = socket.socket(socket.AF_UNIX); s.settimeout(25)
+    try: s.connect(f'{os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")}/astrid/sheets.sock'); s.sendall(json.dumps({'do': 'text', 'at': at}).encode() + b'\n'); r = json.loads(s.makefile(encoding='utf-8').readline())
+    except (OSError, ValueError): sys.exit('The world does not answer right now')
+    sys.exit(r['error']) if 'error' in r else print(r['text'])
+
+def main(do='', *a):
+    if not do: text('world:')
+    elif do == 'find' and ' '.join(a).strip(): text('world:find/' + ' '.join(a))
+    elif do == 'ask' and len(a) == 1: text('world:ask/' + a[0])
+    elif do == 'who' and not a: text('world:who')
+    elif do == 'show' and len(a) == 1 and re.fullmatch(r'(world:)?(device/[\w.-]{1,80}|day/\d{4}-\d\d-\d\d|(place|drive|photo)/\d{1,9})', a[0], re.A):
+        if subprocess.run([os.path.dirname(os.path.realpath(__file__)) + '/line', 'offer', 'world:' + a[0].removeprefix('world:')], stdout=subprocess.DEVNULL).returncode: sys.exit('The Line does not answer, so nobody would see it')
+        print('It is a row in the Line now')
+    else: sys.exit(__doc__)
+main(*sys.argv[1:])

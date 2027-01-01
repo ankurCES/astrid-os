@@ -1,0 +1,5 @@
+# piece 1
+root = Card("Battery", [charge])
+b = Source("battery", {}, 30)
+charge = Stat("Charge", b.level)
+low = Alert("The battery is nearly empty", b.level, "below", 15)

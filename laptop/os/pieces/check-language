@@ -1,0 +1,68 @@
+#!/bin/bash
+# The test of the language: what teach makes is what is installed, then check-language.js in Node and in Qt's engine. No screen, no model, no network.
+# Where there is no Quickshell (a Mac) its part runs in the container astrid-lab
+set -u; here=$(cd "$(dirname "$0")" && pwd); os=$(dirname "$here"); w=$(mktemp -d); bad=0
+trap 'rm -rf "$w"; [ -z "${lab:-}" ] || docker exec "$lab" rm -rf "$there"' EXIT
+
+mkdir -p "$w/os/skills" "$w/qt"; cp "$os/skills/AGENTS.md" "$w/os/skills/"
+python3 "$here/teach" "$w/os" || bad=1
+for f in shell/tables.js pieces/piece.gbnf skills/AGENTS.md; do cmp -s "$w/os/$f" "$os/$f" || { echo "WRONG  $f is not what teach makes of table.txt: run pieces/teach"; bad=1; }; done
+
+python3 - "$here" "$w/qt/files.js" <<'P'      # all texts as one file, for both engines
+import json, pathlib, sys
+here = pathlib.Path(sys.argv[1]); F = {d: {p.name: p.read_text() for p in sorted((here / d).glob("*.piece"))} for d in ("good", "bad", "old", "rows")}
+F["replies"] = {p.name: p.read_text() for p in sorted((here / "good").glob("*.jsonl"))}
+open(sys.argv[2], "w").write(".pragma library\nvar F = " + json.dumps(F).replace("\u2028", "\\u2028") + "\n")
+P
+cp "$os/shell/language.js" "$os/shell/tables.js" "$here/check-language.js" "$w/qt/"
+cat > "$w/qt/shell.qml" <<'Q'
+import QtQuick
+import Quickshell
+import "language.js" as L
+import "tables.js" as Tables
+import "files.js" as Files
+import "check-language.js" as Check
+ShellRoot { Timer { running: true; interval: 1; onTriggered: { const t = Date.now(), r = Check.run(L, Tables.T, Files.F, Number(Quickshell.env("SHARE")), 8); for (const x of r[0]) console.log("WRONG  " + x); for (const x of r[1]) console.log("note  " + x); console.log(`finished: ${r[0].length} wrong, ${Date.now() - t} ms`); Qt.exit(r[0].length ? 1 : 0) } } }
+Q
+
+node - "$w/qt" "$os/pieces/piece.gbnf" > "$w/node" 2>&1 <<'N' &
+const fs = require("fs"), [d, grammar] = process.argv.slice(2), js = (f, out) => new Function(fs.readFileSync(d + "/" + f, "utf8").replace(/^\.pragma.*$/m, "") + "\nreturn " + out)()
+const L = js("language.js", "{ read, value, wants, alerts, shown, start, act, press, merge, meets, back, say, print, check }"), T = js("tables.js", "T"), F = js("files.js", "F"), t = Date.now()
+const [wrong, notes] = js("check-language.js", "run")(L, T, F, 0, 1)
+
+// ---- the grammar for a local model: takes the good texts and none with a word that is not in the table. A small reader of llama.cpp's notation
+const rules = {}, G = fs.readFileSync(grammar, "utf8")
+for (const l of G.split("\n")) if (l && l[0] !== "#") { const i = l.indexOf(" ::= "); rules[l.slice(0, i)] = shape(l.slice(i + 5)) }
+function shape(t) {
+    const w = t.match(/"(?:\\.|[^"\\])*"|\[(?:\\.|[^\]\\])*\]|[\w]+|[()|*+?]/g); let i = 0
+    const or = () => { const a = [and()]; while (w[i] === "|") { i++; a.push(and()) } return { or: a } }
+    const and = () => { const a = []; while (i < w.length && w[i] !== "|" && w[i] !== ")") { let x = w[i++]; x = x === "(" ? or() : x[0] === '"' ? { is: JSON.parse(x) } : x[0] === "[" ? { one: new RegExp("^" + x + "$") } : { rule: x }; if (w[i] === ")" && x.or) i++; if (/^[*+?]$/.test(w[i])) x = { many: x, how: w[i++] }; a.push(x) } return { and: a } }
+    return or()
+}
+function fits(t) {      // every place where a rule can end that begins at i
+    const seen = new Map(), at = (x, i) => {
+        if (x.is !== undefined) return t.startsWith(x.is, i) ? [i + x.is.length] : []
+        if (x.one) return i < t.length && x.one.test(t[i]) ? [i + 1] : []
+        if (x.or) return [...new Set(x.or.flatMap(y => at(y, i)))]
+        if (x.and) return x.and.reduce((ends, y) => [...new Set(ends.flatMap(j => at(y, j)))], [i])
+        if (x.many) { const all = new Set(x.how === "+" ? [] : [i]); let now = [i]; while (now.length) { now = [...new Set(now.flatMap(j => at(x.many, j)))].filter(j => !all.has(j)); now.forEach(j => all.add(j)); if (x.how === "?") break } return [...all] }
+        if (!rules[x.rule]) throw new Error("no rule " + x.rule)
+        const k = x.rule + " " + i; if (!seen.has(k)) seen.set(k, at(rules[x.rule], i)); return seen.get(k)
+    }
+    return at({ rule: "root" }, 0).includes(t.length)
+}
+for (const d of ["good", "old", "rows"]) for (const f in F[d]) if (!fits(F[d][f].replace(/^#.*\n/gm, ""))) wrong.push("the grammar does not take " + f)
+const net = F.good["network.piece"].replace(/^#.*\n/gm, "")
+for (const [a, b] of [['Source("net"', 'Source("nett"'], ["Trend(", "Gauge("], ["program.end", "program.kill"], ["{process:", "{pid:"], ['by: "net"', 'by: "disk"'], ["who])", "who)"], ['"Down", ', ""], ["root = Card", "root = Stat"], ["Stat(\"Up\", n.up)", "Stat(\"Up\", n.up) and more"]]) if (!net.includes(a) || fits(net.replace(a, b))) wrong.push(`the grammar takes ${b}`)
+
+for (const x of wrong) console.log("WRONG  " + x); for (const x of notes) console.log("note  " + x); console.log(`finished: ${wrong.length} wrong, ${Date.now() - t} ms`); process.exit(wrong.length ? 1 : 0)
+N
+one=$!
+run='export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen; for i in 0 1 2 3 4 5 6 7; do mkdir run$i; SHARE=$i XDG_RUNTIME_DIR=$PWD/run$i timeout 200 qs --no-color -n -p shell.qml 2>&1 | grep -E "WRONG|note |finished|ERROR|usedbeforedeclared" | sed "s/^ *[A-Z]* *qml: //" & done; wait'
+if command -v qs > /dev/null; then (cd "$w/qt" && bash -c "$run") > "$w/qtout"
+elif docker exec astrid-lab true 2>/dev/null; then lab=astrid-lab; there=/tmp/check-language-$$; docker exec "$lab" mkdir "$there"; docker cp "$w/qt/." "$lab:$there" > /dev/null; docker exec "$lab" bash -c "cd $there && $run" > "$w/qtout"
+else echo "no Quickshell here and no container astrid-lab" > "$w/qtout"; fi
+wait $one || bad=1
+echo "Node"; sed 's/^/  /' "$w/node"; echo "Qt's engine"; sed 's/^/  /' "$w/qtout"
+[ "$(grep -c "^finished: 0 wrong" "$w/qtout")" = 8 ] || bad=1
+[ $bad = 0 ] && echo "All as it should be" || echo "Something is wrong"; exit $bad

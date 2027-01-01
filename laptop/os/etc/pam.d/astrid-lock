@@ -1,0 +1,11 @@
+#%PAM-1.0
+# After five wrong passwords a minute of waiting, so nothing has to be slow before that. The count is this screen's own:
+# a program that fails at sudo three times would otherwise shut the owner out here for ten minutes.
+# The second preauth says how long, right after the fifth. An own folder that is missing costs only the count.
+auth       required                 pam_faillock.so preauth  dir=/run/astrid-lock deny=5 unlock_time=60 nodelay
+auth       [success=2 default=bad]  pam_unix.so nodelay
+auth       [default=bad]            pam_faillock.so authfail dir=/run/astrid-lock deny=5 unlock_time=60 nodelay
+auth       [default=die]            pam_faillock.so preauth  dir=/run/astrid-lock deny=5 unlock_time=60 nodelay
+auth       optional                 pam_faillock.so authsucc dir=/run/astrid-lock deny=5 unlock_time=60 nodelay
+# While a device waits to be let in, root wants to see for itself that this was the password (root/unlocked). Should that hang, the screen opens all the same
+auth       optional                 pam_exec.so expose_authtok quiet /usr/bin/timeout -k 1 4 /usr/lib/astrid/root/unlocked

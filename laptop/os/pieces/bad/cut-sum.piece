@@ -1,0 +1,6 @@
+# piece 1
+# says s: it is cut off in the middle
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down", s)
+s = n.down * 1

@@ -1,0 +1,6 @@
+# piece 1
+# says r: it does not stand in the card, add it to a list
+root = Card("x", [a])
+s = Slider("S", 0, 5, 3)
+r = Row([s])
+a = Stat("Now", s)

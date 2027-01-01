@@ -1,0 +1,6 @@
+# piece 1
+# says w: address may not come from something read: only what you write or the person chooses
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+w = Source("web", {address: f.text, pick: "a"})
+a = Stat("x", w.value)

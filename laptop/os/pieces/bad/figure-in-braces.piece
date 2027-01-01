@@ -1,0 +1,5 @@
+# piece 1
+# says a: in {n.down > 0 ? 84 : 84} one of the two results is only written
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Text("Down {n.down > 0 ? 84 : 84}")

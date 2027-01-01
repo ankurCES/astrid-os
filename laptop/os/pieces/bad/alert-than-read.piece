@@ -1,0 +1,6 @@
+# piece 1
+# says w: than has to be written, or something of the person's
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down", n.down)
+w = Alert("Fast", n.down, "above", n.up)

@@ -1,0 +1,7 @@
+# piece 1
+root = Card("Evening", [v, m, l])
+s = Source("sound", {})
+v = Slider("Volume", 0, 100, s.volume, Do("sound.volume", {to: v}))
+c = Source("cpu", {}, 10)
+m = Choice("Power", ["save power", "balanced", "performance"], c.mode, Do("power.mode", {to: m}))
+l = Time("Vacation", "2027-06-05", "left")

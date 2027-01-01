@@ -1,0 +1,5 @@
+# piece 1
+# says a: it says Down and shows up
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down", n.up)

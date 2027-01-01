@@ -1,0 +1,34 @@
+[Unit]
+Description=Asks for changes to the system and makes them
+Requires=astrid-root.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/lib/astrid/root/rootd.py
+Environment=PATH=/usr/bin LC_ALL=C.UTF-8 HOME=/root
+RuntimeDirectory=astrid-root
+UMask=0077
+# only for this program, which reads what others send. Changes run outside of it, in units called astrid-job-…
+# Not ProtectKernelModules: it hides /usr/lib/modules, by which root/state tells if the kernel is still the one of the first state. Loading modules is not among the rights below
+NoNewPrivileges=yes
+ProtectSystem=strict
+# of /home only who was let in from outside
+ProtectHome=tmpfs
+BindPaths=-/home/.astrid-guests
+PrivateTmp=disconnected
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
+DeviceAllow=char-input r
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# a password was in its memory, when a device was let in
+LimitCORE=0
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH

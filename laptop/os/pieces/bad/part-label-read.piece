@@ -1,0 +1,5 @@
+# piece 1
+# says a: label has to be written out, in quotes
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Button(f.text, Do("media.next"))

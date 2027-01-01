@@ -1,0 +1,2 @@
+# A Cardputer or a Zero on the cable: its serial number begins with ASTRID. The unit asks it for its name and nothing else until the person has said yes. ModemManager must not talk to it before
+ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", SUBSYSTEMS=="usb", ATTRS{serial}=="ASTRID*", ENV{ID_MM_PORT_IGNORE}="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="astrid-world-cable@%k.service"

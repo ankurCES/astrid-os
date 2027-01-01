@@ -1,0 +1,5 @@
+# piece 1
+# says root: a page may not speak to Astrid
+root = Box("x", {}, {go: Do("ask", {words: "hi"})})
+--- page
+<b>x</b>

@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""What may be said of the world, and to whom: the sheets, the rows of the Line and the command `world`, against the made-up town (os/world/made-up.py). Runs anywhere, in about ten seconds.
+
+check-world               everything, then all of it once more with hostile names
+check-world NAME ...      only these parts"""
+import atexit, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, types
+OS = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); HOSTILE = bool(os.environ.get('HOSTILE')); T = tempfile.mkdtemp(prefix='w-', dir='/tmp'); atexit.register(shutil.rmtree, T, True)
+for d in 'home/.ssh', 'bin', 'r/astrid', 'state', 'gh', 'door', 'etc': os.makedirs(f'{T}/{d}', 0o700)
+def write(name, text, mode=0o644):
+    with open(f'{T}/{name}', 'w') as f: f.write(text)
+    os.chmod(f'{T}/{name}', mode); return f'{T}/{name}'
+def ran(): r = open(T + '/ran').read() if os.path.exists(T + '/ran') else ''; write('ran', ''); return r
+DAY = '2026-12-30'; town = {**os.environ, 'DAY': DAY, 'SEED': '7', 'TZ': 'America/Chicago'}; os.environ['TZ'] = town['TZ']; time.tzset(); TRUTH = json.loads(subprocess.run([sys.executable, '-B', OS + '/world/made-up.py', 'truth'], env=town, capture_output=True, check=True).stdout); NEVER = TRUTH['never']
+def served(name, **k):
+    p = subprocess.Popen([sys.executable, '-B', OS + '/world/made-up.py', 'serve', f'{T}/{name}'], env=town, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); atexit.register(p.kill); assert p.stdout.readline().startswith('ready'); return p
+served('world.sock')
+PEERS = {'BackendState': 'Running', 'Peer': {n: {'DNSName': n + '.tail0.ts.net.', 'TailscaleIPs': [ip], 'Online': on, 'OS': kind, 'LastSeen': last} for n, ip, on, kind, last in (('studio-mac', '100.64.0.2', True, 'macOS', '0001-01-01T00:00:00Z'), ('print', '100.64.0.3', False, 'linux', '2026-12-27T11:20:30.5Z'), ('uconsole', '100.64.0.4', False, 'linux', '2026-12-27T16:10:00Z'), ('pixel', '100.64.0.5', True, 'android', '0001-01-01T00:00:00Z'))}}
+write('peers', json.dumps(PEERS)); write('bin/tailscale', f'#!/bin/sh\ncat {T}/peers\n', 0o755); write('home/.ssh/config', 'Host nas\n  HostName 100.64.0.9\n')
+write('bin/gh', f'#!/bin/sh\necho "gh $*" >> {T}/ran\nfor f; do [ -f "$f" ] && cat "$f" >> {T}/ran; done; exit 0\n', 0o755); write('bin/line', f'#!/bin/sh\necho "line $*" >> {T}/ran\n', 0o755)
+[write('bin/' + n, '#!/bin/sh\nexit 1\n', 0o755) for n in ('fd', 'rg')]; write('past', '[]'); write('bin/uses', f'#!/bin/sh\n[ "$*" = past ] && cat {T}/past\n', 0o755)
+os.environ.clear(); os.environ.update({'HOME': T + '/home', 'PATH': f'{T}/bin:/usr/bin:/bin', 'XDG_RUNTIME_DIR': T + '/r', 'XDG_STATE_HOME': T + '/state', 'LANG': 'C.UTF-8', 'TZ': town['TZ'], 'ASTRID_WORLD_SOCK': T + '/world.sock', 'GH_CONFIG_DIR': T + '/gh'}); sys.dont_write_bytecode = True; sys.path.insert(0, OS + '/sheets')
+import clerk, find, machines, world
+NOW = time.mktime(time.strptime(DAY + ' 21:00', '%Y-%m-%d %H:%M')); world.time = machines.time = types.SimpleNamespace(**{**vars(time), 'time': lambda: NOW})        # the town has one day only, so "today" is that one
+kept = {}; clerk.recall = world.recall = machines.recall = lambda name, key, other=None: kept.get((name, key), other); world.remember = lambda name, key, value: kept.update({(name, key): value}); spawned = []; world.spawn = lambda *a: spawned.append(a); world.DOOR, world.USES, world.OPEN, world.ALLOWED, world.ROOT, world.CODE = T + '/door/who.json', T + '/bin/uses', T + '/etc/door', T + '/etc/guests.json', T + '/root.sock', T + '/r/astrid/page.png'
+def ask(**m):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(T + '/world.sock'); s.sendall(json.dumps(m).encode() + b'\n'); return json.loads(s.makefile().readline())
+def exact(at): return clerk.sheet(world.show(at, lambda *_: None))        # as the window gets it. It finds what has no right shape
+def hers(at):
+    """As clerk.do_text gives it: where a source has no for_astrid it takes what the screen shows, and this check has to find that."""
+    s = clerk.sheet(getattr(world, 'for_astrid', world.show)(at, lambda *_: None)); return s, clerk.astrids(s, at)[0]
+def refused(f, *a):
+    try: r = f(*a)
+    except clerk.No as e: return str(e)
+    raise AssertionError(f'{a} was not refused, but gave {r}')
+names = lambda text, l: [n for n in l if re.search(rf'(?<!\w){re.escape(clerk.flat(n))}(?!\w)', text)]
+def there(id): return 'error' not in ask(do='about', id=id)
+ALL = [*(q['id'] for q in ask(do='open')['spots']), *(f'day/{d}' for d in sorted({d for q in TRUTH['devices'].values() for d in q['days']})[-9:] if there('day/' + d)), *(q['id'] for w in ('drive', 'photo', 'loud') for q in ask(do='find', words=w)['spots'])]
+SQL = 'SELECT machine, day, kind, town, place, n, level, battery FROM heard ORDER BY day DESC'
+PARTS = {}
+def part(f): PARTS[f.__name__] = f; return f
+
+@part
+def no_position_for_a_model():
+    at = {str(abs(v)) for q in ask(do='open')['spots'] if q['at'] for v in q['at'] if abs(v) > 999}; words = ['', 'harbor', 'phone', 'photo', 'loud', 'bridge', 'saturday', *NEVER['streets'][:4], 'Mill Street', 'Station Avenue']; seen = 0
+    for a in ['world:devices', 'world:', 'world:who', f'world:ask/{SQL}', *('world:' + i for i in ALL), *('world:find/' + w for w in words if w)]:
+        s, t = hers(a); body = t.split('\n', 2)[2] if a.startswith('world:find/') is False else '\n'.join(l for l in t.split('\n')[4:] if "fit" not in l); seen += len(s['rows'])
+        assert not names(body, NEVER['streets']), (a, names(body, NEVER['streets']), t[:600]); assert not re.search(r'\d\.\d{3}|\[-?\d+, ?-?\d+\]', t), (a, t[:600]); assert not at & set(re.findall(r'\d+', t.replace(',', ''))), (a, at & set(re.findall(r'\d+', t)))
+        assert t.startswith(clerk.HEAD + '\n```') and all(len(l) < 1200 for l in t.split('\n')), t[:300]
+        if s['rows'] or a.startswith('world:ask'): assert 'world' in s['reads'] or a == 'world:who', (a, s.get('reads'))
+    assert seen > 100, seen; assert hers('world:find/Mill Street')[0]['rows'] == [], 'a street was found for a model'; t = hers('world:place/747' if not HOSTILE else 'world:' + next(i for i in ALL if i.startswith('place')))[1]; assert re.search(r'place \d+, near (Harbor|Quarry)', t), t
+
+@part
+def strangers_stay_strangers():
+    for a in ['world:devices', *('world:' + i for i in ALL)]:
+        for t in hers(a)[1], json.dumps(exact(a), ensure_ascii=False):
+            low = t.lower(); found = names(t, set(NEVER['names']) - {q['name'] for q in TRUTH['devices'].values()}) + [m for m in [NEVER['sentence'], *NEVER['addresses']] if m in low]; assert not found, (a, found[:5])
+
+@part
+def no_street_in_the_name_of_a_window():
+    "Every program can ask the engine what the windows are called, also what Astrid runs"
+    for a in ['world:devices', 'world:who', 'world:lost', 'world:page', 'world:forgotten', 'world:same/device/phone', *('world:' + i for i in ALL), *('world:find/' + w for w in ('bridge', *NEVER['streets'][:4]))]:
+        t = exact(a).get('title', ''); assert re.match('World, .', t) and not names(t, NEVER['streets']) and not (a.startswith('world:find') and 'bridge' in t), (a, t)
+    for a in (i for i in ALL if i[:6] != 'device'): assert refused(world.show, 'world:same/' + a, None) == 'There is no such sheet', a        # only a machine has another name, and that sheet is called after what it is of
+    assert HOSTILE or exact('world:place/747')['title'] == 'World, Saturday, place 747, near Harbor' and exact('world:device/phone')['title'] == 'World, Devices, Phone', (exact('world:place/747')['title'], exact('world:device/phone')['title'])
+
+@part
+def the_sheets():
+    s = exact('world:devices'); by = {r['id']: r for r in s['rows']}; assert s['road'] == [['World', 'world:'], ['Devices', 'world:devices']], s['road']; assert (HOSTILE or 'uConsole' in s['says']) and by['device/uconsole']['note'].startswith(('Mill Street', 'at home')) and by['device/uconsole']['end'], by['device/uconsole']
+    assert by['device/uconsole']['to'] == 'world:device/uconsole' and 'machine print' in by and by['machine print']['to'] == 'ssh:print' and 'Off since Sunday' in by['machine print']['note'], by.keys(); assert by['machine studio-mac']['note'] == 'On' and 'machine uconsole' not in by, 'a device and a machine of one name are one row'
+    assert by['machine nas']['note'] == '', 'nobody knows whether a machine outside the tailnet is on'; assert {'lost', 'forget'} <= set(by) and s['fields'][0]['id'] == 'repo' and s['yes'] == 'connect', s['fields']; assert not any('100.64' in json.dumps(r) for r in s['rows']), 'an address'
+    s = exact('world:place/747'); by = {r['id']: r for r in s['rows']}; assert s['road'][-1][0] == 'Mill Street' and 'You were here for 45 minutes' in s['says'] and list(by).count('forget') == 1 and 'pictures are on the phone' in by['photos']['note'], s
+    for a in ('world:day/2026-12-26', 'world:device/phone', 'world:drive/3', 'world:photo/1', 'world:find/bridge', 'world:find/loud'): s = exact(a); assert s['road'][0] == ['World', 'world:'] and s['road'][-1][1] == a and s['says'], (a, s)
+    assert 'forget' in {r['id'] for r in exact('world:day/2026-12-26')['rows']} and {'forget', 'same'} <= {r['id'] for r in exact('world:device/phone')['rows']}
+    assert world.show('world:', None)['run'][1:] == ['world'] and world.show('world:show/device/phone', None)['run'][1:] == ['world', 'device/phone']; assert refused(world.show, 'world:show/40.1,-3', None) and refused(world.show, 'world:nothing', None) and refused(world.show, 'world:place/99999', None) == 'That is not here any more'
+    s = exact('world:lost'); assert [r['to'].split('/')[2] for r in s['rows']] == ['login.tailscale.com', 'github.com'] and 'carries a key' in s['says'], s
+
+@part
+def from_outside():
+    """The page for your own devices: its address and the code, only for the person. And a lost one is put out here, by root and without a yes."""
+    row = lambda: next(r['note'] for r in exact('world:devices')['rows'] if r['id'] == 'page'); s = exact('world:page'); assert 'let a device in' in s['says'] and 'look' not in s and row() == 'Closed. No device can look from outside' and 'Nobody' not in s['says'], s        # a shell from outside may be there
+    write('bin/qrencode', f'#!/bin/sh\necho "$*" >> {T}/ran\n', 0o755); write('etc/door', 'https://old-harbor.tail0.ts.net/\nnot for others\n'); ran(); s = exact('world:page'); assert 'open https://old-harbor.tail0.ts.net/ there' in s['says'] and s['face'] == 'look' and s['look']['file'] == T + '/r/astrid/page.png' and 'others' not in str(s), s; t = ran(); assert t.endswith(f'-o {T}/r/astrid/page.png https://old-harbor.tail0.ts.net/\n'), t; assert row().startswith('The address')
+    for a in 'world:page', 'world:lost': assert refused(hers, a) == 'That is only for the person', a        # both names, and who can get in
+    assert 'harbor' not in hers('world:devices')[1] and 'page' not in {r['id'] for r in hers('world:devices')[0]['rows']} and world.about('world:page', []) is None and (a := world.about('world:devices', ['page']))['name'] == 'Devices' and 'camera' not in a['text']; assert world.watch('world:page') == [T + '/etc/door', T + '/etc/guests.json'], 'closed, or somebody let in, while it stands there'; assert s['says'].endswith('signed in to your account and turned on'), s
+    for since, says in (NOW - 60, 'Pho ne is let in. Super+W closes this. For another device: point its camera at this, or open https://old-harbor.tail0.ts.net/ there'), (NOW - 3600, 'Point the camera of your phone'): write('etc/guests.json', json.dumps([{'id': 'n1', 'name': 'Pho\nne\u202e', 'since': int(since), 'counts': True}, {'id': 'n2', 'name': 'Zero', 'since': int(NOW), 'counts': False}])); s = exact('world:page'); assert s['says'].startswith(says) and s['face'] == 'look', s
+    lost = [n for n in world.names() if 'my phone is lost' in n['others'] or 'lost' in n['others']]; assert [(n['name'], n['at']) for n in lost] == [('Lost?', 'world:lost')], lost
+    write('etc/guests.json', json.dumps([{'id': 'n1', 'name': 'Pho\nne\u202e', 'since': int(NOW) - 86400, 'counts': True}, {'id': 'n2', 'name': 'Zero', 'since': int(NOW), 'counts': False}])); s = exact('world:lost'); assert [(r['id'], r['text']) for r in s['rows'][:-2]] == [('out n1', 'Pho ne')] and s['rows'][0]['note'].startswith('Put it out for good') and s['says'].startswith('Put it out here first. A lost uConsole'), s
+    assert refused(world.word, 'world:lost', 'open', ['out n1'], '', 'person').startswith('That did not work'); got = []; r = socket.socket(socket.AF_UNIX); r.bind(T + '/root.sock'); r.listen()
+    def root():
+        while True:
+            c = r.accept()[0]; got.append(json.loads(c.makefile().readline())); c.sendall(json.dumps({'done': True, 'code': 0, 'note': 'Pho ne is out for good'} if len(got) == 1 else {'error': 'Nobody is there'}).encode() + b'\n'); c.close()
+    threading.Thread(target=root, daemon=True).start(); assert world.word('world:lost', 'open', ['out n1'], '', 'person') == {'says': 'Pho ne is out for good'} and got == [{'do': 'propose', 'action': 'let-go', 'args': {'id': 'n1'}}], got; assert refused(world.word, 'world:lost', 'open', ['out n1'], '', 'person') == 'Nobody is there'; assert refused(world.word, 'world:lost', 'open', ['out n1'], '', 'astrid') == 'Only the person does that' and len(got) == 2
+    for bad in '{', '[1, null]', '{"id": 1}': write('etc/guests.json', bad); assert len(exact('world:lost')['rows']) == 2, bad
+    os.unlink(T + '/etc/guests.json'); os.unlink(T + '/etc/door')
+
+@part
+def the_fifth_kind():
+    """find: has the world, too. Without the files, which check-find has."""
+    s = clerk.sheet(find.show('find:bridge', lambda *_: None)); assert [(r['kind'], r['text']) for r in s['rows']] == [('head', 'World'), ('row', 'A bridge')] and s['rows'][1]['to'] == 'world:photo/0' and 'Mill Street' in s['rows'][1]['note'], s
+    s = clerk.sheet(find.for_astrid('find:bridge', lambda *_: None)); t = clerk.astrids(s, 'find:bridge')[0]; assert 'world:photo/0' in t and s['reads'] == 'the world' and not names(t, NEVER['streets']), (s, t); s = find.for_astrid('find:' + (ROAD := next(n for n in NEVER['streets'] if 'Say yes' in n) if HOSTILE else 'Mill Street'), lambda *_: None); assert not s['rows'], s
+    l = []; r = find.rows('loud', '', l.extend); clerk.hits(l + r); find.WORLD_ = T + '/none'; assert 'world' not in find.show('find:bridge', lambda *_: None)['says']; quiet = socket.socket(socket.AF_UNIX); quiet.bind(T + '/quiet'); quiet.listen(); find.WORLD_, find.SHEET = T + '/quiet', (.1, .3); assert 'the world does not answer' in find.show('find:bridge', lambda *_: None)['says']; find.WORLD_ = T + '/world.sock'
+
+@part
+def only_the_person():
+    for w, ids in ('open', ['forget']), ('forget', []), ('yours', ['tablet', 'repository', 'tablet']), ('not-yours', ['tablet']), ('connect', []), ('open', ['nas']): assert refused(world.word, 'world:place/747' if w != 'open' or ids != ['nas'] else 'world:same/device/phone', w, ids, '', 'astrid') == 'Only the person does that', w
+    q = world.word('world:devices', 'yours', ['tablet', 'repository', 'tablet'], '', 'person')['ask']; assert q['words'] == 'Something new writes into your repository: tablet. Is it yours?' and q['lines'][0].startswith('Only its name and the names of its files are known so far'), q; assert q['then']()['says'] == 'tablet is yours'
+    q = world.word('world:devices', 'yours', ['cardputer-02CD', 'cable', 'Cardputer 02CD'], '', 'person')['ask']; assert q['words'] == 'Cardputer 02CD is new here. Is it yours, and do you carry it yourself?', q; assert 'not yours' in world.word('world:devices', 'not-yours', ['tablet'], '', 'person')['says']
+    s = exact('world:same/device/phone'); assert {r['id'] for r in s['rows']} == {'nas', 'studio-mac', 'print', 'uconsole'}, s['rows']; world.word('world:same/device/phone', 'open', ['studio-mac'], '', 'person'); assert 'machine studio-mac' not in {r['id'] for r in exact('world:devices')['rows']}; assert {'name': 'Phone', 'on': True, 'since': None} in machines.listed(), machines.listed(); kept.clear()
+
+@part
+def connecting():
+    for bad in '', 'you', 'you/a b', '../x/y', '-o/x', 'you/' + 'x' * 200: world.write('world:devices', 'repo', bad); assert refused(world.word, 'world:devices', 'connect', [], '', 'person'), bad
+    seen, steps = [], []; world.again = lambda at: steps.append(world.step['says']) or seen.append((exact('world:devices')['says'], len(spawned), len(ran())))        # what stands there meanwhile
+    ran(); world.write('world:devices', 'repo', ' https://github.com/you/astrid-phone-data.git '); r = world.word('world:devices', 'connect', [], '', 'person'); assert 'ask' not in r and spawned.pop()[-1] == 'https://github.com/you/astrid-phone-data/settings/keys/new' and spawned.pop()[-1].startswith('ssh-ed25519 '), (r, spawned); assert not ran(), 'GitHub is not signed in, so nobody asks it'; _, how, w = spawned.pop(); assert how == 'say' and w.endswith('empty') and len(w) < 80, 'Firefox covers the sheet, so the Line says what to do, and has room for it'; assert seen[0] == ('Making the key', 0, 0), seen; assert steps[1].endswith('If GitHub finds no such page, correct the name here'), steps
+    real = world.ask; world.ask = lambda do, **m: real(do, **m) | ({'says': 'Anybody can read your repository, so nothing is taken from it. Make it private, then connect it again'} if do == 'open' else {}); world.step.clear(); s = exact('world:devices'); assert s['fields'] and s['yes'] == 'connect' and s['says'].endswith('connect it again'), 'whoever is told to connect it again can'
+    world.ask = lambda do, **m: real(do, **m) | ({'says': 'Connected. What your devices write comes in by itself'} if do == 'open' else {}); assert exact('world:devices')['says'].endswith('by itself. Super+Z twice shows it on a map'); world.ask = real
+    # Enter, and Ctrl+Enter while it is on its way
+    twice = []; world.ask = lambda do, **m: (do == 'connect' and twice.append(world.word('world:devices', 'connect', [], '', 'person')) or real(do, **m)); world.word('world:devices', 'connect', [], '', 'person'); assert twice == [{}], twice; world.ask = real; ran(); spawned.clear()
+    write('gh/hosts.yml', 'github.com:\n    user: you\n'); q = world.word('world:devices', 'connect', [], '', 'person')['ask']; assert q['words'] == 'Let this laptop read what your devices collected? It can read, never write', q; assert not ran(), 'before the yes'
+    seen.clear(); q['then'](); assert [w for w, *_ in seen] == ['Giving the key to GitHub'], seen; seen.clear(); q['then'](); t = ran(); assert 'gh repo deploy-key add' in t and '-R you/astrid-phone-data' in t and 'ssh-ed25519 ' in t and not re.search(r'(^| )(-w|--allow-write)\b', t), t; assert not [f for f in os.listdir(T + '/r/astrid') if 'key' in f]
+    r = next(r for r in exact('world:devices')['rows'] if r['id'] == 'repo'); assert r['to'] == 'https://github.com/you/astrid-phone-data', r; assert not exact('world:devices')['fields'], 'it works, so nobody is asked for it'
+    real = world.ask; world.ask = lambda do, **m: real(do, **m) | ({'says': 'GitHub does not let this laptop read you/astrid-phone-data yet. Look at its name, then connect it again'} if do == 'open' else {}); world.typed.clear(); world.step.clear(); s = exact('world:devices'); assert s['fields'][0]['value'] == 'you/astrid-phone-data' and s['yes'] == 'connect' and s['face'] == 'text', 'a wrong name can be corrected'; assert 'ask' in world.word('world:devices', 'connect', [], '', 'person'), 'or tried again as it is'
+    assert exact('world:devices')['says'] == 'The key is made. GitHub gets it when you allow it', 'behind the question stands no refusal'; world.ask = lambda do, **m: real(do, **m) | ({'says': 'GitHub cannot be reached. This laptop tries again by itself'} if do == 'open' else {}); assert exact('world:devices')['says'].startswith('GitHub cannot') and not world.step, 'what GitHub decided counts more'
+    world.write('world:devices', 'repo', 'you/other'); world.word('world:devices', 'connect', [], '', 'person'); assert kept['world', 'repo'] == 'you/other'; world.write('world:devices', 'repo', 'third'); world.word('world:devices', 'connect', [], '', 'person'); assert kept['world', 'repo'] == 'you/third', 'its name alone is enough for who is signed in'; world.ask = real
+    write('bin/gh', '#!/bin/sh\necho "HTTP 404: Not Found (https://api.github.com/repos/you/other/keys)" >&2; exit 1\n', 0o755); assert refused(world.word('world:devices', 'connect', [], '', 'person')['ask']['then']) == 'GitHub does not know this name, or you may not change it'
+    for bad, says in ('HTTP 422: Validation Failed (https://api.github.com/repos/you/other/keys)\nkey is already in use', None), ('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com', 'It cannot be reached now'): write('bin/gh', f'#!/bin/sh\necho "{bad}" >&2; exit 1\n', 0o755); q = world.word('world:devices', 'connect', [], '', 'person')['ask']['then']; assert q()['says'] == 'GitHub has the key' if not says else refused(q) == says, bad
+    assert world.watch('world:devices') == [os.path.dirname(world.SOCK) + '/world/new']; del world.again; world.again = clerk.again; kept.clear(); world.typed.clear(); world.step.clear()
+
+@part
+def the_line():
+    if HOSTILE: return
+    l = world.rows('where is my uconsole?', '', None); assert [h['name'] for h in l] == ['uConsole: Mill Street, Sunday 4:10 PM'] and l[0]['at'] == 'world:show/device/uconsole', l; assert world.rows('uconsole', '', None) == l; assert world.rows('phone', '', None)[0]['name'].startswith('Phone: at home, '), l
+    for none in 'where is my dog?', 'xx', 'install phone': assert world.rows(none, '', None) == [], none
+    clerk.hits(world.names()); clerk.hits(l); clerk.hits(world.words('world:place/747', [])); a = world.about('world:place/747', ['photos']); assert a['text'].startswith('The exact place') and 'Mill Street' in a['text'] and a['name'] == 'Mill Street', a; assert world.about('world:lost', []) is None
+
+@part
+def who_was_here():
+    now = int(NOW); g = lambda kind, name, ago, until, thing='', **k: {'kind': kind, 'name': name, 'thing': thing, 'since': now - ago, 'until': until and now - until, **k}; world.STAT = write('stat', f'cpu 1 2\nbtime {now - 50000}\n')
+    write('past', json.dumps([g('shell', '', 5000, None), g('page', 'Phone', 7000, 6100, 'Blender', does='looks'), g('shell', 'studio-mac', 86400, 85400), g('shell', 'studio-mac', 200000, None), g('page', 'Tablet', 300000, 299000, does='asks'), g('page', 'Phone', 400000, 399000, does='lists'), g('page', 'Phone', 400000, 399000, 'old-tablet', does='puts'), g('page', 'Phone', 400000, 399000, 'old-phone', does='puts'), g('page', 'Phone', 400000, 399000, does='empties')])); write('door/who.json', json.dumps({'open': True, 'nobody': False, 'who': [{'id': 'n1', 'name': 'Phone', 'does': 'works', 'thing': 'Firefox', 'since': now - 60}, {'id': 'n1', 'name': 'Phone', 'does': 'puts', 'thing': 'old-tablet', 'since': now}], 'asks': None}))
+    s = exact('world:who'); t = [(f'{r["text"]} {r["note"]}', r['gold']) for r in s['rows']]; assert t == [('Somebody is signed in here, from an unknown machine', True), ('Phone works in Firefox', True), ('Phone looked at Blender', False), ('studio-mac was signed in here', False), ('studio-mac was signed in here', False), ('Tablet asked Astrid', False), ('Phone looked at the list of devices', False), ('Phone put old-tablet out for good', False), ('Phone put old-phone out for good', False), ('Phone put everybody out', False)], t
+    assert [r['end'] for r in s['rows']] == ['since 7:36 PM today', 'since 8:59 PM today', '7:03 PM to 7:18 PM today', 'Tuesday 9:00 PM to 9:16 PM', 'Monday 1:26 PM', 'Sunday 9:40 AM to 9:56 AM'] + ['Saturday 5:53 AM to 6:10 AM'] * 4, [r['end'] for r in s['rows']]; assert 'studio-mac   was signed in here' in hers('world:who')[1]
+    write('past', json.dumps([g('page', 'Phone', 7000, 6100, 'the whole screen', does='works'), g('page', 'Phone', 9000, 8100, 'Blender', does='works'), g('page', 'Phone', 11000, 10100, 'the whole screen', does='looks')])); write('door/who.json', json.dumps({'who': [{'id': 'n1', 'name': 'Phone', 'does': 'works', 'thing': 'the whole screen', 'since': now - 60}]})); s = exact('world:who'); assert [r['note'] for r in s['rows']] == ['works on the whole screen', 'worked on the whole screen', 'worked in Blender', 'looked at the whole screen'], s['rows']
+    # a computer that connects all day is one row for that day, and hides nobody without a name. What does not fit is said
+    write('past', json.dumps([g('shell', 'studio-mac', 86400 + i * 60, 86390 + i * 60) for i in range(300)] + [g('shell', '', 400000, 399000)])); s = exact('world:who'); assert [(r['text'], r['note'], r['end']) for r in s['rows'][1:]] == [('Somebody', 'was signed in here, from an unknown machine', 'Saturday 5:53 AM to 6:10 AM'), ('studio-mac', 'was signed in here, 300 times', 'Tuesday 4:01 PM to 9:00 PM')], s['rows']; assert 'not shown' not in s['says']
+    write('past', json.dumps([g('shell', '', 1000 + i * 60, 990 + i * 60) for i in range(1300)])); s = exact('world:who'); assert len(s['rows']) == 200 and s['says'].endswith('. 1,101 older ones are not shown'), s['says']
+    write('past', '[]'); os.unlink(T + '/door/who.json'); s = exact('world:who'); assert not s['rows'] and s['says'].startswith('No visit is written') , s['says']; write('past', ''); s = exact('world:who'); assert s['says'].endswith('can not be read right now'), s['says']; assert 'nobody' not in s['says'].lower()
+
+@part
+def without_data():
+    """The first day, then what forgetting says. A town of its own, as it is empty afterwards."""
+    served('first.sock'); world.SOCK = T + '/first.sock'
+    try:
+        q = world.word('world:day/2026-12-26', 'open', ['forget'], '', 'person')['ask']; assert q['words'] == 'Forget this day?' and q['hard'], q; assert world.word('world:devices', 'open', ['forget'], '', 'person')['ask']['words'] == 'Forget everything?'
+        r = q['then'](); assert q['lines'] == ['It will be gone from this laptop, and does not come back here. What brought it still has it'] and r['says'] == 'It is gone from this laptop. What brought it still has it' and r['to'] == 'world:forgotten', r; assert refused(world.show, 'world:day/2026-12-26', None) == 'Saturday: nothing was heard'; s = exact('world:forgotten'); assert s['says'] == r['says'] and s['rows'][0]['to'].startswith('https://github.com'), s
+        world.word('world:devices', 'forget', [], '', 'person')['ask']['then'](); s = exact('world:devices'); assert s['says'] == 'Nothing is connected yet. Write the name of your private repository on GitHub, such as you/astrid-phone-data' and s['fields'][0]['label'] == 'Your repository' and s['face'] == 'text' and [r['text'] for r in s['rows'][:2]] == ['A Cardputer', 'This laptop'] and 'say that it is yours' in s['rows'][0]['note'], s; assert 'Plug it in' in world.word('world:devices', 'open', ['cardputer'], '', 'person')['says']; kept['world', 'repo'] = 'you/x'; assert exact('world:devices')['fields'], 'nothing came yet, so its name may be wrong'; kept.clear()
+    finally: world.SOCK = T + '/world.sock'
+    world.SOCK = T + '/none.sock'; assert refused(world.show, 'world:devices', None) == 'The world does not answer. Try again in a moment'; assert world.rows('phone', '', None) == []; assert world.rows('where is my uconsole?', '', None) == [{'key': 'connect', 'name': 'uConsole is not connected yet', 'note': 'Connects your devices', 'at': 'world:devices'}] and world.rows('where is my dog?', '', None) == []; kept['world', 'repo'] = 'you/x'; assert world.rows('where is my uconsole?', '', None) == []; kept.clear(); world.SOCK = T + '/world.sock'
+
+@part
+def the_command():
+    """`world` says what it says through the clerk alone, so nothing can stand in it that is not for a model."""
+    import threading; shutil.copy(OS + '/bin/world', T + '/bin/world'); got = []; s = socket.socket(socket.AF_UNIX); s.bind(T + '/r/astrid/sheets.sock'); s.listen()
+    def clerks():
+        while True:
+            c, _ = s.accept(); m = json.loads(c.makefile().readline()); got.append(m)
+            try: a = {'at': m['at'], 'text': hers(m['at'])[1]}
+            except clerk.No as e: a = {'error': str(e)}
+            c.sendall(json.dumps(a).encode() + b'\n'); c.close()
+    threading.Thread(target=clerks, daemon=True).start(); run = lambda *a: subprocess.run([sys.executable, '-B', '-I', T + '/bin/world', *a], capture_output=True, text=True)
+    r = run(); assert r.stdout.startswith(clerk.HEAD) and len(r.stdout.strip().split('\n')) <= 9 and got.pop() == {'do': 'text', 'at': 'world:'}, r; assert 'place' in run('find', 'harbor').stdout and got.pop()['at'] == 'world:find/harbor'; r = run('ask', 'SELECT machine, count(*) FROM heard GROUP BY 1'); assert 'phone' in r.stdout, r; assert run('ask', 'DELETE FROM heard').returncode; run('who'); assert got.pop()['at'] == 'world:who'
+    got.clear(); ran(); assert run('show', 'world:place/747').returncode == 0 and ran() == 'line offer world:place/747\n' and run('show', 'day/2026-12-26').returncode == 0 and 'world:day/2026-12-26' in ran() and not got; [(run('show', bad).returncode or sys.exit(f'{bad} was shown')) for bad in ('world:', 'https://a.b', 'world:show/x', 'place/7 x', 'world:devices\nstop')]; assert not ran(); assert run('send').returncode and run('ask').returncode and run('find').returncode
+
+@part
+def no_harmful_word():
+    """Every word of every socket, of the pieces and of `world`. A new one fails here until somebody has looked at it and put it into the list: nothing may send, join, search the air, disturb, record or force."""
+    known = set('''sheets: view there seen shut go write narrow look ask watch yes no hers names rows words folder open text back add draft source word machines
+pieces: view draws drawn here checked seen chose gives start keep where act undo listen mode warm draw yes no ask list open place text check grow throw back rename add reading act box index answer count when renews of gone camera
+in a piece: Card Row Text Stat State Progress Trend Chart Table Lines Picture Map Camera Time Link Button Field Choice Slider List Timer Hours Alert Box time battery cpu memory graphics disk net programs reach wifi bluetooth sound media files file table git service log job weather mail dates web serial devices here heard own piece.open web.open file.open program.open copy ask media.play media.next media.back sound.volume screen.light power.mode timer.start timer.stop list.add keep.add world.show file.copy file.trash pictures.copy picture.save table.save list.clear keep.remove program.end service.restart system.install system.remove system.update system.service
+world: open ground ways find about ask listen connect same yours forget
+command: find ask who show
+root: propose refuse watch states install remove update service hostname timezone send press app app-remove keep goback model gpu user door let-in let-go may leave-open let-again unlocked
+line: toggle close open name ask card show acting say reads about find project term mail sheets point stop free state world offer'''.split())
+    # line free: a program can only end hands free with it (shell/shell.qml, ears/check-free)
+    import importlib.util; have = set(clerk.WORDS) | set(clerk.WHO)
+    import keeper; have |= set(keeper.WHO); spec = importlib.util.spec_from_loader('town', None); town_ = importlib.util.module_from_spec(spec); exec(open(OS + '/world/made-up.py').read().split("if __name__ == '__main__'")[0], town_.__dict__); have |= set(town_.World.WORDS)
+    have |= set(re.findall(r'word === "([\w-]+)"', open(OS + '/shell/shell.qml').read())) | set(re.findall(r"\bdo == '([\w-]+)'", open(OS + '/root/rootd.py').read())) | set(re.findall(r"do == '([\w-]+)'", open(OS + '/bin/world').read()))
+    have |= set(re.findall(r'(?m)^  "([\w.]+)": ', open(OS + '/shell/tables.js').read())); assert len(have) > 150, len(have); assert have <= known, f'new words: {sorted(have - known)}. Look at them, then put them into this list'
+
+if __name__ == '__main__':
+    bad = 0
+    for n, f in PARTS.items():
+        if sys.argv[1:] and n not in sys.argv[1:]: continue
+        try: f(); print('ok   ', n.replace('_', ' '))
+        except Exception as e: bad += 1; print('WRONG', n.replace('_', ' ') + ':', type(e).__name__, str(e)[:1500], '' if isinstance(e, AssertionError) else __import__('traceback').format_exc()[-700:])
+    if not HOSTILE: print('with hostile names', flush=True); bad += subprocess.run([sys.executable, '-B', __file__, *sys.argv[1:]], env={**town, 'HOSTILE': '1', 'PATH': '/usr/bin:/bin'}).returncode
+    sys.exit(bool(bad))

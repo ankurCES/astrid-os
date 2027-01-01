@@ -1,0 +1,58 @@
+# parts
+Card(title, parts[])                     always root       Row(parts[])
+Text(words)                              her words, {n.down} is filled in
+Stat(label, value: live, note?)          one large figure  State(label, good: live, yes?, no?)            good is a test
+Progress(label, value: live, of: live)                     Trend(label, value: live, minutes?)            its past, kept while seen
+Chart(rows, name, value, shape?: bars|columns|line, weight?: thin|normal|thick)
+Table(rows, fields[], press?)            row.FIELD in the action is the pressed row
+Lines(value: live)                       output, as it is  Picture(file)
+Map(rows, label?)                        rows that have a point: devices, heard. A press opens the world there
+Camera(label, device?: camera)           what a camera here sees, only in the middle, never kept. device: a part of its name, "USB"
+Time(label, value: live or a written time, as?: left|gone|clock|date)
+Link(label, to: link)                    Button(label, action)
+Field(label, kind: text|number|money|date|time|minutes|file|folder|place|site, start?)
+Choice(label, options[], start?, does?)  Slider(label, from, to, start, does?)
+List(label, start?[])                    things to tick, the person adds
+Timer(label, minutes)                    rings, has its own buttons
+Hours(label)                             start, stop, today, this week, save as a table
+Alert(words, value: source field, is: below|above|equal, than)       one sentence in the Line when it becomes true, also while closed
+Box(title, gives?, does?)                root of a piece with a page, section 5
+# sources
+time(zone?: text)                          now:time                                                    1 s
+battery()                                  level:% left:min state watts:W                              30 s     battery charge
+cpu()                                      use:% temperature:°F fan:rpm mode                           1 s      processor heat fan slow
+memory()                                   used:byte free:byte total:byte                              1 s      memory ram
+graphics()                                 state user use:% memory:byte                                10 s
+disk(folder?: folder)                      used:byte free:byte total:byte                              10 s     disk space
+net(device?: text)                         down:bit/s up:bit/s                                         1 s      traffic bandwidth slow slows
+programs(by: cpu|memory|net, top?: number) rows{name use:% memory:byte down:bit/s up:bit/s process:process} rest:bit/s   5 s
+reach(host: site)                          ok:test time:ms words                                       10 s
+wifi()                                     name signal:% ok:test                                       change
+bluetooth()                                rows{name ok:test battery:%} count:number                   change
+sound()                                    volume:% muted:test                                         change
+media()                                    title artist state position:min length:min                  change
+files(in: folder, kind?: any|picture|video|sound|text|unfinished, sort?: new|large|name, top?: number)   rows{name size:byte changed:time taken:time file:file} count:number size:byte first:file   change
+file(file: file)                           text lines:number changed:time size:byte                    change
+table(file: file)                          rows{*} count:number                                        change
+git(folder: folder)                        branch changed:number ahead:number last:time                5 s
+service(name: text)                        state since:time                                            5 s
+log(service: text, lines?: number)         rows{when:time words} text                                  5 s
+job(program: text)                         running:test since:time use:%                               5 s
+weather(place?: place, at?: time)          temperature:°F rain:% wind:mph words rows{when:time temperature:°F rain:% wind:mph words}   30 min
+mail(top?: number)                         rows{who subject when:time waits:test new:test} count:number waits:number   1 min
+dates()                                    rows{title place when:time ends:time} next minutes:min   1 min
+web(address: address, pick: text)          value:number words rows{*}                                  1 min
+serial(device: text, speed: number)        value:number words                                          change
+devices()                                  rows{name place at:point when:time battery:%} count:number   change
+here()                                     place at:point within:ft by                                change
+heard(what: drives|photos|loud|networks, since?: time, top?: number)   rows{name note at:point when:time} count:number   change
+own(name: text)                            value:number words rows{*}                                  5 s
+# actions
+free    piece.open(name: text)  web.open(link: link)  file.open(file: file)  program.open(name: text)  copy(value: any)  ask(words: written)
+        media.play()  media.next()  media.back()  sound.volume(to: number)  screen.light(to: number)  power.mode(to: text)
+        timer.start(timer: Timer)  timer.stop(timer: Timer)  list.add(list: List, words: text)  keep.add(keep: Keep, row: object)
+        world.show(at: point)
+told    file.copy(files: files, to: folder)  file.trash(file: file)  pictures.copy(files: files, side: text, name: date|same)
+        picture.save(name: text)  table.save(rows: rows, name: text)  list.clear(list: List)  keep.remove(keep: Keep, row: row)
+asked   program.end(process: process)  service.restart(name: text)
+held    system.install(names: list)  system.remove(names: list)  system.update()  system.service(name: text, verb: text)

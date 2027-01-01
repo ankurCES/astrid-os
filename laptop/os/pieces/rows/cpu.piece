@@ -1,0 +1,10 @@
+# piece 1
+root = Card("Processor", [now, trend, who])
+c = Source("cpu", {}, 2)
+now = Row([use, heat, fan])
+use = Stat("In use", c.use)
+heat = Stat("Temperature", c.temperature)
+fan = Stat("Fan", c.fan)
+trend = Trend("Temperature, last 5 minutes", c.temperature, 5)
+p = Source("programs", {by: "cpu", top: 5}, 5)
+who = Table(p.rows, ["name", "use"], Do("program.end", {process: row.process}))

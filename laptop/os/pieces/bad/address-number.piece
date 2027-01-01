@@ -1,0 +1,5 @@
+# piece 1
+# says w: address has to begin with https:// and a public host, without a port
+root = Card("x", [a])
+a = Stat("x", w.value)
+w = Source("web", {address: "https://192.168.1.1/", pick: "a"})

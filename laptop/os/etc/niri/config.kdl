@@ -1,0 +1,158 @@
+// For the engine of Astrid OS, laptop/field; Arch's niri refuses this file. Your own settings go into ~/.config/astrid/niri.kdl and win
+input {
+    keyboard {
+        repeat-delay 300
+        repeat-rate 40
+    }
+    touchpad {
+        tap
+        dwt
+        natural-scroll
+        click-method "clickfinger"
+    }
+    disable-power-key-handling
+}
+prefer-no-csd
+// 26.12 sends 10 bits a color by itself, and on some computers with Intel and NVIDIA together the screen then stays dark or white. An engine before 26.12 refuses this line
+debug { disable-10bit-output; }
+screenshot-path "~/Pictures/%Y-%m-%d %H-%M-%S.png"
+cursor {
+    hide-when-typing
+    hide-after-inactive-ms 4000
+}
+layout {
+    background-color "#070709"
+    // one thing in the middle, the others at rest left and right of it. These are also the built-in numbers
+    field {
+        middle 0.62; column 420; rest-rate 60
+        read-size 500 370; read-at-rest "^(foot|astrid-piece|astrid-sheet)"
+        let-go "/usr/lib/astrid/let-go"; halt "/usr/lib/astrid/halt"
+    }
+    focus-ring { off; }
+    border { off; }
+}
+overview { workspace-shadow { off; }; backdrop-color "#070709"; }
+// Programs draw with the main graphics chip, see /etc/environment.d/80-astrid.conf
+environment {
+    // Qt programs take our colors: this part of Qt reads them from the file. Only programs, as the shell is started by systemd
+    QT_QPA_PLATFORMTHEME "gtk3"
+    QT_GUI_GTK_JSON "/usr/share/astrid/look/qt.json"
+    __EGL_VENDOR_LIBRARY_FILENAMES "/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+    // While a GTK 4 program draws with Vulkan on an Intel chip, what others draw comes out wrong: a piece of a line is missing, or large triangles lie across the screen. Why is not known, only that this helps
+    GSK_RENDERER "gl"
+}
+hotkey-overlay {
+    skip-at-startup
+}
+gestures {
+    hot-corners {
+        off
+    }
+}
+recent-windows {
+    off
+}
+animations {
+    workspace-switch { spring damping-ratio=1.0 stiffness=230 epsilon=0.00005; }
+    overview-open-close { spring damping-ratio=1.0 stiffness=230 epsilon=0.00005; }
+    horizontal-view-movement { spring damping-ratio=1.0 stiffness=500 epsilon=0.0001; }
+    window-movement { spring damping-ratio=1.0 stiffness=400 epsilon=0.00005; }
+    window-resize { spring damping-ratio=1.0 stiffness=400 epsilon=0.00005; }
+    window-open { duration-ms 240; curve "cubic-bezier" 0.2 0.9 0.25 1; }
+    window-close { duration-ms 160; curve "ease-out-cubic"; }
+}
+window-rule {
+    draw-border-with-background false
+}
+window-rule {
+    match app-id="^org\\.keepassxc\\."
+    match app-id="^astrid-sheet$" title="^(Mail|Everything|World)(,|$)"
+    match app-id="^firefox$" title="Private Browsing$"
+    block-out-from "screen-capture"
+}
+layer-rule { match namespace="^astrid-world$"; block-out-from "screen-capture"; }
+window-rule { open-maximized-to-edges false; }
+window-rule { match title="^Picture.in.[Pp]icture$"; open-focused false; }
+window-rule { match app-id="^foot$" title="^Tests, "; open-focused false; }
+spawn-sh-at-startup "[ -e ~/.config/astrid/first-done ] || { for _ in $(seq 50); do systemctl --user is-active -q astrid-flares && break; sleep .1; done; exec foot astrid-first; }"
+binds {
+    // held for a second it allows a change to the system. The root helper reads that from the keyboard itself; here it is only kept from the program in front
+    Mod+Y repeat=false allow-inhibiting=false hotkey-overlay-title=null { spawn "true"; }
+    Mod+Space repeat=false allow-inhibiting=false { spawn "/usr/lib/astrid/line" "toggle"; }
+    // hands free: on, and off again. While it is on the shell has free.kdl read in place of this file, where Escape ends it too
+    Mod+Shift+Space repeat=false allow-inhibiting=false { field "free"; }
+    Mod+Escape repeat=false allow-inhibiting=false { spawn "/usr/lib/astrid/line" "stop"; }
+    // also while locked: it brings back a lock screen that was lost. Never bind quit here, it would work while locked too
+    Mod+L repeat=false allow-when-locked=true allow-inhibiting=false { spawn "/usr/lib/astrid/lock-now"; }
+    // in the folder of the Flare. When the shell is gone there is still a terminal
+    Mod+T { spawn-sh "/usr/lib/astrid/line term || exec foot"; }
+    Mod+M { spawn "/usr/lib/astrid/sheet" "open" "mail:"; }
+    Mod+B { spawn "firefox"; }
+    Mod+W repeat=false { spawn "/usr/lib/astrid/shut"; }
+    // what the hands know from other computers
+    Alt+F4 repeat=false { spawn "/usr/lib/astrid/shut"; }
+    Alt+Tab { field "tab"; }
+    Mod+C repeat=false { spawn "/usr/lib/astrid/line" "say" "Ctrl+C copies, in a terminal Ctrl+Shift+C"; }
+    Mod+X repeat=false { spawn "/usr/lib/astrid/line" "say" "Ctrl+X cuts"; }
+    Mod+V repeat=false { spawn "/usr/lib/astrid/line" "say" "Ctrl+V pastes, in a terminal Ctrl+Shift+V"; }
+    // the field: what comes into the middle, and with Shift which places are exchanged
+    Mod+Tab { field "tab"; }
+    Mod+Shift+Tab { field "tab-back"; }
+    Mod+1 { field "home-1"; }
+    Mod+2 { field "home-2"; }
+    Mod+3 { field "home-3"; }
+    Mod+4 { field "home-4"; }
+    Mod+5 { field "home-5"; }
+    Mod+6 { field "home-6"; }
+    Mod+7 { field "home-7"; }
+    Mod+8 { field "home-8"; }
+    Mod+9 { field "home-9"; }
+    Mod+Left { field "left"; }
+    Mod+Shift+Left { field "to-left"; }
+    Mod+Right { field "right"; }
+    Mod+Shift+Right { field "to-right"; }
+    Mod+Up { field "up"; }
+    Mod+Shift+Up { field "to-up"; }
+    Mod+Down { field "down"; }
+    Mod+Shift+Down { field "to-down"; }
+    Mod+Return repeat=false { field "pair"; }
+    Mod+F repeat=false { field "wide"; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+MouseMiddle { field "pair-here"; }
+    Mod+MouseRight { field "hold-close"; }
+    // from afar: all Flares, which are niri's workspaces
+    Mod+Z repeat=false { field "further"; }
+    Mod+Grave { focus-workspace-previous; }
+    Mod+WheelScrollDown cooldown-ms=200 { field "further"; }
+    Mod+WheelScrollUp cooldown-ms=200 { field "closer"; }
+    Mod+TouchpadScrollDown { field "scroll-further"; }
+    Mod+TouchpadScrollUp { field "scroll-closer"; }
+    Mod+Page_Down { focus-workspace-down; }
+    Mod+Page_Up { focus-workspace-up; }
+    Mod+Shift+Page_Down { move-window-to-workspace-down; }
+    Mod+Shift+Page_Up { move-window-to-workspace-up; }
+    Mod+N { field "new-flare"; }
+    Mod+Shift+N { field "undelete-flare"; }
+    Mod+F2 repeat=false { spawn "/usr/lib/astrid/line" "name"; }        // from afar the engine takes F2 alone for it
+    Mod+R { field "read"; }
+    Mod+O { focus-monitor-next; }
+    Mod+Shift+O { move-window-to-monitor-next; }
+    Print { screenshot; }
+    Mod+Shift+S { screenshot; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "sh" "-c" "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute repeat=false allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+    XF86AudioMicMute repeat=false allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle"; }
+    XF86AudioPlay repeat=false allow-when-locked=true { spawn "playerctl" "play-pause"; }
+    XF86AudioNext repeat=false allow-when-locked=true { spawn "playerctl" "next"; }
+    XF86AudioPrev repeat=false allow-when-locked=true { spawn "playerctl" "previous"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "/usr/lib/astrid/light" "up"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "/usr/lib/astrid/light" "down"; }
+}
+switch-events {
+    lid-close { spawn "/usr/lib/astrid/lid" "close"; }
+    lid-open { spawn "/usr/lib/astrid/lid" "open"; }
+}
+// what was kept in the Screen card. niri takes the first word on a screen, so it stands above your own file
+include optional=true "~/.config/astrid/screen.kdl"
+include optional=true "~/.config/astrid/niri.kdl"

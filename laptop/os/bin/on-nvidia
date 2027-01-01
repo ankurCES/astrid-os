@@ -1,0 +1,9 @@
+#!/bin/sh
+# on-nvidia PROGRAM...   starts it on the NVIDIA chip. On a computer without one it just starts
+[ $# -gt 0 ] || { echo 'Such as: on-nvidia steam' >&2; exit 2; }
+{ echo 500 > /proc/self/oom_score_adj; } 2>/dev/null    # when the memory runs out, the big program goes and the desktop (200) stays
+if [ -e /proc/driver/nvidia/version ]; then
+    export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia
+    export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json    # the desktop's own default is Intel only
+fi
+exec "$@"

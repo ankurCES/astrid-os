@@ -1,0 +1,9 @@
+#!/bin/sh
+# lid close|open, called by niri. With only its own panel niri would leave it lit
+case $1 in
+    close) /usr/lib/astrid/lock-now
+        grep -qs open /proc/acpi/button/lid/*/state || niri msg action power-off-monitors ;;    # not if it was opened again meanwhile
+    open) niri msg action power-on-monitors
+        systemctl --user --no-block restart astrid-idle ;;    # niri counts only keys and movements as a touch, and it must not go to sleep in front of somebody
+    *) echo "lid close|open" >&2; exit 2 ;;
+esac

@@ -1,0 +1,4 @@
+# piece 1
+# says a: timer has to be the name of a Timer
+root = Card("x", [a])
+a = Button("One", Do("timer.start", {timer: "t"}))

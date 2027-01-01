@@ -1,0 +1,9 @@
+# piece 1
+root = Card("Traffic", [now, trend, who])
+n = Source("net", {}, 1)
+now = Row([down, up])
+down = Stat("Down", n.down)
+up = Stat("Up", n.up)
+trend = Trend("Last minute", n.down, 1)
+p = Source("programs", {by: "net", top: 5}, 5)
+who = Table(p.rows, ["name", "down", "up"], Do("program.end", {process: row.process}))

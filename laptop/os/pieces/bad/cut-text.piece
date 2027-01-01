@@ -1,0 +1,4 @@
+# piece 1
+# says a: a closing " is missing
+root = Card("x", [a])
+a = Text("Half a sen

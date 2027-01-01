@@ -1,0 +1,13 @@
+/* Firefox's own pages (new tab, settings, errors) on our ground. Pages of the web stay as they are */
+@-moz-document url-prefix("about:") {
+  :root { color-scheme: dark !important; font-family: "Schibsted Grotesk", sans-serif !important;
+    --background-color-canvas: #070709 !important; --background-color-box: #111116 !important; --in-content-page-background: #070709 !important; --in-content-page-color: #f2f1ee !important; --in-content-box-background: #111116 !important; --in-content-border-color: #26262f !important;
+    --color-accent-primary: #d8b56a !important; --color-accent-primary-hover: #ecd08f !important; --in-content-primary-button-background: #d8b56a !important; --in-content-primary-button-text-color: #111111 !important; --button-text-color-primary: #111111 !important; --link-color: #d8b56a !important; --in-content-link-color: #d8b56a !important; --focus-outline-color: #d8b56a !important;
+    --border-radius-xsmall: 0px !important; --border-radius-small: 0px !important; --border-radius-medium: 0px !important; --border-radius-large: 0px !important; --border-radius-xlarge: 0px !important; --button-border-radius: 0px !important; }
+}
+@-moz-document url("about:home"), url("about:newtab"), url("about:privatebrowsing") {
+  :root, body { background: #070709 !important; --newtab-background-color: #070709 !important; --newtab-background-color-secondary: #111116 !important; --newtab-text-primary-color: #f2f1ee !important; --newtab-text-secondary-color: #9b9aa3 !important; --newtab-primary-action-background: #d8b56a !important; --newtab-element-hover-color: #1a1a21 !important; --newtab-border-color: #26262f !important; }
+  * { font-family: "Schibsted Grotesk", sans-serif !important; }
+  .search-handoff-button, .search-wrapper input, content-search-handoff-ui { border-radius: 0 !important; background-color: #111116 !important; border: 1px solid #26262f !important; box-shadow: none !important; }
+  .top-site-outer :is(.tile, .icon-wrapper, .rich-icon) { border-radius: 0 !important; background-color: #111116 !important; box-shadow: none !important; }
+}

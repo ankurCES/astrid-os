@@ -1,0 +1,12 @@
+#!/bin/sh
+# Tries that halt makes the portal forget what it may share: sh check-halt [HALT]. The commands that halt calls are stand-ins, so nothing real is ended.
+# Whenever the store of its permissions was stopped, somebody calls it at once and it starts again. It reads its file only then, so one that started before the file was gone still knows
+T=$(mktemp -d) || exit 1; trap 'rm -rf "$T"' EXIT; F=$T/data/flatpak/db/screencast; mkdir -p "$T/bin" "$T/run/astrid" "${F%/*}"; echo x > "$F"
+for c in pkill pgrep; do printf '#!/bin/sh\n' > "$T/bin/$c"; done
+cat > "$T/bin/systemctl" <<END
+#!/bin/sh
+case "\$*" in *" stop "*xdg-permission-store*) [ -e "$F" ] && echo yes > "$T/knows" || echo no > "$T/knows";; *" show "*) echo 0;; esac
+END
+chmod +x "$T/bin/"*; h=$(realpath "${1:-$(dirname "$0")/halt}")
+PATH=$T/bin:$PATH XDG_RUNTIME_DIR=$T/run XDG_DATA_HOME=$T/data sh "$h" | cat        # cat, as this also waits for what halt does beside
+[ ! -e "$F" ] && [ "$(cat "$T/knows")" = no ] && echo 'halt ok' || { echo 'NOT: the portal still knows what it may share'; exit 1; }

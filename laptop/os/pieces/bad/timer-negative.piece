@@ -1,0 +1,4 @@
+# piece 1
+# says a: minutes has to be more than 0 and at most 10 days
+root = Card("x", [a])
+a = Timer("Pasta", -5)

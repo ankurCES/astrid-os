@@ -1,0 +1,23 @@
+// Astrid runs as the person: what the person may do without a question, Astrid may do too.
+// The first rule that answers counts, and this file comes before those of the packages.
+
+// Changes to the system ask for the password, every time. The packages' own rules for flatpak and firmware would let them pass, and "auth_admin_keep",
+// which most have, lets everything of the same kind pass for five minutes after one yes. The way without a password is os-sys: it asks with Super+Y
+polkit.addRule(function(action, subject) {
+    if (subject.isInGroup("wheel") && [
+        /^org\.freedesktop\.Flatpak\.(install-bundle|configure|(app|runtime)-(install|uninstall|downgrade))/,
+        /^org\.freedesktop\.fwupd\.(?!(get-remotes|refresh-remote|verify|clear-results|reboot)$)/,
+        /^org\.freedesktop\.packagekit\.(package|system-update|upgrade|repair)/,
+        /^org\.freedesktop\.(systemd1|hostname1|timedate1|locale1|machine1(?!\.(host-login|register-machine)$)|portable1|import1|sysupdate1)\./,
+        /^org\.freedesktop\.login1\.(attach-device|flush-devices|set-user-linger|.+-ignore-inhibit)$/,
+        /^org\.freedesktop\.udisks2\.(open-device|modify-system-configuration|.+-system$)/,
+        /^org\.freedesktop\.NetworkManager\.(reload|settings\.modify\.(hostname|global-dns))$/
+    ].some(function(r) { return r.test(action.id); })) return polkit.Result.AUTH_ADMIN;
+});
+
+// What one does all day needs no question: restart and sleep, also while somebody is signed in over the network, and networks. Bluetooth has no such rules at all
+polkit.addRule(function(action, subject) {
+    if (subject.local && subject.active && subject.isInGroup("wheel") &&
+        /^org\.freedesktop\.(login1\.(reboot|power-off|suspend|hibernate)(-multiple-sessions)?|NetworkManager\.(enable-disable-(network|wifi|wwan)|network-control|wifi\.(scan|share\.(open|protected))|settings\.modify\.(own|system)))$/.test(action.id))
+        return polkit.Result.YES;
+});

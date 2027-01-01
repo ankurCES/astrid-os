@@ -1,0 +1,8 @@
+# What git does on this computer unless the person says otherwise in ~/.gitconfig
+[credential "https://github.com"]
+	helper = /usr/lib/astrid/git-key
+[init]
+	defaultBranch = main
+# A commit is on the disk when git says so, also when the battery dies a second later
+[core]
+	fsync = all

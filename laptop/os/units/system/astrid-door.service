@@ -1,0 +1,56 @@
+[Unit]
+Description=Lets the person's own devices look in and work, and nobody else
+Requires=astrid-door.socket
+ConditionPathExists=!/etc/astrid/nobody
+# A fault ends one visit, and not the page for good
+StartLimitIntervalSec=0
+
+[Service]
+# A user of its own, that belongs to no group. It ends by itself when nobody is there
+User=astrid-door
+ExecStart=/usr/bin/python3 -I /usr/share/astrid/door/out/door.py
+ExecStopPost=/usr/bin/rm -f /run/astrid/door/who.json /run/astrid/door/look
+# After a fault whoever knocked still waits, and it would begin again at once, for ever
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || sleep .5'
+# Whoever holds Escape does not wait for it
+TimeoutStopSec=1
+MemoryMax=120M
+TasksMax=16
+# Each visit is one line of the journal
+SyslogIdentifier=astrid-visit
+Environment=LC_ALL=C.UTF-8
+# What it writes: who is in, the file that puts everybody out, and when each device was last here
+ProtectSystem=strict
+ReadWritePaths=/run/astrid/door /run/astrid/out
+ProtectHome=tmpfs
+BindPaths=/home/.astrid-door
+BindReadOnlyPaths=/home/.astrid-guests
+PrivateTmp=disconnected
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# Whatever comes from outside comes through a socket that systemd made
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SocketBindDeny=any
+IPAddressDeny=any
+# Not ProtectProc or PrivateUsers: it tells by /proc and the user's number who asks
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0022
+# What was in its memory never becomes a file
+LimitCORE=0

@@ -1,0 +1,14 @@
+[Unit]
+Description=Sees that a guest wants to look
+# without a desktop there is nothing to see
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Path]
+# The door makes this file when somebody is in, and takes it away after the last one
+PathExists=/run/astrid/door/look
+# whoever comes and goes without end must not end the watch over it
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=graphical-session.target

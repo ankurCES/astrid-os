@@ -1,0 +1,6 @@
+# piece 1
+# says t: s leads back to itself
+root = Card("x", [a])
+a = Stat("X", s)
+s = t + 1
+t = s + 1

@@ -1,0 +1,3 @@
+# piece 1
+# says root: root is missing: root = Card("What it is", [first, second])
+a = Text("x")

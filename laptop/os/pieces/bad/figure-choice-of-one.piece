@@ -1,0 +1,5 @@
+# piece 1
+# says s: a Choice has 2 to 50 different options
+root = Card("x", [a, s])
+s = Choice("Speed", ["84"], "84")
+a = Stat("Now", s)

@@ -1,0 +1,8 @@
+# piece 1
+root = Card("Photos for mail", [from, side, list, now, go])
+from = Field("Folder", "folder")
+side = Choice("Longest side", ["1600", "2048"], "1600")
+f = Source("files", {in: from, kind: "picture", sort: "new"})
+list = Table(f.rows, ["name", "taken", "size"])
+now = Text("{f.count} photos, {f.size}")
+go = Button("Make small copies", Do("pictures.copy", {files: f.rows, side: side, name: "date"}))

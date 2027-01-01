@@ -1,0 +1,6 @@
+# piece 1
+# says root: a page needs a Box as root
+root = Card("x", [a])
+a = Text("x")
+--- page
+<b>x</b>

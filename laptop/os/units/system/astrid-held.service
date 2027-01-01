@@ -1,0 +1,10 @@
+[Unit]
+Description=Puts out who came in from outside, at the held Escape
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/astrid/root/out
+ConfigurationDirectory=astrid
+PrivateMounts=yes
+# astrid-out.path starts it, and nothing else

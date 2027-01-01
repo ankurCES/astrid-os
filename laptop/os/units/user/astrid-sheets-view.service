@@ -1,0 +1,12 @@
+[Unit]
+Description=The windows of the sheets
+PartOf=graphical-session.target
+Requisite=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Slice=session.slice
+# As in astrid-pieces-view.service: one thread that draws, one pool of memory
+Environment=QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 QSG_RENDER_LOOP=basic MALLOC_CONF=narenas:1
+ExecStart=/usr/bin/qs -n --no-color -p /usr/share/astrid/shell/sheets.qml
+# The clerk starts it, and it ends by itself a minute after its last sheet

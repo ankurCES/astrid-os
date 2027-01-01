@@ -1,0 +1,5 @@
+# piece 1
+# says a: files has to be files from the source files, or a file the person chooses, "~/Documents/a.txt" is written
+root = Card("x", [a, t])
+t = Field("To", "folder")
+a = Button("C", Do("file.copy", {files: "~/Documents/a.txt", to: t}))

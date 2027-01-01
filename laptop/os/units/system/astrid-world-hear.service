@@ -1,0 +1,44 @@
+[Unit]
+Description=Writes down which networks the laptop heard, as numbers
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=astrid-world
+ExecStart=/usr/bin/python3 -I /usr/share/astrid/world/hear.py
+TimeoutStartSec=30
+Nice=10
+MemoryMax=200M
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/.astrid-world
+# The key to the repository is not for it. First the folder has to be there, or it could not be hidden
+InaccessiblePaths=-/home/.astrid-world/key
+ExecStartPre=/usr/bin/mkdir -p /home/.astrid-world/key
+# It wakes the others and the shell by touching an empty file there
+ReadWritePaths=/run/astrid/world
+PrivateTmp=disconnected
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# Only the bus of the system, and there it may read properties of NetworkManager and nothing else (dbus-1/system.d/astrid-world.conf)
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SocketBindDeny=any
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+Environment=LC_ALL=C.UTF-8
+# What was in its memory never becomes a file
+LimitCORE=0

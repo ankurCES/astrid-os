@@ -1,0 +1,5 @@
+# piece 1
+root = Card("Laundry at two", [dry, rain])
+w = Source("weather", {at: "14:00"}, 1800)
+dry = State("At two", w.rain < 30, "Hang it out", "Keep it inside")
+rain = Chart(w.rows, "when", "rain", "columns")

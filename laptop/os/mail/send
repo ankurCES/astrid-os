@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+"""send DRAFT HASH: tells the mail service to let this very letter go. rootd runs it as root after Super+Y was held; nobody else is heard.
+It says "done" or "failed" and nothing more, as others can read what it says. Mail and the Line tell how it went."""
+import json, socket, sys
+
+def main(draft, hash):
+    s = socket.socket(socket.AF_UNIX); s.connect('/run/astrid/mail.sock'); s.sendall(json.dumps({'do': 'send', 'draft': draft, 'hash': hash}).encode() + b'\n'); return 'note' in json.loads(s.makefile('rb').readline(1 << 16))
+try: ok = main(*sys.argv[1:])
+except (OSError, TypeError, ValueError): ok = False
+print('done' if ok else 'failed'); sys.exit(not ok)

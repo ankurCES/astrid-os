@@ -1,0 +1,41 @@
+[Unit]
+Description=What a guest sees of this desktop
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Slice=session.slice
+# Of all that GStreamer has only four parts, linked by os/install. With the others it would open every chip there is, and wake the large one. Its list of them is made anew each time, in 60 ms: one that was made elsewhere does not count, as other chips are seen there
+Environment=GST_PLUGIN_SYSTEM_PATH_1_0=/usr/lib/astrid/eye GST_REGISTRY_1_0=/tmp/parts MALLOC_ARENA_MAX=2
+ExecStart=/usr/share/astrid/door/out/eye.py
+# After a fault the file is still there, and it would begin again at once, for ever
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || sleep 2'
+MemoryMax=600M
+OOMPolicy=continue
+# The Intel chip alone. And of the person's home only what it needs: which windows are private, what programs are called, and where Astrid is to be reached
+TemporaryFileSystem=/dev/dri /home:ro
+BindPaths=/dev/dri/renderD128
+BindReadOnlyPaths=-%h/.config/astrid -%h/.local/share/applications -%h/.local/share/flatpak -%h/.lumi-go/astrid
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateUsers=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+# Pictures of the screen and names of windows are in its memory: that never becomes a file
+LimitCORE=0

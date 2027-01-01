@@ -1,0 +1,3 @@
+# piece 1
+# says root: root leads back to itself
+root = Card("x", [root])

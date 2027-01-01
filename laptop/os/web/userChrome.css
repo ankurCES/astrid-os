@@ -1,0 +1,38 @@
+/* Firefox without furniture: one row with its own lock and address, on our ground. Tabs, bookmarks and downloads are in the Line, Alt shows Firefox's own menu.
+   Everything keeps its key. Buttons that somebody puts there stand there, and Customize Toolbar shows all of them. Firefox takes this file from the profile, bin/firefox puts a link there */
+:root {
+  --gold: #d8b56a; --ink: #f2f1ee; --soft: #9b9aa3; --faint: #55545e; --ground: #070709; --sheet: #111116; --raise: #1a1a21; --edge: #26262f;
+  --toolbar-bgcolor: var(--ground) !important; --toolbar-color: var(--ink) !important; --toolbox-bgcolor: var(--ground) !important; --toolbox-bgcolor-inactive: var(--ground) !important; --toolbox-textcolor: var(--ink) !important; --toolbox-textcolor-inactive: var(--soft) !important; --lwt-accent-color: var(--ground) !important; --lwt-text-color: var(--ink) !important; --tabpanel-background-color: var(--ground) !important;
+  --toolbar-field-background-color: var(--ground) !important; --toolbar-field-focus-background-color: var(--sheet) !important; --toolbar-field-color: var(--soft) !important; --toolbar-field-focus-color: var(--ink) !important; --toolbar-field-border-color: transparent !important; --toolbar-field-focus-border-color: var(--edge) !important;
+  --tab-selected-bgcolor: var(--raise) !important; --tab-selected-textcolor: var(--ink) !important;
+  --color-accent-primary: var(--gold) !important; --color-accent-primary-hover: #ecd08f !important; --color-accent-primary-active: #ecd08f !important; --button-text-color-primary: #111111 !important; --focus-outline-color: var(--gold) !important; --link-color: var(--gold) !important;
+  --arrowpanel-background: var(--sheet) !important; --arrowpanel-color: var(--ink) !important; --arrowpanel-border-color: var(--edge) !important; --panel-background: var(--sheet) !important; --panel-background-color: var(--sheet) !important; --panel-text-color: var(--ink) !important; --panel-border-color: var(--edge) !important; --panel-separator-color: var(--edge) !important; --panel-shadow: none !important; --panel-box-shadow: none !important;
+  --urlbarView-background-color-selected: var(--raise) !important; --urlbarView-highlight-background: var(--raise) !important; --urlbarView-highlight-color: var(--ink) !important; --urlbarView-hover-background: var(--raise) !important; --toolbarbutton-hover-background: var(--raise) !important; --toolbarbutton-active-background: var(--edge) !important; --chrome-content-separator-color: transparent !important;
+  --border-radius-xsmall: 0px !important; --border-radius-small: 0px !important; --border-radius-medium: 0px !important; --border-radius-large: 0px !important; --border-radius-xlarge: 0px !important; --button-border-radius: 0px !important; --panel-border-radius: 0px !important; --toolbarbutton-border-radius: 0px !important; --tab-border-radius: 0px !important; --arrowpanel-menuitem-border-radius: 0px !important;
+}
+* { font-family: "Schibsted Grotesk", sans-serif !important; }
+#navigator-toolbox, #toolbar-menubar, #TabsToolbar, #nav-bar, #PersonalToolbar { background: var(--ground) !important; border: 0 !important; box-shadow: none !important; }
+
+:root:not([customizing]) :is(#nav-bar toolbarspring, #back-button, #forward-button, #stop-reload-button, #firefox-view-button, #sidebar-button, #home-button, #downloads-button:not([progress]), #fxa-toolbar-menu-button, #unified-extensions-button, #PanelUI-button) { display: none !important; }
+
+/* Tabs are there for Firefox and for no eye. More than one is said at the end of the row, so that a page that opened beside does not look like the same one */
+:root:not([customizing]) #TabsToolbar { visibility: hidden !important; position: fixed !important; }
+#navigator-toolbox { counter-reset: tabs; } .tabbrowser-tab { counter-increment: tabs; }
+#navigator-toolbox:has(.tabbrowser-tab:not([hidden]) ~ .tabbrowser-tab:not([hidden])) #nav-bar::after { content: counter(tabs) " tabs"; align-self: center; margin-inline: 10px 6px; font-size: 13px; color: var(--soft); }
+
+/* the address: no box until it is used. The lock and what a site may do stand before it, always */
+#nav-bar { padding: 4px 10px !important; }
+#urlbar-container { margin-inline: 0 !important; max-width: none !important; }
+/* a private window says so here, as its tabs, where Firefox says it, are not shown */
+:root[privatebrowsingmode="temporary"] #navigator-toolbox #nav-bar > .private-browsing-indicator-with-label { display: flex !important; color: var(--soft) !important; }
+.urlbar { font-size: 14px !important; }
+.urlbar-background { border-radius: 0 !important; box-shadow: none !important; outline: 0 !important; }
+.urlbar:is([focused], [open]) .urlbar-background { border: 1px solid var(--edge) !important; border-bottom-color: var(--gold) !important; }
+.urlbar-input::placeholder { color: var(--soft) !important; opacity: 1 !important; }
+.urlbar-input::selection { background: var(--gold) !important; color: #111111 !important; }
+.urlbarView-url { color: var(--gold) !important; }
+
+menupopup, panel { --panel-border-radius: 0px !important; }
+:is(menu, menuitem)[_moz-menuactive] { background: var(--raise) !important; color: var(--ink) !important; }
+notification-message, findbar { background: var(--sheet) !important; color: var(--ink) !important; border-radius: 0 !important; border-color: var(--edge) !important; }
+#statuspanel-label { background: var(--ground) !important; color: var(--soft) !important; border: 0 !important; border-radius: 0 !important; }

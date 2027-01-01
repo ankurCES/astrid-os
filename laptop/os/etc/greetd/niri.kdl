@@ -1,0 +1,20 @@
+// niri for the sign-in only. No key bindings: nothing here may start a program. The keyboard layout comes from localectl
+input {
+    touchpad { tap; }
+    disable-power-key-handling
+}
+output "eDP-1" { scale 1.6; }
+// 26.12 sends 10 bits a color by itself, and on some computers with Intel and NVIDIA together the screen then stays dark or white. An engine before 26.12 refuses this line
+debug { disable-10bit-output; }
+// Escape held for a second puts out whoever is in this computer from outside, also before anybody has signed in. The section is what turns that key on; of Astrid nothing runs here that would have to be ended
+layout { background-color "#070709"; field { halt "/usr/bin/true"; }; }
+cursor { hide-when-typing; hide-after-inactive-ms 3000; }
+hotkey-overlay { skip-at-startup; }
+gestures { hot-corners { off; }; }
+switch-events {
+    lid-close { spawn "niri" "msg" "action" "power-off-monitors"; }
+    lid-open { spawn "niri" "msg" "action" "power-on-monitors"; }
+}
+// greetd starts the session only after niri has ended
+spawn-sh-at-startup "qs --no-color -p /usr/share/astrid/door/greet.qml && : > $XDG_RUNTIME_DIR/astrid-ok; niri msg action quit --skip-confirmation"
+spawn-at-startup "swayidle" "timeout" "300" "niri msg action power-off-monitors"

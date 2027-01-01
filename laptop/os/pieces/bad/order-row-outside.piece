@@ -1,0 +1,4 @@
+# piece 1
+# says a: row stands only in the press of a Table
+root = Card("x", [a])
+a = Button("Close", Do("program.end", {process: row.process}))

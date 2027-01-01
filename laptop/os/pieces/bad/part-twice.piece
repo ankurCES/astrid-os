@@ -1,0 +1,4 @@
+# piece 1
+# says root: number 2 in its list, a, stands in the piece already
+root = Card("x", [a, a])
+a = Text("x")

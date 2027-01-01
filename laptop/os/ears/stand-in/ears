@@ -1,0 +1,31 @@
+#!/usr/bin/python3 -I
+"""Stands in for os/bin/ears where there is no Whisper: "hears" the words in the file $EARS_SAYS, five a second, and needs 0.2 s for the last one, or a second when it ends in "...". $EARS_LOG   it writes here when it began, was let go and ended, and into $EARS_LOG-names what it was told.
+A line {"no":...} in that file is said at once. Hands free it hears what stands in $EARS_SAYS-free, one sentence in each line, as soon as that is there. With "!" in front it hears all of a sentence at once. It ends by itself after the seconds in $EARS_SAYS-stay, or 60. "unused" in $EARS_SAYS: it is for hands free, however long the shell needs to say so"""
+import json, os, select, signal, sys, time
+E = os.environ
+def note(what): open(E['EARS_LOG'], 'a').write(f'{what} {time.time():.3f} {os.getpid()}\n')
+def out(m): print(json.dumps(m), flush=True)
+def quit(*a): note('closed'); os._exit(0)
+def told(seconds):      # what the shell says until then
+    if not select.select([0], [], [], seconds)[0]: return b''
+    m = os.read(0, 4096); return quit() if not m or b'drop' in m else m
+signal.signal(signal.SIGTERM, quit); open(E['EARS_LOG'] + '-names', 'w').write(sys.argv[1]); note('open')
+all = open(E['EARS_SAYS']).read().strip()
+if all[0] == '{': out(json.loads(all)); quit()
+out({'on': True}); whole = all[0] == '!'; all = all.lstrip('!').split(' '); n = 0; f = E['EARS_SAYS'] + '-stay'; stays = float(open(f).read()) if os.path.exists(f) else 60; since = time.monotonic() if b'stay' in told(9 if all == ['unused'] else .2) else 0; now = []
+while since:
+    if not now and os.path.exists(f := E['EARS_SAYS'] + '-free'): now = open(f).read().strip().split('\n'); os.unlink(f)
+    if now:
+        all = now.pop(0)
+        if all[0] == '{': out(json.loads(all)); quit()
+        w = all.lstrip('!').split(' ')
+        for n in range(1, len(w) + 1) if all[0] != '!' else ():
+            out({'heard': ' '.join(w[:n]), 'sure': len(' '.join(w[:max(0, n - 2)]))})
+            if b'stay' in told(.2): since = time.monotonic()
+        note('said'); out({'said': ' '.join(w)})
+    if b'stay' in told(.05): since = time.monotonic()
+    if time.monotonic() - since > stays: out({'no': 'silent', 'words': 'Nobody spoke for a minute'}); quit()
+while True:
+    if told(.2): break
+    if n < len(all): n = len(all) if whole else n + 1; out({'heard': ' '.join(all[:n]), 'sure': len(' '.join(all[:max(0, n - 2)]))}); n < len(all) or note('last')
+time.sleep(1 if n and all[n - 1].endswith('...') else .2); out({'said': ' '.join(all[:n])} if n else {'no': 'silent', 'words': ''}); quit()

@@ -1,0 +1,19 @@
+#!/bin/sh
+# What greetd shows before anyone signed in: our own face, and tuigreet whenever that is not on the screen after 15 s,
+# crashes, or ends without a sign-in. Without either, Ctrl+Alt+F2 still has the plain sign-in of the system.
+if [ "$1" = session ]; then    # from tuigreet: a desktop that ends at once leaves you in a shell, not back where you started
+    t=$(date +%s); niri-session; [ $(($(date +%s) - t)) -gt 15 ] && exit
+    echo "The desktop did not start. This is a plain shell; 'exit' leaves it, 'journalctl --user -b -u niri' may say why.
+To go back to how it was before the last change: 'systemctl reboot'. The list of systems shows for 2 seconds: press Down twice, so that 'Astrid OS (before the last change)' is chosen, then Enter.
+That is only for a look. To stay there, sign in there: 'os-sys states' shows the names, 'os-sys goback NAME' keeps one. Then 'systemctl reboot'."
+    exec "${SHELL:-/bin/sh}" -l
+fi
+export XDG_CACHE_HOME=/var/cache/astrid-greeter XDG_STATE_HOME=/var/cache/astrid-greeter
+export QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1
+rm -f "$XDG_RUNTIME_DIR/astrid-up" "$XDG_RUNTIME_DIR/astrid-ok"    # greet.qml writes the first, greetd/niri.kdl the second
+systemd-cat -t astrid-greeter niri --config /etc/greetd/niri.kdl & niri=$!
+{ sleep 15; [ -e "$XDG_RUNTIME_DIR/astrid-up" ] || kill -9 $niri; } & watch=$!
+wait $niri
+kill $watch 2>/dev/null
+# as few options as possible: one that an update takes away would end the last way in
+[ -e "$XDG_RUNTIME_DIR/astrid-ok" ] || exec tuigreet --remember --cmd '/usr/lib/astrid/greeter session'

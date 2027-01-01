@@ -1,0 +1,5 @@
+# piece 1
+# says s: choose another name than constructor
+root = Card("x", [a])
+s = Source("net", {constructor: 1})
+a = Stat("Down", s.down)

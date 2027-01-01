@@ -1,0 +1,5 @@
+# piece 1
+# says a: value holds a point, which can only be drawn or opened in the world
+root = Card("x", [a])
+h = Source("here")
+a = Button("Copy", Do("copy", {value: h.at}))

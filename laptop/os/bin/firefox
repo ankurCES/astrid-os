@@ -1,0 +1,13 @@
+#!/bin/sh
+[ -x /usr/lib/firefox/firefox ] || { w='Firefox is not here. Type "install firefox"'; echo "$w" >&2; /usr/lib/astrid/line say "$w" > /dev/null 2>&1; exit 127; }
+# Firefox itself. Before that, a profile without a folder for styles gets one with links to our two, for Firefox takes them from nowhere else. Who has such a folder, or empties ours, is left alone
+for home in "$HOME/.mozilla/firefox" "${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/firefox"; do [ -d "$home" ] && break; done  # the old place, if it is there, as Firefox does it
+{ # Nobody has started it yet: it would make a profile and show the first window without our looks. So it finds an empty one, under the number that it has for /usr/lib/firefox
+  [ -e "$home/profiles.ini" ] || { new=$(od -An -N4 -tx1 /dev/urandom | tr -d ' ').default-release && mkdir -p "$home" && mkdir -m700 "$home/$new" &&
+    printf '[Install4F96D1932A9F858E]\nDefault=%s\nLocked=1\n\n[Profile0]\nName=default-release\nIsRelative=1\nPath=%s\n\n[General]\nStartWithLastProfile=1\nVersion=2\n' "$new" "$new" > "$home/profiles.ini"; }
+  p=$(sed -n '/^\[Install4F96D1932A9F858E\]/,/^$/s/^Default=//p' "$home/profiles.ini" | head -1); case $p in ''|/*) ;; *) p=$home/$p;; esac
+  [ ! -d "$p" ] || [ -e "$p/chrome" ] || [ -L "$p/chrome" ] || { mkdir "$p/chrome" && ln -s /usr/share/astrid/web/userChrome.css /usr/share/astrid/web/userContent.css "$p/chrome"; }
+} 2>/dev/null
+# Its old windows come back first and each to its place, and a page opens in the Flare where one is: in the Firefox there, or in a new window. "flares firefox" sees to that. Not for what bin/flares starts, nor when somebody says how it shall open
+[ "$XDG_ACTIVATION_TOKEN" = none ] || case $1 in -*) ;; *) own=$(/usr/lib/astrid/flares firefox "$1" 2>/dev/null);; esac
+exec /usr/lib/firefox/firefox $own "$@"

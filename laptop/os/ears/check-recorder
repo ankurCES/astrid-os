@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""check-recorder   ears with the real pw-record and the real wpctl, in a PipeWire of its own that has no device, only a made-up microphone into which a file is played.
+No real microphone, and nothing is heard. On the Predator, with the sounds of check-ears. 15 seconds"""
+import json, os, shutil, signal, subprocess, tempfile, threading, time
+from hold import HERE, MODEL, NAMES, SOUNDS
+D = tempfile.mkdtemp(prefix='ears-pw-', dir=os.environ['XDG_RUNTIME_DIR']); ran, bad = [], []
+CONF = '''context.properties = { core.daemon = true core.name = ears-check settings.check-quantum = true default.clock.rate = 48000 module.x11.bell = false }
+context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }
+context.modules = [ %s
+  { name = libpipewire-module-loopback args = { node.description = "Made-up microphone" audio.position = [ MONO ] capture.props = { media.class = Audio/Sink node.name = made-up-room } playback.props = { media.class = Audio/Source node.name = made-up-mic } } } ]
+context.objects = [ { factory = spa-node-factory args = { factory.name = support.node.driver node.name = Dummy-Driver node.group = pipewire.dummy priority.driver = 20000 } } ]
+''' % ' '.join('{ name = libpipewire-module-%s }' % m for m in 'protocol-native metadata spa-node-factory client-node access adapter link-factory session-manager'.split())
+env = {k: v for k, v in os.environ.items() if k not in ('DBUS_SESSION_BUS_ADDRESS', 'WAYLAND_DISPLAY', 'DISPLAY', 'PULSE_SERVER')} | {'XDG_RUNTIME_DIR': D, 'PIPEWIRE_RUNTIME_DIR': D, 'PIPEWIRE_REMOTE': 'ears-check', 'DBUS_SYSTEM_BUS_ADDRESS': f'unix:path={D}/none'} | {f'XDG_{k}_HOME': f'{D}/{k}' for k in ('STATE', 'CONFIG', 'CACHE', 'DATA')}
+def ok(what, good, more=''): bad.append(what) if not good else 0; print('ok  ' if good else 'BAD ', what, more, flush=True)
+def start(*a, **k): ran.append(subprocess.Popen(a, env=env, stderr=subprocess.DEVNULL, **k)); return ran[-1]
+def tell(*a): return subprocess.run(a, env=env, capture_output=True, text=True, timeout=5).stdout
+def wait(test, most=10):
+    end = time.time() + most
+    while not (got := test()):
+        if time.time() > end: raise SystemExit('BAD  waited too long')
+        time.sleep(.005)
+    return got
+def nodes(): return {o['info']['props'].get('node.name'): (str(o['id']), o['info']['props']) for o in json.loads(tell('pw-dump')) if o['type'].endswith('Node')}
+class Ears:
+    def __init__(self):
+        self.began = time.time(); self.p = start(HERE + '/../bin/ears', NAMES, MODEL, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); self.lines = []; self.t = threading.Thread(target=lambda: [self.lines.append((time.time(), json.loads(l))) for l in self.p.stdout]); self.t.start()
+        self.on = wait(lambda: self.lines)[0][0] - self.began; self.recorder = int(tell('pgrep', '-P', str(self.p.pid)))
+    def end(self, stop=True): self.told = time.time(); stop and (self.p.stdin.write('{"do":"stop"}\n'), self.p.stdin.flush()); self.t.join(15); self.took, self.last = self.lines[-1][0] - self.told, self.lines[-1][1]; return self
+try:
+    open(D + '/own.conf', 'w').write(CONF); start('pipewire', '-c', D + '/own.conf'); wait(lambda: os.path.exists(D + '/ears-check')); start('wireplumber', '-p', 'policy'); wait(lambda: 'Volume' in tell('wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@')); time.sleep(.5)
+    on = []
+    for name, word in ('clear24', 'editor'), ('think11x17', '30%'), ('clear09', 'download'):
+        e = Ears(); on.append(e.on); who = nodes().get('pw-record', ('', {}))[1].get('application.name')
+        try: os.close(os.open(f'/proc/{e.recorder}/fd/1', os.O_RDONLY | os.O_NONBLOCK)); closed = False
+        except OSError: closed = True
+        subprocess.run(['pw-play', '--target', 'made-up-room', SOUNDS + name + '.wav'], env=env, check=True); e.end(); ok(name, e.last.get('said', '').count(word) == 1 and who == 'Astrid' and closed, f'{e.last}, {e.took:.2f} s after letting go; PipeWire names it {who!r}')
+    ok('from its start until it hears', max(on) < .3, ', '.join(f'{x:.3f}' for x in on) + ' s')
+    e = Ears(); player = start('pw-play', '--target', 'made-up-room', SOUNDS + 'l30a.wav'); time.sleep(4); tell('pw-cli', 'destroy', nodes()['made-up-mic'][0]); e.end(False); player.kill(); ok('the microphone goes', e.last.get('no') == 'microphone' and 'garden' in e.last['heard'], f'{e.last}, after {e.took:.2f} s')
+finally:
+    for p in reversed(ran): p.kill(); p.wait()
+    shutil.rmtree(D)
+raise SystemExit(f'{len(bad)} BAD' if bad else 0)

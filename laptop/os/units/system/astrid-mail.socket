@@ -1,0 +1,10 @@
+[Unit]
+Description=Where mail is read and written
+
+[Socket]
+ListenStream=/run/astrid/mail.sock
+SocketGroup=wheel
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

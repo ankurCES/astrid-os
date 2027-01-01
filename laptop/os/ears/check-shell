@@ -1,0 +1,52 @@
+#!/usr/bin/python3
+"""check-shell [SHELL FOLDER]   Ears.qml in the real Line, on a stage: stage.py (what ears really does: check-ears). About a minute"""
+from stage import *
+with stage() as shell:
+    press('Open Firefox'); time.sleep(.1); talk(False); becomes('a tap opens', open=True); time.sleep(.6); assert mic('open') == 0 and state()['open'], 'a tap opens no microphone'
+    press('Open Firefox'); time.sleep(.1); talk(False); becomes('a tap closes', open=False); done('a short press is as it was, and opens no microphone')
+
+    n = mic('last'); press(LONG); seen = []; wait('words while it is spoken', lambda: (s := state()) and s['open'] and s['view'] == 'hits' and seen.append(s['text']) or len(set(seen)) > 6, 15); picture('listening'); assert mic('open') == 1; assert seen[-1].startswith('Write this down'), seen[-1]
+    key('-k', 'Return'); key('x'); assert state()['open'] and not state()['text'].endswith('x'), 'no key sends half a sentence or writes into it'
+    key('-k', 'Escape'); wait('Escape drops', lambda: mic('open') == 1 and not ears()); s = state(); assert s['open'] and s['view'] == 'hits' and s['text'] == '', s; talk(False); time.sleep(.5); assert state()['text'] == '', 'no word comes after it'; done('the words stand there while one speaks, no key disturbs them, Escape drops them')
+
+    say('close'); press(LONG); wait('it listens', lambda: state()['text'], 10); say('stop'); wait('Super+Escape drops', lambda: not ears()); assert state()['text'] == ''; talk(False); done('Super+Escape too')
+    say('close'); press(LONG); wait('it listens', lambda: state()['text'], 10); say('close'); wait('a closed Line hears nothing', lambda: not ears()); talk(False); time.sleep(.3); assert not state()['open']; done('nobody listens behind a closed Line')
+
+    actions.clear(); speak('Close Firefox and open the text editor'); s = becomes('a sentence goes to Astrid', view='answer', open=True); assert s['text'] == '', s; done('letting go sends it: a sentence goes to Astrid')
+    say('close'); speak('Open Blender'); s = wait('Open Blender', lambda: (s := state()) and (s['view'] == 'answer' or not s['open']) and s); print('       "Open Blender" went to', 'Astrid' if s['view'] == 'answer' else 'the program', actions)
+
+    for first, how in ('Keep a list for the store milk eggs coffee', 'before it listens again'), ('Keep a list for the store milk eggs coffee...', 'after it listens again'):
+        say('close'); becomes('closed', open=False); n = mic('last'); speak(first); time.sleep(.05); press('Tell me when this download is done'); wait('the second is over', lambda: mic('last') == n + 2); s = wait('both are there', lambda: 'coffee' in (t := state()['text']) and 'done' in t); assert s and state()['view'] == 'hits'; talk(False); becomes('sent', view='answer'); done(f'pressed again while it thinks, the last word {how}: it goes on')
+    for words, how in ('Close Firefox and open the text editor', .25), ('Close Firefox and open the text editor...', .1), ('Close Firefox and open the text editor...', 0):
+        fresh(); speak(words); time.sleep(.05); talk(True)
+        if how: say('toggle'); time.sleep(how); talk(False)
+        else: time.sleep(.05); talk(False); say('toggle')      # the key was quicker than the program that it starts
+        becomes('sent, not lost', view='answer'); done(f'a tap while it thinks loses nothing: {how or "over before the Line hears of it"}')
+    fresh(); n = mic('open'); speak('Keep a list for the store milk eggs coffee...'); time.sleep(.05); open(T + '/says', 'w').write('{"no":"silent","words":"Nothing was heard"}'); talk(True); say('toggle'); wait('it listens again', lambda: mic('open') == n + 2); talk(False)
+    becomes('the first sentence is sent', view='answer'); done('held again while it thinks and nothing said: the first sentence is not lost')
+
+    say('close'); becomes('closed', open=False)
+    for _ in 1, 2: speak('Shut down'); s = wait('it waits for a key', lambda: (s := state()) and s['hits'] and s['hits'][s['chosen']] == ['Shut down', 'Press Enter again'] and s); time.sleep(.6)
+    done('"Shut down", said twice: it still waits for a key')
+    say('close'); becomes('closed', open=False); n = mic('open'); talk(True); say('toggle'); wait('it listens', lambda: mic('open') > n); put(watchers[-1], QUESTION())
+    becomes('a question comes', view='asks', pending=True); wait('and nobody listens', lambda: not ears()); talk(False); n = mic('open'); press('Open Firefox'); time.sleep(1); talk(False); assert mic('open') == n and state()['pending'], 'no word answers a question'
+    say('open x'); key('-k', 'Escape'); becomes('refused by a key', pending=False); done('while a question waits, nobody listens')
+
+    # a card waits for a yes: an order is still an order, whoever opened the Line, and no question comes between while one speaks
+    QUEST = {'ask': {'id': 'c1', 'piece': 'Copies', 'words': 'wants to put 3 files into the trash', 'lines': ['old.jpg'], 'hard': False, 'always': False, 'pressed': True, 'needs': None, 'until': time.time() + 600}}; opened = lambda: {'FocusWindow': {'id': 1}} in actions
+    fresh(); wait('the shell listens to the keeper', lambda: K.listeners); actions.clear(); K.tell(QUEST); becomes('a card asks', view='answer', open=True, pending=True); speak('Open Firefox'); becomes('the order is done', open=False); wait('Firefox comes', opened); done('an order while a card waits for a yes is no word to Astrid')
+    K.tell({'asked': {'id': 'c1', 'how': 'no'}}); becomes('nothing waits', pending=False); fresh(); actions.clear(); press('Open Firefox'); wait('it listens', lambda: state()['text']); K.tell(QUEST); becomes('a card asks', pending=True); wait('the sentence is over', lambda: state()['text'] == 'Open Firefox'); assert state()['view'] == 'hits'; talk(False); wait('Firefox comes', opened); K.tell({'asked': {'id': 'c1', 'how': 'no'}}); becomes('nothing waits', pending=False); done('a card asks while one speaks: the words stay, and the order is done')
+    # the lock comes. The engine lets go of the key by itself
+    fresh(); actions.clear(); press('Open Firefox now please'); wait('it listens', lambda: 'now' in state()['text']); lock(True); talk(False); wait('and nobody listens', lambda: not ears()); time.sleep(.5); s = state(); assert s['view'] == 'hits' and s['text'].startswith('Open Firefox now') and not actions, (s, actions)
+    n = mic('open'); talk(True); time.sleep(.6); talk(False); assert mic('open') == n, 'nobody listens behind the lock'; lock(False); done('locked while one speaks: nothing goes on behind it, and the words are there afterwards')
+    fresh(); speak('Close Firefox and open the text editor...'); time.sleep(.1); lock(True); wait('the last word', lambda: not ears()); time.sleep(.5); s = state(); assert s['view'] == 'hits' and s['text'].startswith('Close Firefox'), s; lock(False); time.sleep(.2); key('-k', 'Return'); becomes('and Enter sends it', view='answer'); done('locked while the last word is found: it is not sent behind the lock')
+    fresh(); speak('What is 15% of 80?'); becomes('a sum is worked out here, and said', open=False, say='15% of 80 = 12. Copied'); done('a sum that one asks for aloud')
+
+    say('close'); becomes('closed', open=False); press('{"no":"muted","words":"The microphone is muted"}'); becomes('muted', open=True, text=''); wait('the Line says so', lambda: 'muted' in state()['say']); picture('muted'); talk(False); done('muted: the Line says so')
+    say('close'); press('{"no":"microphone","words":"The microphone is gone","heard":"Remind me at"}'); becomes('what there was stays, and is not sent', open=True, view='hits', text='Remind me at'); talk(False); time.sleep(.5); assert state()['view'] == 'hits'; done('the microphone goes: the words until then stay, and are not sent')
+    fresh(); press(LONG); before = wait('it listens', lambda: len(t := state()['text']) > 60 and t, 15); os.kill(int(re.findall(r'^open \S+ (\d+)', open(T + '/mic').read(), re.M)[-1]), 9); s = wait('the Line says so', lambda: 'does not work' in (s := state())['say'] and s); talk(False); time.sleep(.4)
+    assert state()['view'] == 'hits' and state()['text'].startswith(before), state(); open(T + '/mic', 'a').write('closed 0 0\n'); done('ears falls while one speaks: the words stay')
+    fresh(); press(LONG); before = wait('it listens', lambda: len(t := state()['text']) > 60 and t, 15); put(watchers[-1], QUESTION()); becomes('a question comes', view='asks'); wait('nobody listens', lambda: not ears()); talk(False); time.sleep(.3); key('-k', 'Escape'); becomes('refused', pending=False, view='hits'); assert state()['text'].startswith(before), state(); done('a question comes while one speaks: the words are there again after it')
+    fresh(); say('toggle'); becomes('open', open=True); open(T + '/says', 'w').write('Hello there'); talk(True); time.sleep(.45); say('toggle'); time.sleep(.6); talk(False); time.sleep(1); fresh(); talk(True); say('toggle'); time.sleep(.1); talk(False); time.sleep(.3); assert state()['open'], 'a tap opens the Line'; done('the Line heard late of a press: the next tap opens it all the same')
+    say('open Program 37'); time.sleep(.3); key('-k', 'Return'); becomes('started', open=False); press('Hello'); time.sleep(.8); talk(False); assert names()[:4] == ['Astrid', 'Wi-Fi', 'Bluetooth', 'Program 37'] and len(names()) == 15, names(); done('15 names at most, first what was used last')
+    say('close'); n = mic('open'); press(LONG); wait('it listens', lambda: state()['text'], 10); shell.kill(); wait('the shell is gone, so is the microphone', lambda: not ears(), 1); done('the shell falls: the microphone is let go')

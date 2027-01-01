@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#070709"><meta name="robots" content="noindex">
+<title>Astrid OS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -12 44 44' fill='none' stroke-width='3.4'%3E%3Ccircle cx='11' cy='10' r='7.5' stroke='%23c9c8cf'/%3E%3Cpath d='M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z' stroke='%23d8b56a'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Letters;src:url(data:font/ttf;base64,LETTERS);font-weight:400 900}
+@font-face{font-family:Figures;src:url(data:font/ttf;base64,FIGURES)}
+:root{--ink:#f2f1ee;--soft:#9b9aa3;--ground:#070709;--sheet:#111116;--raise:#1a1a21;--edge:#26262f;--gold:#d8b56a;--side:max(1.5rem,env(safe-area-inset-left),env(safe-area-inset-right));--glide:.52s cubic-bezier(.2,.9,.25,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--ground);-webkit-text-size-adjust:100%}
+body{font:400 1.0625rem/1.45 Letters,sans-serif;color:var(--ink);background:var(--ground);height:100dvh;display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit;background:none;border:0;border-radius:0;padding:0;text-align:left}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,#stage:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+h1{font-size:min(2.125rem,14vw);line-height:1.14;font-weight:400;letter-spacing:-.015em;text-wrap:balance;outline:0}
+p{color:var(--soft);text-wrap:pretty}
+svg{display:block;fill:none;stroke-width:2.6}
+
+/* the corners of whatever is meant right now, as around the thing in the middle of the desktop */
+.now{position:relative}
+.now:before,.now:after{content:"";position:absolute;width:1.1rem;height:1.1rem;border:2px solid var(--gold);pointer-events:none}
+.now:before{left:-5px;top:-5px;border-right:0;border-bottom:0}
+.now:after{right:-5px;bottom:-5px;border-left:0;border-top:0}
+
+/* before somebody is in: this device, the line, the laptop */
+main{scrollbar-width:thin;scrollbar-color:var(--edge) transparent;flex:1;min-height:0;overflow-y:auto;padding:max(1.75rem,env(safe-area-inset-top)) var(--side) max(1.5rem,env(safe-area-inset-bottom))}
+#door{display:flex;flex-direction:column;min-height:100%;max-width:27rem;margin:0 auto}
+#two{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.6rem .9rem;color:var(--soft);font-size:.9375rem;margin-bottom:auto}
+#two svg{width:2.1rem;height:2rem}
+#two svg:last-of-type{justify-self:end}
+#two i{height:1px;background:linear-gradient(90deg,var(--soft) var(--far,100%),transparent 0);opacity:.5}
+#two span:last-child{grid-column:3;text-align:right}
+.gone #two i{--far:42%}
+#words{margin:3rem 0 2rem}
+#words p{margin-top:.75rem}
+#figures{font:400 min(4.5rem,19vw)/1.1 Figures,monospace;display:flex;justify-content:space-between;padding:.35rem 1.1rem;margin-bottom:1.6rem;background:var(--sheet)}
+#also{color:var(--ink);min-height:1.45em;margin-bottom:1rem}
+.do{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:4.5rem;padding:1rem 1.25rem;background:var(--sheet);font-size:1.25rem}
+.less{min-height:3.25rem;margin-top:.5rem;padding:.75rem 0;color:var(--soft);width:100%}
+.do:active{background:var(--raise)}
+.row:active{color:var(--gold)}
+.never{font-size:.9375rem;margin-top:1.25rem}
+
+/* inside: what there is to see */
+.sheet{max-width:34rem;margin:0 auto;padding-top:1rem}
+.sheet h1+p{margin-top:.5rem}
+.sheet h2{font-size:.9375rem;font-weight:400;color:var(--soft);padding:1.5rem 0 .4rem}
+.row{display:block;width:100%;min-height:4rem;padding:.6rem 0;font-size:1.1875rem;line-height:1.35;border-top:1px solid var(--edge)}
+.row small{display:block;font-size:.9375rem;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+h2+.row{border-top-color:transparent}
+.rule{height:1.75rem}
+.calm{color:var(--soft)}
+#rows{margin-top:.5rem}
+#rows .row:first-child{border-top-color:transparent}
+
+/* the picture */
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:grab;outline-offset:-3px;user-select:none;-webkit-user-select:none}
+#picture{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+#over{position:absolute;inset:0;display:grid;place-content:center;padding:2rem var(--side);text-align:center;pointer-events:none}
+#over h1{font-size:1.5rem}
+#over p{margin-top:.5rem;max-width:22rem}
+/* its corners are gold while keys go in, and gray while they wait. The ring under a finger: held long enough */
+#stage.now{position:relative}
+#stage.now:before{left:6px;top:6px;z-index:1}
+#stage.now:after{right:6px;bottom:6px;z-index:1}
+#stage.wait:before,#stage.wait:after{border-color:var(--soft)}
+#ring{position:absolute;width:5.5rem;height:5.5rem;margin:-2.75rem;border:2px solid var(--gold);border-radius:50%;pointer-events:none}
+
+/* the Line: always there while somebody is in, and leaving is always in reach of the thumb */
+#says{position:absolute;left:0;right:0;bottom:calc(100% + 1px);padding:.7rem var(--side);background:var(--ground);text-align:center;color:var(--ink);font-size:1rem;pointer-events:none}
+#says:empty{display:none}
+nav{position:relative;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-top:1px solid var(--edge);padding:0 max(.5rem,env(safe-area-inset-left)) env(safe-area-inset-bottom);background:var(--ground)}
+nav button{min-height:4rem;padding:0 1rem;font-size:1.0625rem}
+#leave{justify-self:end;grid-column:3}
+#where{display:flex;align-items:center;gap:.7rem;color:var(--soft);min-width:0;grid-column:2;font-size:.9375rem}
+#where svg{width:2.75rem;height:1.25rem;flex:none}
+#where span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32vw}
+
+/* between the picture and the Line: working there, only for whom it is allowed */
+#hand{grid-column:1/-1;margin:0 calc(-1*max(.5rem,env(safe-area-inset-left)));min-width:0}
+#hand button{text-align:center;outline-offset:-3px}
+#begin{width:100%;min-height:3.25rem;border-bottom:1px solid var(--edge)}
+#begin span{color:var(--soft)}
+#begin:disabled{visibility:hidden}
+#doing{display:grid;place-content:center;min-height:3.25rem;padding:.35rem 1rem;text-align:center;font-size:.9375rem;line-height:1.35;color:var(--ink);text-wrap:balance}
+#keys{display:flex;flex-wrap:wrap;gap:1px;background:var(--edge);border:solid var(--edge);border-width:1px 0}
+#keys button{flex:1 1 auto;min-width:2.75rem;min-height:3.25rem;padding:0 .4rem;font-size:.9375rem;background:var(--sheet)}
+#keys button:active{background:var(--raise)}
+#keys [aria-pressed=true]{color:var(--gold);background:var(--raise);box-shadow:inset 0 0 0 1px var(--gold)}
+#type{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;resize:none;overflow:hidden;font-size:1rem;pointer-events:none}
+
+/* a talk with Astrid */
+#talk{max-width:38rem;margin:0 auto;padding-top:1rem;display:flex;flex-direction:column;min-height:100%}
+#log{flex:1;padding:1rem 0 1.5rem}
+#log>*{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:1.25rem;color:var(--ink)}
+#log .mine{color:var(--soft)}
+#asked{scroll-margin-bottom:1.5rem;background:var(--sheet);padding:1.1rem 1.25rem;margin:0 0 1.5rem}
+#asked b{display:block;font-weight:400;color:var(--gold);font-size:.9375rem;margin-bottom:.35rem}
+#asked p{color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+#asked div{display:grid;grid-template-columns:1fr 1fr;margin:1rem 0 -1.1rem;border-top:1px solid var(--edge)}
+#asked button{min-height:3.75rem}
+#asked:not([hidden])+form{display:none}      /* one thing at a time */
+form{display:flex;border-top:1px solid var(--edge);position:sticky;bottom:0;background:var(--ground)}
+input{flex:1;min-width:0;min-height:3.75rem;outline-offset:-3px}
+input::placeholder{color:var(--soft)}
+form button{padding:0 0 0 1.25rem;color:var(--gold)}
+
+@media (min-aspect-ratio:3/2) and (max-height:32rem){      /* a phone on its side: the Line stands at the edge, and the picture has the whole height. Not "landscape": that is also what an upright phone is with its keyboard open */
+  body.in{flex-direction:row}
+  nav{border-top:0;border-left:1px solid var(--edge);width:calc(8.5rem + env(safe-area-inset-right));display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;padding:.5rem env(safe-area-inset-right) max(.5rem,env(safe-area-inset-bottom)) 0}
+  #where{flex-direction:column;align-items:flex-start;padding:.75rem 1rem;order:-1;margin-bottom:auto}
+  #where span{max-width:7rem}
+  #leave{justify-self:stretch}
+  #hand{margin:0}
+  #hand #begin{text-align:left;border:0}
+  #begin span{display:block}
+  #keys button{min-height:3rem}
+  .hand{flex-direction:row;flex-wrap:wrap;align-content:flex-end}
+  .hand #where{display:none}
+  .hand #hand{flex:1 0 100%}
+  .hand>button{flex:1 1 auto;padding:0;text-align:center}
+  #says{left:auto;right:calc(100% + 1px);bottom:0;width:max-content;max-width:min(60vw,100vw - 100% - 1px);text-align:left;padding:.7rem 1rem}
+  #door{max-width:46rem;display:grid;grid-template-columns:1fr 1fr;column-gap:3rem;align-content:space-between}
+  #two{grid-column:1/3;margin:0}
+  h1{font-size:1.625rem}
+  #figures{font-size:min(3.25rem,8.5vw);margin-bottom:1rem}
+  #words{margin:1.25rem 0 0;grid-row:2/4}
+  #acts{align-self:end}
+  .never{margin-top:.75rem}
+}
+body.in{container-type:size}
+@container (min-aspect-ratio:3/2) and (max-height:14rem){      /* and with its keyboard open, or with large letters: why the keys wait stands over the picture. By the body, which an iPhone's keyboard makes lower, and not the page */
+  nav{padding-top:0;padding-bottom:env(safe-area-inset-bottom)}
+  #keys button{min-height:2.75rem}
+  nav.hand>button{min-height:2.75rem}
+  #doing,nav:has(#hand:not([hidden])) #where,nav.waits:has(#says:not(:empty)) #doing{display:none}
+  .waits #doing{display:block;position:absolute;right:calc(100% + 1px);bottom:0;width:max-content;max-width:min(60vw,100vw - 100% - 1px);min-height:0;padding:.7rem 1rem;text-align:left;background:var(--ground)}
+}
+@media (max-width:14rem),(min-aspect-ratio:3/2) and (max-height:14rem){:root{--side:max(1rem,env(safe-area-inset-left),env(safe-area-inset-right))}nav svg{display:none}nav button{min-height:3rem}}@media (max-width:14rem){#where{display:none}nav>button{padding:0 .5rem}}      /* large letters: leaving stays in reach */
+@container (max-width:14rem) and (max-height:20rem){#only,#back,#leave{display:none}}      /* and with the keyboard open one still sees what one types. They come back when it closes */
+@media (min-width:40rem) and (min-height:32.01rem){
+  h1{font-size:2.5rem}
+  #door{max-width:32rem;min-height:min(100%,40rem);margin:max(0px,(100dvh - 48rem)/2) auto 0}
+  .sheet,#talk{padding-top:7vh}
+  #where span{max-width:30rem}
+}
+@media (prefers-contrast:more){:root{--soft:#d6d5dc;--edge:#787781}}
+@media (prefers-reduced-motion:no-preference){
+  main>*{animation:come var(--glide)}
+  @keyframes come{from{opacity:0;transform:translateY(8px)}}
+  #ring{animation:ring .18s ease-out}
+  @keyframes ring{from{transform:scale(.6);opacity:0}}
+  .now:before{animation:tl var(--glide)}.now:after{animation:br var(--glide)}
+  @keyframes tl{from{transform:translate(10px,10px);opacity:0}}
+  @keyframes br{from{transform:translate(-10px,-10px);opacity:0}}
+}
+</style>
+<body data-no="">
+<main>
+  <section id="door">
+    <div id="two" aria-hidden="true">
+      <svg viewBox="2 1 18 18" preserveAspectRatio="xMinYMid"><circle cx="11" cy="10" r="7.5" stroke="#c9c8cf"/></svg><i></i><svg viewBox="21.2 1 22.6 18" preserveAspectRatio="xMaxYMid"><path id="far" d="M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z" stroke="#74737e"/></svg>
+      <span id="me">This device</span><span>The laptop</span>
+    </div>
+    <div id="words"><div id="figures" class="now" role="img" hidden></div><h1 id="title" tabindex="-1">One moment</h1><p id="text"></p></div>
+    <div id="acts"><p id="also" role="status"></p><button id="go" class="do now" hidden></button><button id="other" class="less" hidden></button><div id="rows" hidden><button class="row calm">A device is lost</button><button class="row calm">Put everybody out</button></div><p class="never">This page never asks for a password.</p></div>
+  </section>
+  <section id="list" class="sheet" hidden></section>
+  <section id="talk" hidden><h1 tabindex="-1">Ask Astrid</h1><div id="log" role="log" aria-live="polite"><p>She answers here. What needs Super+Y waits at the laptop.</p></div>
+    <div id="asked" class="now" role="alert" hidden><b>Astrid asks</b><p></p><div><button id="yes">Yes, it is me</button><button id="no">No</button></div></div>
+    <form><input id="ask" aria-label="Ask Astrid" placeholder="What do you want to know?" maxlength="4000" autocomplete="off" enterkeyhint="send"><button>Send</button></form></section>
+</main>
+<div id="stage" tabindex="0" role="img" hidden><canvas id="picture" width="1" height="1"></canvas><i id="ring" hidden></i><div id="over"><h1></h1><p></p></div></div>
+<nav aria-label="This visit" hidden><div id="hand" hidden><button id="begin"><span>You look.</span> Tap to work</button><p id="doing" role="status" hidden></p><div id="keys" hidden><button id="mod" aria-pressed="false"></button><button id="esc">Esc</button><button id="tab">Tab</button><button id="abc" aria-pressed="false">abc</button><button id="only">Only look</button></div></div><button id="back"></button><div id="where"><svg viewBox="0 0 44 20" aria-hidden="true"><circle cx="11" cy="10" r="7.5" stroke="#c9c8cf"/><path d="M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z" stroke="#d8b56a"/><path d="M20 5.5 24.5 10 20 14.5 15.5 10z" fill="#d8b56a" stroke="none"/></svg><span></span></div><button id="leave">Leave</button><textarea id="type" aria-label="Type on the laptop" tabindex="-1" autocapitalize="off"></textarea><p id="says" role="status"></p></nav>
+<script>
+'use strict'
+const $ = q => document.querySelector(q), un = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+const dot = s => s && !/[.?!…]$/.test(s) ? s + '.' : s, two = s => { const [a, ...b] = s.split('. '); return [a, b.join('. ')] }        // the first sentence is the title
+const shows = window.VideoDecoder && window.EncodedVideoChunk        // else there is no picture here, but Astrid can still be asked
+let ws, hello = null, inside = false, screen = 'door', target = null, list = [], here = '', may = [], devices = [], away = null, wanted, closed = false, why = null, every = true, until = '',        // away: the sheet of a visit that can only put out, wanted: with which one it begins. closed: the laptop was locked. every: there is more than one window. until: how long the laptop is left open for this device
+    heard = 0, wait = 0, soon, last = 0
+
+
+// ---- the line to the laptop
+
+const send = o => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)) }
+function connect() {
+  clearTimeout(soon); const w = ws = new WebSocket(location.origin.replace('http', 'ws') + '/ws'); w.binaryType = 'arraybuffer'; heard = performance.now()
+  w.onmessage = e => { if (w !== ws) return; heard = performance.now(); typeof e.data === 'string' ? told(JSON.parse(e.data)) : picture(e.data) }
+  w.onclose = e => {
+    if (w !== ws) return; const was = inside; hello = null; out()
+    if (e.code === 4000) return door('This page has rested', 'Nobody used it for a while.', ['Go on', connect])
+    if (was) why = ['The line is gone', 'Trying to reach the laptop again.']
+    document.body.classList.add('gone'); door(...why || ['The laptop does not answer', 'It may be asleep, or without a network. This page goes on trying.']); wait = Math.min(15, wait * 2 || 1); if (!document.hidden) soon = setTimeout(connect, wait * 1000)
+  }
+}
+const lineUp = () => ws?.readyState === 1 && hello
+function told(m) {
+  if ('hello' in m) { hello = m; wait = 0; if (m.open) { why = null; if (closed) target = null } $('#me').textContent = m.name; if (!inside) standing() }
+  if (m.n && hello) hello.n = m.n
+  const rows = () => JSON.stringify([may.includes('ask'), devices]), before = rows(); if (m.devices) { may = m.may; devices = m.devices; work() }
+  if (m.state) state(m.state, m.says); else if (m.says && !m.list && !m.hands && m.says !== doing) say(m.says)        // not twice, one under the other
+  if (m.hands) hands(m)
+  if (rows() !== before && choosing()) choose()        // that it may work changes no row, so none moves under a finger
+  if (m.list) { list = m.list; here = m.says; every = m.all !== false; if (choosing()) choose(); else if (screen === 'picture') { if (target === 'all' ? !every : !list.some(w => w.id === target)) choose(); else asks ? over() : look(target) } }
+  if ('none' in m && screen === 'picture') { black(); none = m.none; over() }
+  if ('answer' in m) answer(m.answer, m.more)
+  if ('question' in m) question(m.question)
+}
+setInterval(() => { if (ws?.readyState === 1) { if (performance.now() - heard > 14000) ws.close(), ws.onclose({}); else send(away && unseen() ? {leave: true} : {ping: performance.now() | 0}) } }, 5000)
+const unseen = () => document.hidden && !$('#list :disabled')        // not when it has already said whom to put out: then it is over in a moment, and the laptop hears who did it
+document.addEventListener('visibilitychange', () => {        // out of sight: no picture is made
+  if (document.hidden) return clearTimeout(soon), inside && screen === 'picture' && send({look: null}), away && unseen() && send({leave: true})
+  if (!ws || ws.readyState > 1) connect(); else if (inside && screen === 'picture') look(target)
+})
+for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => { stays || hush(); if (inside && performance.now() - last > 20000) { last = performance.now(); send({touch: true}) } }, {passive: true})
+
+
+// ---- before somebody is in: one thing at a time
+
+function door(title, text, act, other) {
+  const same = screen === 'door' && $('#title').textContent === title; to('door'); $('#title').textContent = title; $('#text').textContent = dot(text || ''); $('#figures').hidden = $('#rows').hidden = true; $('#also').textContent = ''
+  for (const [b, a] of [['#go', act], ['#other', other]]) { $(b).hidden = !a; if (a) { $(b).textContent = a[0]; $(b).onclick = a[1] } }
+  if (!same) $('#title').focus({preventScroll: true})
+}
+const TEXTS = {ask: 'Ask here, then say yes at the laptop. That is needed once for each device.', unlock: 'With the password, in the next 5 minutes. Then this device counts. So nobody can let in a device of theirs while your laptop stands open.', come: 'With finger, face or the lock of this device.', rest: ''}
+function standing() {        // what this device can do next, after what has just happened
+  document.body.classList.remove('gone'); const {step} = hello, [title, text] = why || []
+  if (step === 'asks') {
+    why = null; door(hello.hello, `At the laptop, once it is unlocked, press Super+Space. There it says: ${hello.name} asks to be let in. The question stands for ${Math.max(1, Math.round(hello.left / 60))} minutes.`, null, ['Stop asking', () => send({leave: true})])
+    $('#figures').hidden = false; $('#figures').ariaLabel = 'The figures are ' + [...hello.digits].join(' '); return $('#figures').replaceChildren(...[...hello.digits].map(d => el('span', {textContent: d})))
+  }
+  if (step === 'unlock') { why = null; return door('Now unlock the laptop', TEXTS.unlock) }
+  const cannot = step === 'ask' && (window.PublicKeyCredential ? shows ? '' : 'It has no way to show the picture of the laptop. Open this address in Chrome, Edge or Safari.' : isSecureContext ? 'This browser has no passkeys, so it cannot show that it is you. Try Chrome, Safari or Firefox of this year.' : 'This address is not a safe one. Open the page with https in front.')
+  if (cannot) return door('This browser cannot do it', cannot)
+  const back = title?.startsWith('The line is gone') ? ['The line is back', 'It was gone, so show again that it is you.'] : [title, text]
+  const act = step === 'come' ? [back[0] ? 'Look again' : 'Look at the laptop', come] : step === 'ask' ? ['Ask to be let in', pair] : null
+  const [first, more] = back[0] ? back : two(hello.hello); door(first, more || (back[0] && step === 'come' ? 'To look again, show that it is you' : TEXTS[step]), act); $('#rows').hidden = !closed || step !== 'come'
+}
+const NO = {NotAllowedError: 'That did not work, or you stopped it. Try again.', SecurityError: 'This browser does not allow it on this address.', NotSupportedError: 'This device has no way to show that it is you. Give it a screen lock, then try again.', InvalidStateError: 'This device has a passkey for this page already.'}
+async function pass(what, options) {        // the browser asks for finger or face
+  $('#also').textContent = ''; if (!lineUp()) { connect(); return $('#also').textContent = 'The line had gone. It is back in a moment, then try again.', null }
+  try { return await navigator.credentials[what]({publicKey: {challenge: un(hello.n), timeout: 120000, ...options}}) }
+  catch (e) { say(NO[e.name] || NO.NotAllowedError); return null }
+}
+const proof = async () => { const c = await pass('get', {userVerification: 'required', allowCredentials: [{type: 'public-key', id: un(hello.passkey)}]}), r = c?.response; return r && {id: b64(c.rawId), data: b64(r.authenticatorData), client: b64(r.clientDataJSON), sign: b64(r.signature)} }
+async function come() {
+  if (!lineUp()) return pass(); const p = await proof(); if (p) return send({proof: p})
+  if (screen === 'door' && hello?.step === 'come') { $('#other').hidden = false; $('#other').textContent = 'Ask to be let in again'; $('#other').onclick = pair }
+}
+for (const b of $('#rows').children) b.onclick = async () => { if (!lineUp()) return pass(); const p = await proof(); if (p) { wanted = b === $('#rows').firstChild ? which : everybody; send({away: p}) } }        // a visit that can only put out, also while the laptop is locked
+async function pair() {
+  const c = await pass('create', {rp: {name: 'Astrid OS'}, user: hello && {id: un(hello.user), name: hello.name, displayName: hello.name}, pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}], authenticatorSelection: {userVerification: 'required', residentKey: 'preferred'}, attestation: 'none'})
+  if (c) send({pair: {id: b64(c.rawId), key: b64(c.response.getPublicKey())}})
+}
+
+
+// ---- inside
+
+const SCREENS = {door: '#door', list: '#list', picture: '#stage', talk: '#talk'}
+function to(name) {
+  if (name !== 'picture') { black(); if (inside && screen === 'picture') send({look: null}) } if (name !== screen) hush(); screen = name; if (name !== 'picture') hands({hands: 'no'}); for (const s in SCREENS) $(SCREENS[s]).hidden = s !== name
+  $('main').hidden = name === 'picture'; $('nav').hidden = name === 'door'; document.body.classList.toggle('in', name !== 'door'); $('main').scrollTop = 0
+}
+function out() { inside = false; hands({hands: 'no'}); until = ''; minute = 0; hush(); away = null; list = []; devices = []; may = []; $('#log').replaceChildren($('#log').firstElementChild); $('#asked').hidden = true; keepOn(false) }
+function state(s, says) {
+  if (s === 'away') { inside = true; away = wanted; why = null; last = performance.now(); return choose() }
+  if (s === 'looks' || s === 'waits') {
+    if (!inside) { inside = true; closed = false; away = null; why = null; last = performance.now(); target === null ? choose() : see(target) }
+    waits = s === 'waits' ? says || FIRST : ''; until = waits ? until : says
+    if (waits) { list = []; if (screen === 'picture') black(), over(); else if (choosing()) choose() } else if (screen === 'picture') look(target); else setTimeout(() => list.length || choosing() && choose(), 3000)        // the list comes next, and only then its rows, so that none moves under a finger. If none comes, what puts out stands there all the same
+    return
+  }
+  if (s === 'left') { target = null; fetch('/left').catch(() => {}) }        // the browser forgets the page
+  if (s === 'locked') closed = true
+  why = s === 'left' ? [says, 'No picture and no word of it stays on this device.'] : two(says); out(); black()
+}
+const FIRST = 'The laptop shows first that you are here.'; const MINUTE = 'The laptop locks in a minute'; let waits = '', saying, stays = false, minute = 0        // stays: not gone with the next touch. minute: until then the laptop locks, and that stands there whatever else is said for a moment
+function say(text, keep) { if (text === MINUTE) minute = performance.now() + 60000; $(inside ? '#says' : '#also').textContent = text; stays = keep || text === MINUTE; clearTimeout(saying); if (inside) saying = setTimeout(hush, text === MINUTE || text.startsWith('Touch') ? 60000 : 6000) }
+function hush() { const left = minute - performance.now(); clearTimeout(saying); stays = left > 0; $('#says').textContent = stays ? MINUTE : ''; if (stays) saying = setTimeout(hush, left) }
+function bar(where, back, act) { $('#where span').textContent = where; $('#back').hidden = !back; $('#back').textContent = back; $('#back').onclick = act }
+$('#leave').onclick = () => { send({leave: true}); if (!lineUp()) { state('left', 'You have left'); door(...why, ['Look again', connect]) } }
+
+const row = (name, note, act, calm) => el('button', {className: 'row' + (calm ? ' calm' : ''), onclick: act}, name, ...note ? [el('small', {textContent: note})] : []), rule = () => el('div', {className: 'rule'})
+function sheet(title, text, ...rows) { const at = screen === 'list' ? $('main').scrollTop : 0, again = $('#list h1')?.textContent === title && screen === 'list'; to('list'); $('#list').replaceChildren(el('h1', {textContent: title, tabIndex: -1}), ...text ? [el('p', {textContent: dot(text)})] : [], rule(), ...rows); if (again) $('main').scrollTop = at; else $('#list h1').focus({preventScroll: true}) }
+const choosing = () => screen === 'list' && $('#back').hidden        // not while something is asked there
+function choose() {
+  if (away) return away()
+  target = null; const flares = [...new Set(list.map(w => w.flare))], can = shows && !waits
+  sheet(...waits ? ['You are in', waits] : shows ? ['What do you want to see?', [until, here].filter(Boolean).join('. ')] : ['No pictures here', 'This browser cannot show pictures of the laptop. Chrome, Edge or Safari can.'],
+    ...can ? flares.flatMap(f => [el('h2', {textContent: f || 'Windows'}), ...list.filter(w => w.flare === f).map(w => row(w.name, w.title, () => see(w.id)))]) : [], ...can && every ? [rule(), row('Everything', 'The whole screen, as it is there', () => see('all'))] : [],
+    ...may.includes('ask') && !waits ? [row('Ask Astrid', '', talk)] : [], ...waits === FIRST ? [] : [rule(), row('Put everybody out', '', everybody, true), ...devices.length ? [row('Another device is lost', '', which, true)] : []])        // a locked laptop says so in this moment, and then both stand elsewhere
+  bar('You are in', '')
+}
+const everybody = () => { sheet('Put everybody out?', 'Every device and every shell is out at once, this one too. Nobody gets in again until somebody at the laptop says so.', puts('Put everybody out', 'all')); bar('You are in', away ? '' : 'Back', choose) }
+const which = () => { sheet(...devices.length ? ['Which one is lost?', 'It is shut out at once, and stays out until it is let in at the laptop.'] : ['No other device is let in', 'So what you lost cannot look at the laptop. Take it off the list of machines in your Tailscale account, and it is stopped everywhere.'], ...devices.map(d => row(d.name, '', () => sure(d)))); bar('You are in', away ? '' : 'Back', choose) }
+const sure = d => { sheet(`Shut out ${d.name}?`, 'Take it off the list of machines in your Tailscale account too. There it can be stopped everywhere.', puts(`Shut out ${d.name}`, d.id)); bar('You are in', 'Back', which) }
+const puts = (textContent, out) => el('button', {className: 'do now', textContent, onclick: e => { send({out}); if (away) Object.assign(e.target, {disabled: true, textContent: 'One moment'}); else if (out !== 'all') choose() }})
+
+
+// ---- the picture
+
+const canvas = $('#picture'), stage = $('#stage'), ctx = canvas.getContext('2d', {alpha: false}); let dec, head, first = true, zoom = 1, x = 0, y = 0, size = '', slow, broke = 0, lock, hinted, none = '', asks = false
+let called = ''; const called_ = () => target === 'all' ? 'Everything' : called = list.find(w => w.id === target)?.name || called        // the list may be gone for a moment
+function see(id) { target = id; to('picture'); zoom = 1; size = ''; bar(called_(), 'Windows', choose); look(id); stage.focus({preventScroll: true}) }
+function look(id) { black(); none = ''; asks = false; over(); if (waits) return; fits(); if (id === 'all' || list.some(w => w.id === id)) asks = true, send({look: id}); clearTimeout(slow); slow = setTimeout(() => first && !none && over('No picture yet', 'The laptop takes longer than usual.'), 6000); keepOn(true) }
+function over(title, text) {
+  if (screen !== 'picture') return; bar(called_(), 'Windows', choose); work(); stage.ariaLabel = first ? '' : `The picture of ${called_()} on the laptop. A screen reader cannot read it.` + (may.includes('ask') ? ' Astrid can be asked about it.' : '')
+  $('#over').hidden = !first; $('#over h1').textContent = title || (waits || none ? 'No picture' : called_()); $('#over p').textContent = dot(text || waits || none || 'The picture is on its way'); canvas.hidden = first
+}
+function black() { if (dec && dec.state !== 'closed') dec.close(); dec = head = null; first = true; canvas.width = canvas.height = 1; ctx.fillRect(0, 0, 1, 1); clearTimeout(slow) }
+function decoder(d) {        // which H.264 it is stands in the stream itself, behind the first sequence header. Another header, as with another size, needs another decoder
+  let i = 0; while (!(d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 1 && (d[i + 3] & 31) === 7)) if (++i > 200) return
+  const h = d.slice(i, i + 24).join(); if (dec && dec.state !== 'closed') { if (h === head) return; dec.close() } head = h
+  dec = new VideoDecoder({error: failed, output: f => {
+    if (canvas.width !== f.displayWidth || canvas.height !== f.displayHeight) { canvas.width = f.displayWidth; canvas.height = f.displayHeight; place() }
+    ctx.drawImage(f, 0, 0); f.close(); if (first) { first = false; over(); place(); if (!hinted) { hinted = true; say(matchMedia('(pointer:coarse)').matches ? 'Two fingers enlarge it. So does a double tap' : 'Double-click or + enlarges it') } }
+  }})
+  dec.configure({codec: 'avc1.' + [d[i + 4], d[i + 5], d[i + 6]].map(n => n.toString(16).padStart(2, '0')).join(''), optimizeForLatency: true, colorSpace: {primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false}})
+}
+function failed() { if (screen !== 'picture') return; if (++broke > 3) { black(); return over('This browser cannot show the picture', 'Chrome, Edge or Safari can.') } look(target) }
+async function picture(b) {
+  const v = new DataView(b), d = new Uint8Array(b, 9), whole = v.getUint8(0), at = Number(v.getBigUint64(1))
+  if (screen === 'picture') try { if (whole) decoder(d); if (dec?.state === 'configured') dec.decode(new EncodedVideoChunk({type: whole ? 'key' : 'delta', timestamp: at, data: d})) } catch (e) { failed(e) }
+  for (const mine = dec; mine && mine === dec && mine.decodeQueueSize > 2;) await new Promise(r => setTimeout(r, 8))        // this device is slower than the laptop
+  send({got: at})        // the laptop sends the next one only when it knows that this one is here
+}
+let wide = 0, W0 = 0        // how wide the picture stands there, and the stage
+const fit = () => Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height)
+function place() {        // zoom 1 is all of it. It never leaves the edge of the screen behind
+  const s = fit() * zoom, w = canvas.width * s, h = canvas.height * s, W = stage.clientWidth, H = stage.clientHeight; x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, x)); y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, y)); canvas.style.transform = `translate(${x}px,${y}px) scale(${s})`; wide = w; W0 = W
+  clearTimeout(place.t); if (!first) place.t = setTimeout(fits, 300)
+}
+function fits() { if (!inside || none || screen !== 'picture') return; const n = first ? [stage.clientWidth, stage.clientHeight].map(v => v * devicePixelRatio) : [canvas.width, canvas.height].map(v => v * fit() * zoom * devicePixelRatio), now = n.map(v => Math.min(8192, Math.max(16, Math.ceil(v / 64) * 64))); if (now.join() !== size) { size = now.join(); send({size: now}) } }
+function enlarge(z, px, py) { z = Math.min(12, Math.max(1, z)); x = px - (px - x) * z / zoom; y = py - (py - y) * z / zoom; zoom = z; place() }
+const reading = () => zoom > 1.05 ? 1 : Math.max(2.5, stage.clientWidth / canvas.width / fit(), stage.clientHeight / canvas.height / fit())
+const fingers = new Map(), middle = () => { const r = stage.getBoundingClientRect(), p = [...fingers.values()].slice(0, 2), n = p.length; return [(p[0][0] + p[n - 1][0]) / 2 - r.left, (p[0][1] + p[n - 1][1]) / 2 - r.top, n > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 1] }
+let tap = 0, tx = 0, ty = 0, way = '', one, from, held, starts        // way: what the fingers do until the last one is lifted. one: the first of them, from: where it or two began, held: the clock for a long touch, starts: for the tap that begins to work
+stage.onpointerdown = e => {
+  stage.setPointerCapture(e.pointerId); clearTimeout(starts); mouse = e.pointerType === 'mouse'; if (hand && mouse) return
+  fingers.set(e.pointerId, [e.clientX, e.clientY])
+  if (hand) {
+    if (fingers.size === 1) { way = 'tap'; one = e.pointerId; from = [e.clientX, e.clientY]; held = setTimeout(() => { way = spot(...from) ? 'long' : 'spent'; if (way === 'long') ring(from) }, 500) }
+    else if (way === 'tap' || way === 'pan') { clearTimeout(held); way = 'two'; from = middle() }
+    return
+  }
+  way = 'look'; if (fingers.size > 1) return tap = 0
+  if (e.timeStamp - tap < 320 && Math.hypot(e.clientX - tx, e.clientY - ty) < 30) { const r = stage.getBoundingClientRect(); enlarge(reading(), e.clientX - r.left, e.clientY - r.top); tap = 0 } else [tap, tx, ty] = [e.timeStamp, e.clientX, e.clientY]
+}
+stage.onpointermove = e => {
+  if (hand && e.pointerType === 'mouse') { const p = spot(e.clientX, e.clientY, e.buttons); if (p) { aim = p; flow() } return }
+  if (!fingers.has(e.pointerId)) return; let [ax, ay, a] = middle(); fingers.set(e.pointerId, [e.clientX, e.clientY]); const [bx, by, b] = middle(), far = from && Math.hypot(e.clientX - from[0], e.clientY - from[1]), mine = e.pointerId === one
+  if (way === 'tap' && far >= 10) { clearTimeout(held); way = 'pan' }
+  if (way === 'long' && mine && far >= 10) { ring(); way = busy() ? 'spent' : 'drag'; if (way === 'drag') { aim = spot(...from); press('button', 1, true) } }
+  if (way === 'drag' && mine) { aim = spot(e.clientX, e.clientY, true); flow() }
+  if (way === 'two') { const go = Math.hypot(bx - from[0], by - from[1]), apart = Math.abs(b - from[2]); if (Math.max(go, apart) >= 12) { way = go > apart ? 'scroll' : 'zoom'; const r = stage.getBoundingClientRect(); if (way === 'scroll') { aim = spot(from[0] + r.left, from[1] + r.top); if (!aim) way = 'spent'; [ax, ay] = from } } }
+  if (way === 'scroll') rolls(ax - bx, ay - by)        // what is under the fingers stays there
+  if (way === 'look' || way === 'pan' || way === 'zoom') { x += bx - ax; y += by - ay; enlarge(zoom * b / (a || 1), bx, by) }
+}
+stage.onpointerup = stage.onpointercancel = e => {
+  if (!fingers.delete(e.pointerId)) return; const lifted = e.type === 'pointerup'; clearTimeout(held); ring()
+  if (way === 'drag') { if (e.pointerId === one) { aim = spot(e.clientX, e.clientY, true); press('button', 1, false); fresh(); way = 'spent' } }
+  else if (lifted && (way === 'tap' || way === 'long')) click(spot(...from), way === 'tap' ? 1 : 3)
+  else if (lifted && way === 'look' && tap && !hand && e.timeStamp - tap < 500 && Math.hypot(e.clientX - tx, e.clientY - ty) < 10) starts = setTimeout(begin, 320)        // unless a second tap comes: that enlarges it
+  if (way !== 'look' && way !== 'drag') way = 'spent'
+  if (!fingers.size) way = ''
+}
+stage.addEventListener('wheel', e => {
+  e.preventDefault(); const r = stage.getBoundingClientRect(), much = [1, 16, stage.clientHeight][e.deltaMode]
+  if (e.ctrlKey) enlarge(zoom * Math.exp(-e.deltaY / 100), e.clientX - r.left, e.clientY - r.top)
+  else if (hand) { const p = spot(e.clientX, e.clientY); if (p) { aim = p; rolls(e.deltaX * much, e.deltaY * much) } }
+  else { x -= e.deltaX; y -= e.deltaY; place() }
+}, {passive: false})
+stage.addEventListener('gesturestart', e => e.preventDefault())
+stage.onkeydown = e => {        // while it only looks. Else each key goes to the laptop, see below
+  const W = stage.clientWidth, H = stage.clientHeight, step = {ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80]}[e.key], z = {'+': zoom * 1.5, '=': zoom * 1.5, '-': zoom / 1.5, '0': 1}[e.key]
+  if (hand || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'Escape') return choose(); if (step) { x += step[0]; y += step[1]; place() } else if (z) enlarge(z, W / 2, H / 2); else return; e.preventDefault()
+}
+new ResizeObserver(() => {
+  if (screen !== 'picture') return
+  if (typing && !first && stage.clientWidth === W0) {        // the phone's own keyboard came or went: the letters keep their size, and where the last tap was stays in sight
+    zoom = Math.min(12, Math.max(1, wide / canvas.width / fit())); const s = fit() * zoom, nearer = (at, all) => Math.min(all - 40, Math.max(40, at)) - at
+    if (tapped) { x += nearer(x + tapped[0] * canvas.width * s, stage.clientWidth); y += nearer(y + tapped[1] * canvas.height * s, stage.clientHeight) }
+  }
+  place()
+}).observe(stage)
+async function keepOn(on) { try { if (on && !lock) { lock = await navigator.wakeLock?.request('screen'); if (lock) lock.onrelease = () => lock = null } else if (!on) { await lock?.release(); lock = null } } catch { lock = null } }        // a screen that goes dark would end the visit
+
+
+// ---- working there: what a finger, a mouse or a key does goes to the laptop, as long as the door says "works" or "waits". Where it may arrive the laptop decides
+
+const type = $('#type'), down = new Map(); let hand = '', doing = '', letters = new Set(), mouse = false, sticky = false, aim = null, roll = [0, 0], beat = 0, tapped = null, taught = false        // hand: "", "works" or "waits". down: what is held down there. sticky: Ctrl or Super, for the next key. tapped: the place of the last tap
+const begin = () => { if (!hand && may.includes('work') && !first && !none) send({work: true}) }
+function hands(m) {
+  const was = hand; hand = m.hands === 'no' ? '' : m.hands; doing = m.says; if (m.letters) letters = new Set(m.letters)
+  if (hand !== was) { queue = []; down.clear(); aim = null; roll = [0, 0]; stick(false); fresh() }        // what was typed meanwhile is gone, and no correction may reach back behind this
+  if (!hand) { if (was) { type.blur(); clearTimeout(held); ring(); tapped = null; if (fingers.size) way = 'spent' } if (m.says) say(m.says) }
+  else if (!taught && matchMedia('(pointer:coarse)').matches) { taught = true; say('A tap is a click. Two fingers scroll. Hold for the right button', true) }
+  work()
+}
+function work() {        // the line between the picture and the bar. Without the right there is none
+  $('#hand').hidden = screen !== 'picture' || !hand && !may.includes('work'); $('#begin').hidden = !!hand; $('#begin').disabled = first || !!none; $('#doing').hidden = $('#keys').hidden = !hand; $('nav').className = hand && 'hand ' + hand
+  const says = !hand ? '' : hand === 'waits' ? doing : target === 'all' ? 'You work on the whole screen' : 'You work in ' + called; if ($('#doing').textContent !== says) $('#doing').textContent = says; $('#mod').textContent = target === 'all' ? 'Super' : 'Ctrl'; stage.className = !hand ? '' : hand === 'waits' ? 'now wait' : 'now'
+}
+function ring(at) { $('#ring').hidden = !at; if (at) { const r = stage.getBoundingClientRect(); $('#ring').style.left = at[0] - r.left + 'px'; $('#ring').style.top = at[1] - r.top + 'px' } }
+
+const flush = () => { if (aim) send({at: aim}); aim = null; if (roll.some(Boolean)) send({wheel: roll.map(n => Math.round(Math.min(1, Math.max(-1, n)) * 1e5) / 1e5)}); roll = [0, 0] }
+const flow = () => { if (beat) return; flush(); beat = setTimeout(() => { beat = 0; if (aim || roll.some(Boolean)) flow() }, 34) }        // at most 30 a second, whatever the finger does
+const rolls = (dx, dy) => { const s = fit() * zoom; roll[0] += dx / canvas.width / s; roll[1] += dy / canvas.height / s; flow() }        // as a part of the picture too
+function press(word, n, on) { flush(); send({[word]: [n, on]}); on ? down.set(word + n, [word, n]) : down.delete(word + n) }
+const lift = () => { for (const [word, n] of [...down.values()]) press(word, n, false) }
+setInterval(() => down.size && send({held: true}), 250); addEventListener('blur', lift)        // a key that goes up elsewhere is never heard here
+const mod = () => target === 'all' ? 125 : 29, stick = on => { sticky = on; $('#mod').setAttribute('aria-pressed', on) }
+function with_(f) { const n = sticky && mod(); stick(false); if (n) press('key', n, true); f(); if (n) press('key', n, false) }
+const strike = n => { if (hand && !queue.length) { with_(() => { press('key', n, true); press('key', n, false) }); fresh() } }
+const busy = () => queue.length && (say('One moment. The laptop is still typing'), true)        // else the rest would land where the tap leads
+const spot = (px, py, any) => { const r = stage.getBoundingClientRect(), s = fit() * zoom, p = [(px - r.left - x) / canvas.width / s, (py - r.top - y) / canvas.height / s]; return any || p.every(n => n >= 0 && n <= 1) ? p.map(n => Math.round(Math.min(1, Math.max(0, n)) * 1e5) / 1e5) : null }        // as a part of the picture, and nothing beside it
+function click(p, n) { if (!p || busy()) return; with_(() => { aim = p; press('button', n, true); press('button', n, false) }); tapped = p; fresh() }
+
+$('#begin').onclick = begin; $('#only').onclick = () => { lift(); send({work: false}); hands({hands: 'no'}) }; $('#esc').onclick = () => strike(1); $('#tab').onclick = () => strike(15); $('#mod').onclick = () => { stick(!sticky); fresh() }
+$('#hand').onmousedown = e => e.preventDefault()        // so the phone's keyboard stays open
+stage.onmousedown = e => {
+  if (!hand) return; e.preventDefault(); if (!mouse) return; if (document.activeElement !== type) stage.focus({preventScroll: true})
+  const p = spot(e.clientX, e.clientY); if (!p || e.button > 2 || busy()) return; if (sticky) press('key', mod(), true); aim = tapped = p; press('button', e.button + 1, true); fresh()
+}
+stage.onmouseup = e => { if (!hand || !mouse || !down.has('button' + (e.button + 1))) return; aim = spot(e.clientX, e.clientY, true); press('button', e.button + 1, false); if (sticky) { press('key', mod(), false); stick(false) } }
+stage.oncontextmenu = e => e.preventDefault()
+
+// a real keyboard: places, not letters, so the laptop's own layout counts
+const CODES = {IntlBackslash: 86, F11: 87, F12: 88, NumpadEnter: 96, ControlRight: 97, NumpadDivide: 98, AltRight: 100, MetaLeft: 125, MetaRight: 125, ContextMenu: 127}
+for (const [n, names] of [[1, 'Escape Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal Backspace Tab KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Enter ControlLeft KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote Backquote ShiftLeft Backslash KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash ShiftRight NumpadMultiply AltLeft Space'],
+  [59, 'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10'], [71, 'Numpad7 Numpad8 Numpad9 NumpadSubtract Numpad4 Numpad5 Numpad6 NumpadAdd Numpad1 Numpad2 Numpad3 Numpad0 NumpadDecimal'], [102, 'Home ArrowUp PageUp ArrowLeft ArrowRight End ArrowDown PageDown Insert Delete']]) names.split(' ').forEach((name, i) => CODES[name] = n + i)
+const TEXT = ['Enter', 'Backspace', 'Shift', 'Alt', 'AltGraph', 'CapsLock', 'Dead', 'Process', 'Unidentified']        // with letters the field below hears these itself
+addEventListener('keydown', e => {
+  if (!hand || screen !== 'picture' || e.target === type && (e.isComposing || e.keyCode === 229 || !((e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph')) && (TEXT.includes(e.key) || e.key?.length === 1))) return
+  const n = CODES[e.code] || CODES[e.key]; if (!n) return; e.preventDefault(); if (e.repeat || queue.length) return
+  if (e.metaKey && !/^(Meta|Control|Alt|Shift)/.test(e.key)) strike(n); else { press('key', n, true); fresh() }        // a Mac never says that a key goes up while Command is down
+}, true)
+addEventListener('keyup', e => { const n = CODES[e.code] || CODES[e.key]; if (e.key === 'Meta') lift(); else if (down.has('key' + n)) { e.preventDefault(); press('key', n, false) } }, true)
+
+// the phone's own keyboard. Chrome on Android names no keys, so what counts is what stands in the field afterwards: corrections, swiped words and what is spoken or deleted all come out right that way
+const PLAIN = [[/[\u2018-\u201b\u2032]/g, "'"], [/[\u201c-\u201f\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, '-'], [/\u2026/g, '...'], [/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, ' ']], MOST = 4000
+let sent = [], lacked = [], queue = [], composing = false, typing = false, full = 0, low = false        // sent: what the laptop has of the field, letter by letter. lacked: those it could not have. queue: the rest of something long. typing: the phone's keyboard is open, or was a moment ago
+function fresh() { sent = []; lacked = []; composing = false; if (type.value !== ' ') type.value = ' '; if (document.activeElement === type) type.setSelectionRange(1, 1) }        // one space stands there, so that Backspace has something to delete
+function typed() {
+  if (!hand) return fresh(); if (queue.length) return
+  let v = type.value; const back = !v && !sent.length, now = [], lack = []; v = (v[0] === ' ' ? v.slice(1) : v).normalize('NFC'); for (const [a, b] of PLAIN) v = v.replace(a, b)
+  for (const {segment: s} of new Intl.Segmenter().segment(v)) { const l = [...s], bare = [...s.normalize('NFD').replace(/\p{M}/gu, '')], has = c => ' \n\t'.includes(c) || letters.has(c); if (l.every(has)) now.push(...l); else { lack.push(s); if (bare.every(has)) now.push(...bare) } }        // a phone puts the accent there by itself: the letter under it is better than none
+  let same = 0; while (same < now.length && now[same] === sent[same]) same++
+  const gone = sent.length - same, more = now.slice(same), new_ = [...new Set(lack.filter((s, i) => s !== lacked[i]))].slice(0, 5).map(s => `'${s}'`); sent = now; lacked = lack
+  if (new_.length) say(`${new_.length > 1 ? new_.slice(0, -1).join(', ') + ' and ' + new_.at(-1) + ' are' : new_[0] + ' is'} not on the laptop's keyboard`)
+  if (more.length > MOST) { say(`That is too long to type. Up to ${MOST} letters at once`); return fresh() }
+  let l = [...Array(back ? 1 : gone).fill('\b'), ...more]; if (l.length && sticky) { with_(() => send({text: l[0]})); l = l.slice(1); fresh() }
+  while (l.length) queue.push(l.splice(0, 500).join('')); if (queue.length) { flush(); next() }
+  if (!composing && (!type.value || type.value.length > 2 * MOST)) fresh()
+}
+function next(again) { send({text: queue.shift()}); clearTimeout(next.t); if (queue.length) next.t = setTimeout(() => queue.length && next(true), 500); else if (again) typed() }        // two pieces a second, and then what came meanwhile
+type.oninput = typed; type.oncompositionstart = () => composing = true; type.oncompositionend = () => { composing = false; typed() }
+type.onfocus = () => { typing = true; low = false; full = visualViewport?.height; $('#abc').setAttribute('aria-pressed', true); fresh() }; type.onblur = () => { $('#abc').setAttribute('aria-pressed', false); setTimeout(() => typing = document.activeElement === type, 1000) }
+$('#abc').onclick = () => document.activeElement === type ? type.blur() : type.focus({preventScroll: true})
+
+
+// ---- a talk with Astrid
+
+let answering = null, asked = null
+function talk() { to('talk'); bar('You are in', 'Back', choose); $('#ask').focus() }
+$('form').onsubmit = e => { e.preventDefault(); const words = $('#ask').value.trim(); if (!words) return; $('#ask').value = ''; answering = null; send({ask: words}); $('#log').append(el('p', {className: 'mine', textContent: words})); $('#log').lastChild.scrollIntoView({block: 'end'}) }
+function answer(words, more) { if (!answering) $('#log').append(answering = el('p')); answering.ariaBusy = String(!!more); answering.textContent = words; if (!more) answering = null; $('form').scrollIntoView({block: 'end'}) }
+function question(q) { asked = q; $('#asked').hidden = !q; if (q) { $('#asked p').textContent = q.words; $('#asked').scrollIntoView({block: 'end'}) } }
+$('#yes').onclick = async () => { const q = asked, p = await proof(); if (p && q) { send({yes: {id: q.id, proof: p}}); question(null) } }
+$('#no').onclick = () => { send({no: asked.id}); question(null) }
+
+// iPhones put the keyboard over the page
+visualViewport?.addEventListener('resize', () => { const v = visualViewport, there = document.activeElement === type, was = low; low = there && full - v.height > 120; if (there && was && !low) type.blur()        // closed with the phone's own key
+  if (v.scale === 1) { document.body.style.height = there || document.activeElement === $('#ask') ? v.height + 'px' : ''; scrollTo(0, 0) } if (asked) $('#asked').scrollIntoView({block: 'end'}) })
+if (document.body.dataset.no) door(...two(document.body.dataset.no), null, ['Try again', () => location.reload()]); else connect()
+</script>

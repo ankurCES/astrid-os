@@ -1,0 +1,6 @@
+# piece 1
+# says root: x can not be given: it is rows. A page gets single values and pictures, rows stand in a Card
+root = Box("Programs", {x: p.rows})
+p = Source("programs", {by: "memory", top: 5})
+--- page
+<b data-from="x"></b>

@@ -1,0 +1,28 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Firefox
+GenericName=Web Browser
+Comment=Fast and private browser
+Keywords=Internet;WWW;Browser;Web;Explorer;
+TryExec=/usr/lib/firefox/firefox
+Exec=/usr/local/bin/firefox %u
+Terminal=false
+Icon=firefox
+StartupWMClass=firefox
+StartupNotify=true
+Categories=GNOME;GTK;Network;WebBrowser;
+MimeType=application/pdf;application/rdf+xml;application/rss+xml;application/x-xpinstall;application/xhtml+xml;application/xml;image/avif;image/gif;image/jpeg;image/png;image/svg+xml;image/webp;text/html;text/xml;video/ogg;video/webm;x-scheme-handler/http;x-scheme-handler/https;
+Actions=new-window;new-private-window;open-profile-manager;
+
+[Desktop Action new-window]
+Exec=/usr/local/bin/firefox --new-window %u
+Name=New Window
+
+[Desktop Action new-private-window]
+Exec=/usr/local/bin/firefox --private-window %u
+Name=New Private Window
+
+[Desktop Action open-profile-manager]
+Exec=/usr/local/bin/firefox --ProfileManager
+Name=Open Profile Manager

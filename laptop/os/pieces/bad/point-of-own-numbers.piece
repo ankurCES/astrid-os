@@ -1,0 +1,4 @@
+# piece 1
+# says a: at has to be a point, [40.7, -74] is written
+root = Card("x", [a])
+a = Button("Show", Do("world.show", {at: [40.7, -74]}))

@@ -1,0 +1,101 @@
+#!/usr/bin/python3
+"""check-programs    programs.py with made-up answers of pacman, flatpak and Firefox, in a scratch home, as the clerk calls it. Five seconds. Needs Linux"""
+import atexit, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+HERE = os.path.dirname(os.path.realpath(__file__)); T = tempfile.mkdtemp(prefix='cp-'); atexit.register(shutil.rmtree, T, True); H = T + '/home'; sys.path[:0] = [HERE, HERE + '/../pieces']; sys.dont_write_bytecode = True
+for d in 'bin', 'home/Downloads', 'home/.local/share/applications', 'r/astrid', 'cache': os.makedirs(f'{T}/{d}')
+os.environ.update(HOME=H, XDG_RUNTIME_DIR=T + '/r', XDG_CACHE_HOME=T + '/cache', XDG_DATA_HOME=H + '/.local/share', PATH=T + '/bin:' + os.environ['PATH'], T=T)
+def script(name, text): open(f'{T}/bin/{name}', 'w').write('#!/bin/sh\necho "' + name + ' $*" >> $T/ran\n' + text); os.chmod(f'{T}/bin/{name}', 0o755)
+script('pacman', r'''a=$(printf %s "$*" | sed 's/\[-_\][?]//g'); case "$a" in
+*"-Ss -- obs"*) printf 'extra/lib-obs 1-1\n    Parts of OBS\nextra/obsidian 1.16-2\n    Notes\nextra/obs-studio 33.0-1\n    Free, open source software for live streaming\nmine/obs-evil 9-9\n    Not from Arch\n';;
+*"-Ss -- krita"*) printf 'extra/krita 6-1 (kde-graphics) [installed]\n    Edit and paint images\n';;
+*"-Ss -- steam"*) printf 'extra/sl 5-1\n    Steam Locomotive runs across your terminal\n';;
+*"-Ss -- htop"*) printf 'extra/htop 3-1 [installed: 2-1]\n    Interactive process viewer\n';;
+*"-Ss -- 7zip") printf 'extra/7zip 26-1\n    File archiver\n';;
+*"-Ss -- ^r\$") printf 'extra/r 4-1\n    Language for statistics\n';;
+*"-Ss -- gcc") printf 'extra/gcc 16-1\n    The compiler\n';;
+*"-Ss -- libreoffice") printf 'extra/libreoffice-fresh 26-1\n    Letters and tables\n';;
+*"-Ss"*) exit 1;;
+*"-Sp --print-format %s -- obs-studio"*) printf '20000000\n8000000\n';;
+*-Sp*) exit 1;;
+*"-Qoq -- /usr/share/applications/"*) [ -e "$T/owned" ] && echo krita || exit 1;;
+*"-Qq -- htop"*) echo htop;;
+*) exit 1;; esac''')
+FLATHUB = 'com.obsproject.Studio\tOBS Studio\tLive stream and record\t180.2 MB\norg.kde.krita\tKrita\tDigital painting\t200 MB\norg.gimp.GIMP\tGIMP\tEdit pictures\t120 MB\ncom.valvesoftware.Steam\tSteam\tGames\t36.0 MB\nbad id\tBad\tx\t1\ncom.example.Evil;rm\tEvil\tx\t1\n'
+open(T + '/list', 'w').write(FLATHUB); open(T + '/meta', 'w').write('[Application]\nname=com.obsproject.Studio\n\n[Context]\nshared=network;ipc;\nsockets=x11;wayland;pulseaudio;\ndevices=all;\nfilesystems=host;xdg-run/pipewire-0;\n\n[Session Bus Policy]\norg.kde.StatusNotifierWatcher=talk\n')
+script('flatpak', '[ -e $T/slow ] && sleep 4; case "$*" in *remote-ls*) [ -e $T/list ] || exit 1; [ -e $T/people ] && cat $T/list || sed "s/OBS Studio/Studio/" $T/list;; *--cached*) echo;; *--show-metadata*) cat $T/meta;; *--appstream*) [ -e $T/list ] && : > $T/people;; *) exit 1;; esac')        # as the real one: empty with --cached, and names only once it has them
+script('gio', 'shift 2; d=$XDG_DATA_HOME/Trash; mkdir -p $d/files $d/info; for f; do n=$(basename "$f"); mv "$f" "$d/files/$n"; printf "[Trash Info]\\nPath=%s\\n" "$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))" "$f")" > "$d/info/$n.trashinfo"; done')
+import programs as p
+from sources import No
+p.online = lambda: up; p.FUSE = T + '/none'
+up = True
+def ran(): s = open(T + '/ran').read() if os.path.exists(T + '/ran') else ''; open(T + '/ran', 'w').close(); return s
+def rows(w): l = []; r = p.rows(w, '', l.extend); return l + r        # as the clerk puts them together
+def no(f, *a):
+    try: r = f(*a)
+    except No as e: return str(e)
+    raise AssertionError(f'{a} gave {r}')
+HIT = {'key': str, 'name': str, 'note': str, 'others': list, 'at': str, 'word': str, 'ids': list}        # as clerk.py takes it
+def fine(l): [[(k, v) for k, v in h.items() if type(v) is not HIT[k]] and sys.exit(f'no HIT: {h}') for h in l]; assert len({h['key'] for h in l}) == len(l), l; return l
+
+def quiet():
+    for x in threading.enumerate(): x is threading.current_thread() or x.join(5)        # what is fetched beside the answer
+rows('install obs'); quiet(); l = fine(rows('install obs')); print(*[f'   {h["name"]:26} {h.get("note", "")}   {h.get("at", "")}' for h in l], sep='\n')
+assert l[0] == {'key': 'arch:obs-studio', 'name': 'Install OBS Studio', 'note': 'Arch, checked, updated with the system, 28 MB', 'at': 'arch:obs-studio'} and 'evil' not in str(l)
+f = next(h for h in l if h['at'].startswith('flathub:')); assert f['at'] == 'flathub:com.obsproject.Studio' and f['note'] == 'Flathub, 180.2 MB. It can use all your files, camera and all devices, sound and microphone and more', f
+assert (x := ran()).count('remote-ls') == 2 and x.count('--appstream') == 1 and 1 <= x.count('--show-metadata') <= 2 and '--cached' not in x        # once a day: first the bare list, then the one with names
+def later(): p.tried = -p.DAY; os.utime(p.LIST, (1, 1))
+later(); rows('install obs'); rows('install obs'); quiet(); assert ran().count('remote-ls') == 1; os.unlink(T + '/list'); later(); rows('install gimp'); quiet(); os.utime(p.LIST, (1, 1)); assert rows('install gimp')[0]['at'] == 'flathub:org.gimp.GIMP'        # Flathub is silent: the list of before
+assert rows('install obz')[0]['name'] == "Neither Arch nor Flathub has 'obz'"; os.unlink(p.LIST); assert rows('install obz')[0]['name'] == "Arch has no 'obz', and Flathub does not answer"; quiet(); open(T + '/list', 'w').write(FLATHUB)
+p.tried = -p.DAY; rows('install obs'); quiet(); p.known.clear(); meta = open(T + '/meta').read()
+for m in '', '\n', 'error: no\n': open(T + '/meta', 'w').write(m); assert rows('install gimp')[0]['note'] == 'Flathub, 120 MB. What it can use is not known before it is here', m        # never "nothing of yours" when nobody said so
+open(T + '/meta', 'w').write('[Application]\nname=x\n'); assert rows('install gimp')[0]['note'] == 'Flathub, 120 MB. It can use nothing of yours'; open(T + '/meta', 'w').write(meta); p.known.clear()
+os.unlink(p.LIST); open(T + '/slow', 'w'); p.tried = -p.DAY; ran()
+for w in 'install zoo', 'install zoom', 'install obs': t0 = time.monotonic(); l = rows(w); assert time.monotonic() - t0 < 1.6 and l[-1]['name'] == 'Asking Flathub', l        # the Line waits 2 s for us
+assert l[0]['at'] == 'arch:obs-studio' and ran().count('remote-ls') == 1; os.unlink(T + '/slow'); quiet(); assert rows('install steam')[0]['at'] == 'flathub:com.valvesoftware.Steam'
+for w, at in {'7-zip': '7zip', '7zip': '7zip', 'R': 'r', 'c++': 'gcc', 'G++': 'gcc', 'Word': 'libreoffice-fresh', 'the obs please': 'obs-studio'}.items(): assert rows('install ' + w)[0]['at'] == 'arch:' + at, w
+assert rows('install g') == [{'key': 'none', 'name': 'Type a longer name'}] and rows('get milk') == rows('install ') == []
+assert [h['at'] for h in rows('install steam')] == ['flathub:com.valvesoftware.Steam'], rows('install steam')        # sl only speaks of steam
+up = False; assert rows('install obs') == [{'key': 'none', 'name': 'Not connected. Nothing can be installed now'}]; up = True
+assert [h['name'] for h in rows('install krita')] == ['Krita is here already', 'Install Krita'] and [h['at'] for h in rows('obs')] == ['arch:obs-studio', 'flathub:com.obsproject.Studio'] and rows('gimp')[0]['at'] == 'flathub:org.gimp.GIMP' and rows('krita') == rows('paint') == rows('what is the weather in june') == rows('ob') == rows('a; rm -rf') == [], rows('krita')
+assert rows('update')[0]['at'] == rows('Update everything')[0]['at'] == 'update:' and rows('update the notes about ana') == []
+for bad in '-Syu', '--root /tmp', "x'; reboot": ran(); rows('install ' + bad); assert all(' -- ' in x for x in ran().splitlines() if x.startswith('pacman')), bad
+print('ok   finding, once a day, without a network')
+
+M = lambda **k: p.uses('[Context]\n' + '\n'.join(f'{a}={b}' for a, b in k.items()) + '\n')
+assert M(filesystems='home;') == M(filesystems='~') == M(filesystems='host:rw;') == M(filesystems='/') == ['All your files'] and M(filesystems='host:ro') == ['All your files, but it cannot change them'] and M(filesystems='xdg-download;xdg-music:ro;xdg-run/x') == ['Your Downloads and Music']
+assert M(filesystems='xdg-config;/opt') == ['The settings of your other programs', 'Some other folders'] and M(filesystems='!home;', sockets='wayland;fallback-x11') == [] and p.uses('') == [] and p.uses('[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n') == ['Everything you can do'] and M(sockets='session-bus') == ['Everything you can do']
+assert M(filesystems='/home') == M(filesystems='if:host:has-x;') == ['All your files'] and M(filesystems='xdg-data/flatpak')[0] == M(filesystems='~/.local/share/flatpak:create')[0] == p.uses('[Session Bus Policy]\norg.freedesktop.impl.portal.PermissionStore=talk\n')[0] == 'Everything you can do' and M(filesystems='xdg-run/pipewire-0') == ['Camera', 'Sound and microphone'] and M(devices='if:all:!has-input-device') == ['Camera and all devices']
+print('ok   what it can use, in words')
+
+A = H + '/.local/share/applications/'; FP = T + '/flatpak/'; os.makedirs(FP); real = p.places(); p.places = lambda: [A[:-1], '/var/lib/flatpak/exports/share/applications', T + '/usr']; os.makedirs(T + '/usr')
+name = "Krita $x `y` 100% \\ \"q\"-5.2.11-x86_64.AppImage"; app = f'{H}/Downloads/{name}'; whole = bytearray(b'\x7fELF\x02\x01\x01\0AI\x02' + b'\0' * 7 + b'\x3e\0' + b'\0' * 100 + b'libfuse.so.2\0' + b'\0' * 500 + b'hsqs' + b'\0' * 36 + (3000).to_bytes(8, 'little') + b'x' * 2952)
+end = whole.index(b'hsqs'); whole[40:48], whole[58:62] = (end - 128).to_bytes(8, 'little'), b'\x40\0\2\0'; open(app, 'wb').write(whole)        # as a real one: the table with two parts ends right before what it carries
+assert p.TAKES(app) == 3 and p.TAKES('/home/x.txt') == 0 and p.title('/x/krita-5.2.11-x86_64.AppImage') == 'krita' and p.title('/x/Obsidian-1.8.AppImage') == 'Obsidian' and p.title('/x/balenaEtcher.AppImage') == 'balenaEtcher' and p.title('/x/LM_Studio_x86_64.AppImage') == 'LM_Studio' and p.title('/x/7zip.AppImage') == '7zip' and p.title('/x/OpenSCAD-2021.01-x86_64.AppImage') == 'OpenSCAD'
+s = p.show(app, None); assert s['rows'][0]['id'] == 'keep' and not os.path.exists(H + '/Applications')
+q = p.word(app, 'keep', [], '', 'person')['ask']; assert q['words'].endswith('as a program? It can do everything you can, and nobody has checked it') and os.path.exists(app); r = q['then'](); to = f'{H}/Applications/Krita -x -y- 100- - -q--5.2.11-x86_64.AppImage'; assert os.access(to, os.X_OK) and not os.path.exists(app) and 'fuse2' in r['says'], r
+e = r['undo']['entry']; print('  ', r['says'], '|', next(l for l in open(e) if l.startswith('Exec=')).strip())
+if shutil.which('desktop-file-validate'): assert not (x := subprocess.run(['desktop-file-validate', e], capture_output=True, text=True).stdout), x
+try:
+    import gi; from gi.repository import Gio
+    assert (x := Gio.DesktopAppInfo.new_from_filename(e)) and x.get_commandline(), 'GLib does not read the entry'; import shlex; got = x.get_commandline(); assert shlex.split(got)[0] == to, got
+except (ImportError, ValueError, AttributeError): print('   without GLib: the entry was not read by somebody else')
+assert 'already' in no(p.keep, to); o = json.loads(json.dumps(r['undo'])); p.back(o); assert os.path.exists(app) and not os.access(app, os.X_OK) and not os.path.exists(e) and not os.path.exists(to)
+r = p.word(app, 'open', ['keep'], '', 'person')['ask']['then'](); h = [h for h in fine(rows('remove krita')) if h.get('word') == 'remove'][0]; assert h['at'] == 'remove:' + e and h['note'] == 'An AppImage. It goes into the trash', h
+q = p.word(h['at'], 'remove', [], '', 'person')['ask']; r = q['then'](); assert not os.path.exists(e) and not os.path.exists(to); p.back(r['undo']); assert os.path.exists(e) and os.path.exists(to)
+for n in 75, end, end + 1, end + 2999: open(H + '/half.AppImage', 'wb').write(whole[:n]); assert 'not whole' in no(p.keep, H + '/half.AppImage') and 'not whole' in no(p.show, H + '/half.AppImage', None), n
+os.mkfifo(H + '/pipe.AppImage'); assert 'cannot be read' in no(p.show, H + '/pipe.AppImage', None); open(H + '/.AppImage', 'wb').write(whole + b'signed'); assert p.keep(H + '/.AppImage')['ask']['words'].startswith('Keep Program as a program?')
+open(H + '/x.AppImage', 'wb').write(b'#!/bin/sh\n'); assert 'no AppImage' in no(p.show, H + '/x.AppImage', None); open(A + 'mine.desktop', 'w').write('[Desktop Entry]\nName=Mine\nExec=x\n'); assert 'Nothing here put' in no(p.word, 'remove:' + A + 'mine.desktop', 'remove', [], '', 'person'); assert rows('remove mine')[0]['note'] == 'Nothing here can remove it'
+print('ok   an AppImage kept, taken back, removed, brought back')
+
+O = p.origin; assert O('/var/lib/flatpak/exports/share/applications/org.kde.krita.desktop', 'org.kde.krita', 'Krita')['at'] == 'remove:org.kde.krita'; open(T + '/owned', 'w'); assert O('/usr/share/applications/org.kde.krita.desktop', 'org.kde.krita', 'Krita') == {'key': 'remove:krita', 'name': 'Remove Krita', 'note': 'From Arch', 'at': 'remove:krita'}
+assert rows('remove htop')[0]['at'] == 'remove:htop' and rows('remove nothingatall')[0]['name'] == "Nothing here is called 'nothingatall'"
+open(T + '/usr/fox.desktop', 'w').write('[Desktop Entry]\nName=Fox\nTryExec=/nowhere/fox\nExec=fox\n'); assert 'Nothing here' in rows('remove fox')[0]['name']; open(T + '/usr/fox.desktop', 'w').write('[Desktop Entry]\nName=Fox\nTryExec=/bin/sh\nExec=fox\n'); assert 'Nothing here' not in rows('remove fox')[0]['name']        # an entry whose program is gone
+print('ok   where a program came from')
+
+def fox():
+    s = socket.socket(socket.AF_UNIX); s.bind(p.WEB); s.listen()
+    while True:
+        c = s.accept()[0]; m = json.loads(c.makefile().readline()); c.sendall(json.dumps({'tabs': [{'n': 7, 'title': 'Phased\u202e arrays', 'host': 'news.example', 'front': True}, {'n': 9, 'title': '', 'host': 'a.example', 'front': False}]} if m['do'] == 'tabs' else {'ok': True} if m == {'do': 'show', 'n': 7} else {'error': 'That tab is not open any more'}).encode() + b'\n'); c.close()
+assert p.names() == [] and 'does not answer' in no(p.show, 'tab:7', None); threading.Thread(target=fox, daemon=True).start(); time.sleep(.2)
+assert [h['name'] for h in fine(p.names())] == ['Phased arrays', 'a.example'] and p.show('tab:7', None) == {'run': ['true']} and 'not open' in no(p.show, 'tab:8', None) and 'not open' in no(p.show, 'tab:x', None)
+print('ok   tabs'); print('programs ok')

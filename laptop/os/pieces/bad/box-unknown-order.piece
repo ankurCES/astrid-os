@@ -1,0 +1,5 @@
+# piece 1
+# says root: there is no action sh. The actions are piece.open, web.open, file.open, program.open, copy, ask, media.play, media.next, media.back, sound.volume, screen.light, power.mode, timer.start, timer.stop, list.add, keep.add, world.show, file.copy, file.trash, pictures.copy, picture.save, table.save, list.clear, keep.remove, program.end, service.restart, system.install, system.remove, system.update, system.service
+root = Box("x", {}, {go: Do("sh", {})})
+--- page
+<b>x</b>

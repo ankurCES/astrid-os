@@ -1,0 +1,2 @@
+# only on the stick: SSH from the local network, with the key of this image
+tcp dport 22 accept

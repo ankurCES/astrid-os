@@ -1,0 +1,9 @@
+# piece 1
+# under each: from Bill, Tip % and People
+root = Card("Split the bill", [each, bill, tip, people, all])
+bill = Field("Bill", "money", 186.40)
+tip = Slider("Tip %", 0, 30, 20)
+people = Field("People", "number", 5)
+sum = bill * (1 + tip / 100)
+each = Stat("Each pays", sum / people)
+all = Text("{sum} with the tip")

@@ -1,0 +1,4 @@
+#!/bin/sh
+# systemd runs this last of all, from /usr/lib/systemd/system-shutdown. It has the hardware watch over a restart (etc/systemd/system.conf.d/astrid.conf), but not over switching off:
+# a driver that is stuck then would keep the laptop on until its battery is empty. So the hardware restarts it after some minutes. When it does switch off, nothing is left that counts
+[ "$1" != poweroff ] || [ ! -c /dev/watchdog0 ] || { wdctl -s 120 /dev/watchdog0; echo > /dev/watchdog0; } > /dev/null 2>&1

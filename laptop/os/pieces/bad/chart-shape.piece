@@ -1,0 +1,5 @@
+# piece 1
+# says a: shape has to be one of "bars", "columns", "line"
+root = Card("x", [a])
+p = Source("programs", {by: "net"})
+a = Chart(p.rows, "name", "down", "pie")

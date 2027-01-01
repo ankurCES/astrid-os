@@ -1,0 +1,5 @@
+# piece 1
+# says a: a speed is counted in bits: 25 Mbit/s is written 25000000
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = State("Fast enough", n.down > 25)

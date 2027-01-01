@@ -1,0 +1,9 @@
+# piece 1
+# under today: from what you noted
+# under wrong: from what you noted
+root = Card("Water", [today, add, wrong])
+k = Keep({cups: "number"})
+sum = @Sum(@Today(k.rows, "when"), "cups")
+today = Stat("Cups today", sum)
+add = Button("One cup", Do("keep.add", {keep: k, row: {cups: 1}}))
+wrong = Table(k.rows, ["when", "cups"], Do("keep.remove", {keep: k, row: row}))

@@ -1,0 +1,342 @@
+#!/usr/bin/python3
+"""Tries bin/flares. Alone: what it reads, writes and never keeps, on any computer. With FIELD=the engine of laptop/field built as a hidden screen, and foot: the whole of it, with real
+windows on a screen that nobody sees, over several sign-ins. PICTURES=FOLDER keeps pictures. About a minute. Names of tests as arguments run only those"""
+import atexit, contextlib, json, os, re, resource, runpy, shutil, signal, socket, subprocess, sys, tempfile, threading, time, traceback
+BIN = os.path.dirname(os.path.realpath(__file__)); OS = os.path.dirname(BIN); T = tempfile.mkdtemp(prefix='fl-'); FIELD, PICTURES = os.environ.get('FIELD'), os.environ.get('PICTURES')
+HOME, RUN, STATE, CONFIG = T + '/home', T + '/run', T + '/state', T + '/config'; FILE = STATE + '/astrid/flares.json'; ran = []
+for d in HOME, RUN, T + '/bin', T + '/data/applications', CONFIG + '/astrid', CONFIG + '/autostart', T + '/etc': os.makedirs(d, 0o700)
+def write(path, text, mode=0o644): os.makedirs(os.path.dirname(path), exist_ok=True); open(path, 'w').write(text); os.chmod(path, mode)
+def read(path):
+    try: return open(path).read()
+    except OSError: return ''
+told = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); told.bind(T + '/ready'); told.settimeout(8)        # systemd, as far as the service speaks to it
+for k in 'WAYLAND_DISPLAY', 'DISPLAY', 'NIRI_SOCKET', 'BASH_ENV', 'ENV', 'XDG_ACTIVATION_TOKEN': os.environ.pop(k, None)
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_STATE_HOME=STATE, XDG_CONFIG_HOME=CONFIG, XDG_CONFIG_DIRS=T + '/etc', XDG_DATA_HOME=T + '/data', XDG_CACHE_HOME=T + '/cache', PATH=f'{T}/bin:{os.environ["PATH"]}', SHELL='/bin/sh', LANG='C.UTF-8', XDG_CURRENT_DESKTOP='niri', NOTIFY_SOCKET=T + '/ready',
+                  DBUS_SESSION_BUS_ADDRESS='unix:path=/nowhere', __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/50_mesa.json')
+
+# The service as it is installed, beside stand-ins for what it calls
+t = read(BIN + '/flares'); a = 'LATE, CALM, SPLASH, EARLY = 30, 60, 15, 20'; assert a in t; write(T + '/bin/flares', t.replace(a, 'LATE, CALM, SPLASH, EARLY = 4, 6, 15, 3'), 0o755); F = runpy.run_path(T + '/bin/flares', run_name='flares'); G = F['Memory'].run.__globals__
+write(T + '/bin/systemd-run', f'#!/bin/sh\nwhile [ "$1" != -- ]; do case $1 in --setenv=*) export "${{1#*=}}";; esac; shift; done; shift\necho "$*" >> {T}/started; exec "$@"\n', 0o755)
+write(T + '/bin/systemctl', f'#!/bin/sh\ncat {T}/niri\n', 0o755); write(T + '/bin/line', f'#!/bin/sh\n[ -e {T}/heard ] || {{ touch {T}/heard; exit 1; }}        # the first time the Line is not there yet\necho "$*" >> {T}/said\n', 0o755)
+write(T + '/bin/piece', f'#!/bin/sh\necho "piece $*" >> {T}/started; case $2 in Lost*) exit 1;; esac; echo "$2" > {T}/cards\n', 0o755)
+# Any program: its app id, then what it does. A title opens a window, +title one that asks for the keyboard as Qt does, ~title a dialog of the last one, ! calls the last one because of the keyboard that another one of its windows has, * lets the last one ask for somebody, =title gives the last one another title, - closes the last one, a number waits so many seconds. Without a window it ends
+write(T + '/bin/win', f'''#!/usr/bin/python3
+import os, runpy, select, struct, sys, time; sys.excepthook = lambda *a: None; F = runpy.run_path("{T}/bin/flares"); G = F["Memory"].run.__globals__; G["HOME"] = sys.argv[1]; F["Screen"].WANTS["xdg_activation_v1"] = 1; open_, todo = [], sys.argv[2:]; until = 0
+def shut(s): open_.remove(s); S.end(s)
+class S(F["Screen"]):
+    def key(s, op, b):
+        if op == 1: s.serial, = struct.unpack_from("=I", b)
+        super().key(op, b)
+def ask(*first):
+    got = []; i = S.new(lambda op, b: got.append(S.text(b, 0))); S.req(S.at["xdg_activation_v1"], 1, i); first and S.req(i, 0, *first); S.req(i, 3); S.sync(); return got[0]
+S = S(lambda s: None, lambda: None, shut); feed = os.open(todo.pop(), 2) if todo and todo[-1].startswith("/") else None
+while todo or feed or open_:
+    if todo and time.monotonic() >= until:
+        t = todo.pop(0)
+        if t == "-": shut(open_[-1])
+        elif t == "!":
+            while not S.keys: S.hear()
+            S.req(S.at["xdg_activation_v1"], 2, ask(S.serial, S.at["wl_seat"]), open_[-1])
+        elif t[0] == "=": S.title(open_[-1], t[1:])
+        elif t == "*": S.req(S.at["xdg_activation_v1"], 2, ask(*(S.serial, S.at["wl_seat"]) if S.keys else ()), open_[-1])
+        elif t.replace(".", "").isdigit(): until = time.monotonic() + float(t)
+        else:
+            token = t[0] == "+" and (os.environ.get("XDG_ACTIVATION_TOKEN") or ask()); s = S.window(t.lstrip("~+"))
+            if token: S.req(S.at["xdg_activation_v1"], 2, token, s)
+            if t[0] == "~": S.req(s + 3, 1, open_[-1] + 3)
+            open_.append(s)
+    for x in select.select([S.s] + [feed] * bool(feed), [], [], max(0, until - time.monotonic()) if todo else None)[0]: S.hear() if x is S.s else todo.extend(os.read(feed, 9999).decode().splitlines())
+''', 0o755)
+def program(id, name, *does, more=''): write(f'{T}/data/applications/{id}.desktop', f'[Desktop Entry]\nType=Application\nName={name}\nExec={id} %U\n{more}\n'); write(f'{T}/bin/{id}', f'#!/bin/sh\nexec win {id} "$@" ' + ' '.join(f'"{d}"' for d in does) + '\n', 0o755)
+def start(*a, **k): ran.append(subprocess.Popen(a, **{'stdin': subprocess.DEVNULL, 'stdout': log, 'stderr': log, 'start_new_session': True} | k)); return ran[-1]
+def stop(p):
+    if p.poll() is None: p.terminate()
+    try: p.wait(5)
+    except subprocess.TimeoutExpired: p.kill(); p.wait()
+def kill(p): p.kill(); p.wait()
+def over(): [stop(p) for p in reversed(ran)]; shutil.rmtree(T, True)
+atexit.register(over); signal.signal(signal.SIGTERM, lambda *_: sys.exit(1)); log = open(T + '/log', 'a')
+def wait(what, test, seconds=8):
+    end = time.monotonic() + seconds
+    while not (r := test()):
+        if time.monotonic() > end: raise AssertionError(what() if callable(what) else what)
+        time.sleep(.02)
+    return r
+
+
+# ---- alone
+def bare(**k): m = object.__new__(F['Memory']); m.__dict__.update(said='', less='', error=None, kept=-99, trying=0, own={}, **k); return m
+def loads(text): write(FILE, text); return bare().load()
+def alone_file():
+    """a file that is damaged, empty, too large, from a newer version or full of nonsense begins empty, and is put aside"""
+    good = {'version': 1, 'session': 'x', 'flares': [{'name': 'A', 'things': [{'app': 'foot', 'run': 'foot', 'side': 'right'}]}]}
+    assert loads(json.dumps(good))['flares'][0]['things'][0]['side'] == 'right'
+    for bad in '', '{', '[]', 'null', '7', '{"version":1}', '{"version":"1","flares":[]}', '{"version":2,"flares":[]}', '\0' * 50, '[' * 100000, json.dumps(good) + ' ' * (1 << 20): assert loads(bad) is False and not os.path.exists(FILE) and read(FILE + '.old') == bad, bad[:40]
+    open(FILE, 'wb').write(b'\xff\xfe\x00{'); assert bare().load() is False; os.path.exists(FILE) and os.unlink(FILE); assert bare().load() is None
+    odd = loads(json.dumps({'version': 1, 'last': 'x', 'trying': 'x', 'flares': [None, 3, {}, {'name': ['x'], 'things': 'abc'}, {'name': 'B\n\u202e' + 'x' * 999, 'own': 'x', 'wide': 1, 'things': [None, {}, {'app': 'x'}, {'app': 5, 'run': {}}, {'card': '\0'}, {'app': 'a\nb', 'run': 'r', 'middle': 9, 'read': 'x', 'side': 5, 'id': [1], 'how': {}, 'asks': 1}]}, *[{'things': [{'card': 'C'}] * 50}] * 100]}))
+    assert [f['name'] for f in odd['flares'][:3]] == ['', '', 'B ' + 'x' * 58] and odd['trying'] == 0 and odd['flares'][2]['things'] == [{'app': 'a b', 'run': 'r', 'side': 'left', 'middle': 0, 'how': '', 'id': None, 'name': 'a b'}], odd['flares'][:3]
+    assert sum(len(f['things']) for f in odd['flares']) == 120 and len(odd['flares']) <= 60
+def alone_write():
+    """only the person may read the file, and a full disk leaves the one before as it was"""
+    m = bare(); m.write({'a': 1}); assert os.stat(FILE).st_mode & 0o777 == 0o600 and os.stat(os.path.dirname(FILE)).st_mode & 0o777 == 0o700; was = resource.getrlimit(resource.RLIMIT_FSIZE); signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (4, was[1])); m.write({'a': 'x' * 100}); m.write({'a': 'y' * 100}); resource.setrlimit(resource.RLIMIT_FSIZE, was); assert read(FILE) == '{"a":1}' and m.error; m.write({'a': 2}); assert read(FILE) == '{"a":2}' and not m.error
+    os.symlink(HOME + '/other', FILE + '.new'); m.write({'a': 3}); assert read(FILE) == '{"a":3}' and not os.path.exists(HOME + '/other')
+    write(CONFIG + '/astrid/start', 'fresh\n'); m.write({'a': 4}); assert not os.path.exists(FILE); os.unlink(CONFIG + '/astrid/start')
+def alone_words():
+    """private windows, terminals, and what only runs other programs"""
+    for t in 'Mozilla Firefox Private Browsing', 'News — Mozilla Firefox Private Browsing', 'News - Google Chrome (Incognito)', 'x - Brave (Private)', 'New tab - [InPrivate] - Microsoft Edge', 'Private Window', 'About Tor - Tor Browser': assert F['PRIVATE'].search(t), t
+    for t in 'How private browsing works - Mozilla Firefox', 'Incognito (film) - Wikipedia', 'Files', 'private.txt - Text Editor': assert not F['PRIVATE'].search(t), t
+    for n in 'python3.14', 'bash', 'node', 'electron37', 'sh', 'java', 'wine64': assert F['RUNS'].match(n), n
+    for n in 'firefox', 'shotwell', 'nodepad', 'foot': assert not F['RUNS'].match(n), n
+def alone_entry():
+    """how a program is started, without what it could be given"""
+    write(T + '/data/applications/org.x.Paint.desktop', '[Other]\nExec=no\n[Desktop Entry]\nName=Paint\nExec=paint "a b" --at=%% %U\nStartupWMClass=paint-win\n[Desktop Action new]\nExec=no\n'); write(T + '/data/applications/sub/top.desktop', '[Desktop Entry]\nExec=top\nTerminal=true'); write(T + '/data/applications/gone.desktop', '[Desktop Entry]\nExec=gone\nHidden=true')
+    c = lambda n: F['command'](e) if (e := F['entry'](n)[1]) else None; assert c('org.x.Paint') == c('Paint-Win') == c('ORG.x.paint') == ['paint', 'a b', '--at=%'] and c('sub-top') == ['foot', 'top'] and c('gone') is c('nothing') is None and F['command']({'Exec': 'a "b'}) == []
+    write(CONFIG + '/autostart/chat.desktop', '[Desktop Entry]\nExec=chat'); write(CONFIG + '/autostart/off.desktop', '[Desktop Entry]\nHidden=true\n'); write(T + '/etc/autostart/off.desktop', '[Desktop Entry]\nExec=off\n'); assert F['itself']('chat') and not F['itself']('off') and not F['itself']('paint')
+    for key, yes in ('OnlyShowIn=GNOME;KDE;', 0), ('OnlyShowIn=GNOME;niri;', 1), ('NotShowIn=niri', 0), ('NotShowIn=KDE;', 1), ('OnlyShowIn=', 0), ('NotShowIn=', 1): write(T + '/etc/autostart/some.desktop', f'[Desktop Entry]\nExec=some\n{key}\n'); assert F['itself']('some') == bool(yes), key
+def alone_names():
+    """no name comes twice"""
+    m = bare(); m.e = type('E', (), {'spaces': {1: {'name': 'Site'}, 2: {'name': 'site 2'}, 3: {'name': None}}}); assert [m.free('site'), m.free('Site', 1), m.free(' \n'), len(m.free('x' * 99))] == ['site 3', 'Site', 'Flare', 40]
+def alone_whose():
+    """a terminal that somebody opens is theirs, one of X11 goes home, and a window without a number ends nothing"""
+    o = type('O', (), {'id': 9, 'child': None, 'how': 'starts', 'what': {'app': 'XTerm', 'run': 'xterm', 'name': 'XTerm'}, 'runs': lambda o: True})(); of = {60: 'foot', 70: 'xwayland-satell', os.getpid(): 'flares'}
+    m = bare(outlines={9: o}, apps={}, came={}, new={}, began=-99); m.e = type('E', (), {'space': lambda e, i: 1, 'focus': 5, 'windows': {5: {'app_id': 'XTerm', 'title': 'x', 'pid': 0}}})(); had = G['peek']; G['peek'] = lambda p: of.get(int(p.split('/')[2]), '') + '\n' if p.endswith('/comm') else ') ' + '0 ' * 19 + ('9' if str(os.getpid()) in p else '999') if p.startswith('/proc/') else had(p)
+    try: who = lambda app, pid: (o.what.update(app=app), m.whose(5, {'app_id': app, 'title': 'x', 'pid': pid, 'is_focused': True, 'workspace_id': 1}, 9))[1]; assert [who('foot', 60), who('XTerm', 70), who('org.gnome.Nautilus', None), F['line'](None)] == [None, o, o, []]
+    finally: G['peek'] = had
+def alone_switch():
+    """the switch, and saying it again"""
+    at = lambda: read(CONFIG + '/astrid/start').strip(); G['say'] = lambda w: None; l = [(F['choose'](w), at())[1] for w in ('once', 'once', 'once', 'fresh', 'fresh')]; assert l == ['once', '', 'once', 'fresh', ''], l
+
+
+# ---- on the hidden screen
+class Desk:
+    """One time that somebody is signed in: the engine, what it says, and the service."""
+    def __init__(d, serve=True):
+        config = re.sub(r'(?m)^(include|spawn-sh-at-startup) .*$', '', read(OS + '/etc/niri/config.kdl')).replace('/usr/lib/astrid', T + '/bin'); write(T + '/field.kdl', config + '\noutput "headless-1" { scale 1.6; }\n')
+        nodes = [n for n in sorted(os.listdir('/dev/dri')) if n.startswith('renderD') and read(f'/sys/class/drm/{n}/device/vendor').strip() != '0x10de'][:1]        # Mesa in the engine would open every chip there is, and wake the large one
+        d.p = start('bwrap', '--dev-bind', '/', '/', '--tmpfs', '/dev/dri', *(x for n in nodes for x in ('--dev-bind', '/dev/dri/' + n, '/dev/dri/' + n)), '--die-with-parent', FIELD, 'box_host', '--ignored', '--nocapture', '--test-threads', '1', env=os.environ | {'BOX_CONFIG': T + '/field.kdl'}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        l = next(l for l in d.p.stdout if 'ready ' in l).split(); os.environ.update(WAYLAND_DISPLAY=l[-2], NIRI_SOCKET=l[-1]); threading.Thread(target=lambda: [log.write(l) for l in d.p.stdout], daemon=True).start(); write(T + '/niri', 'active\nsuccess\n'); d.e = F['Engine'](); d.live, d.had, d.asked = True, set(), set()        # who had the keyboard, and who asked for somebody, if only for a moment
+        def listen():
+            try:
+                while True:
+                    for n, x in d.e.hear(): d.had.add(d.e.focus); n == 'WindowUrgencyChanged' and x['urgent'] and d.asked.add(x['id'])
+                    d.had.add(d.e.focus)
+            except (OSError, EOFError, TimeoutError): d.live = False
+        d.e.ear.settimeout(None); threading.Thread(target=listen, daemon=True).start(); wait('the engine', lambda: d.e.field and d.e.here); d.s = d.view = None; serve and d.serve()
+    def serve(d):
+        """Until it says that the outlines stand, as systemd waits before it starts anything else."""
+        t = time.monotonic(); d.s = start(T + '/bin/flares'); assert told.recv(64) == b'READY=1'; d.took = 1000 * (time.monotonic() - t)
+    def update(d, how=stop): how(d.s); wait('its outlines go with it', lambda: '(' not in str(d.look())); d.serve()
+    def cards(d):
+        if not os.path.exists(T + '/cards'): os.mkfifo(T + '/cards')
+        d.view = start('win', 'astrid-piece', T + '/cards'); return d.view
+    def out(d, how='inactive\nsuccess\n'):
+        """Signs out, or the engine falls."""
+        write(T + '/niri', how); d.p.stdin.close(); d.p.wait(5); d.s and wait('the service ends with the engine', lambda: d.s.poll() is not None); [stop(p) for p in ran]; ran.clear()
+    def do(d, action, **a): d.e.do(action, **a)
+    def field(d, what, name=None, **k): d.e.do('Field', what=what, **({'id': d.id(name)} if name else {}), **k)
+    def press(d, *codes): d.p.stdin.write('press ' + ' '.join(map(str, codes)) + '\n'); d.p.stdin.flush(); time.sleep(.05)
+    def asks(d):
+        e = F['Engine']()
+        while not e.windows: list(e.hear())
+        return [d.name(i) for i, w in e.windows.items() if w['is_urgent']]
+    def name(d, i): w = d.e.windows.get(i) or {}; t = w.get('title') or ''; return f'({t.split(chr(10))[0]})' if w.get('app_id') == 'astrid-home' else t if w.get('app_id') != 'foot' else 'foot'
+    def names(d): return {n for x in d.look() for n in x[1] + x[2]}
+    def id(d, name, meanwhile=lambda: None): return wait(lambda: f'no {name} in {d.look()}', lambda: meanwhile() or next((i for i in list(d.e.windows) if d.name(i) == name), None))
+    def look(d):
+        """Every Flare: its name, both columns, and the middle with the one that has the keyboard first."""
+        out = []
+        for f in sorted(d.e.flares(), key=lambda f: d.e.spaces[f['workspace']]['idx']):
+            s = d.e.spaces[f['workspace']]; side = lambda x: [d.name(t['id']) for t in f['things'] if t['home'].startswith(x)]; mid = sorted(f['middle'], key=lambda i: i != s['active_window_id'])
+            if f['things'] or s['name']: out.append([('* ' if s['is_focused'] else '') + (s['name'] or '-'), side('left'), side('right'), [d.name(i) for i in mid] + ['wide'] * f['wide']])
+        return out
+    def is_(d, want, seconds=8): wait(lambda: f'wanted {want}\n   is {d.look()}', lambda: d.look() == want, seconds)
+    def still(d, seconds=1):
+        was, since = None, time.monotonic(); end = since + 15
+        while time.monotonic() - since < seconds and time.monotonic() < end:
+            now = d.look()
+            if now != was: was, since = now, time.monotonic()
+            time.sleep(.02)
+        return was
+    def kept(d, test, seconds=6): return wait(lambda: 'kept: ' + read(FILE), lambda: (j := json.loads(read(FILE) or '{"flares":[]}')) and test(j), seconds)
+    def picture(d, name):
+        if PICTURES: os.makedirs(PICTURES, exist_ok=True); time.sleep(.4); subprocess.run(['grim', f'{PICTURES}/{name}.png'], check=True)
+def began(): return read(T + '/started').splitlines()
+def clean():
+    for p in T + '/started', T + '/said', T + '/heard', CONFIG + '/astrid/start': os.path.exists(p) and os.unlink(p)
+    shutil.rmtree(STATE, True); shutil.rmtree(T + '/data/applications'); shutil.rmtree(CONFIG + '/autostart'); os.makedirs(CONFIG + '/autostart'); os.mkdir(T + '/data/applications'); shutil.copy(OS + '/applications/foot.desktop', T + '/data/applications')
+    program('paint', 'Paint', 'Sunset - Paint'); program('mail', 'Mail', 'Inbox', 'Second letter'); program('notes', 'Notes', 'My notes'); program('web', 'Web', 'New tab'); os.makedirs(HOME + '/work/site', exist_ok=True)
+def one(d, *c, **k): n = max(d.e.windows, default=0); p = start(*c, **k); wait(f'{c} opens', lambda: (i := max(d.e.windows, default=0)) > n and d.e.flare(i)); return p
+
+def day():
+    """what was there comes back: names, homes, the middle, a pair, a wide one, folders and cards; the last Flare first, the others when one goes there"""
+    d = Desk(); one(d, 'paint'); one(d, 'foot', cwd=HOME + '/work/site'); one(d, 'win', 'mail', 'Inbox', 'Second letter'); d.id('Inbox'); d.cards(); subprocess.run(['piece', 'place', 'Who is on this network']); d.id('Who is on this network')
+    d.field('home', 'foot', to='right:1'); d.field('home', 'Second letter', to='left:1'); d.do('FocusWindow', id=d.id('Inbox')); d.field('pair', 'Second letter'); a = d.still(); d.picture('day-1-before')
+    d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'notes'); d.field('wide'); d.kept(lambda j: len(j['flares']) == 2 and j['flares'][1]['wide']); time.sleep(.5); b = d.still(); assert [x[0] for x in b] == ['site', '* Notes'], b; d.picture('day-2-before'); d.out()
+    t = read(FILE); assert not re.search('Sunset|letter|Inbox|My notes|New tab', t), t; assert '"folder":"~/work/site"' in t and T not in t, t
+    write(T + '/started', ''); program('paint', 'Paint', '+Sunset - Paint'); d = Desk(); print(f'        outlines after {d.took:.0f} ms'); wait('outlines', lambda: len(d.look()) == 2 and d.look()[1][3]); d.picture('day-3-outlines'); d.is_([['site'] + [[{'Inbox': '(Mail)', 'Second letter': '(Mail)', 'Sunset - Paint': '(Paint)', 'foot': '(Terminal)', 'Who is on this network': '(Who is on this network)'}[n] for n in l] for l in a[0][1:]], b[1]]); assert began() == ['notes'], began(); d.cards()
+    d.do('FocusWorkspace', reference={'Name': 'site'}); wait('the middle first', lambda: 'mail' in began()); assert began() == ['notes', 'mail'], began(); want = [['* site', *a[0][1:]], ['Notes', *b[1][1:]]]; d.is_(want, 12); d.picture('day-4-after'); assert sorted(began()) == ['foot', 'mail', 'notes', 'paint', 'piece place Who is on this network'], began()
+    pid = d.e.windows[d.id('foot')]['pid']; assert os.readlink(f'/proc/{read(f"/proc/{pid}/task/{pid}/children").split()[0]}/cwd') == HOME + '/work/site'; assert d.still() == want; assert d.id('Sunset - Paint') not in d.had, 'the keyboard went to one that only came by itself'; d.out()
+
+def desk_with(*names, flare=None, **k):
+    """Signed in once with these programs, and out again."""
+    d = Desk()
+    for n in names: one(d, n)
+    d.kept(lambda j: sum(len(f['things']) for f in j['flares']) == len(d.e.windows)); d.still(.5); return d
+def said(): return read(T + '/said')
+
+def late():
+    """a program that is gone, fails, opens nothing or only a dialog keeps its place; Enter or calling it tries again, closing it forgets it. A player for music waits for that from the start, and one for films does not come back without its film"""
+    program('film', 'Film', 'A film', more='Categories=AudioVideo;Player;Audio;'); program('mpv', 'Film player', 'Another film', more='Categories=AudioVideo;Audio;Video;Player;TV;'); program('fails', 'Fails', 'x'); program('dialog', 'Dialog', 'x'); program('slow', 'Slow', 'x'); d = desk_with('paint', 'mail', 'fails', 'dialog', 'slow', 'film', 'notes'); one(d, 'mpv'); d.still(1.5); assert 'mpv' not in read(FILE) and 'film' in read(FILE), read(FILE); d.out()
+    os.unlink(T + '/data/applications/paint.desktop'); os.unlink(T + '/bin/mail'); write(T + '/bin/fails', '#!/bin/sh\nexit 3\n', 0o755); program('dialog', 'Dialog', '~Sure?'); program('slow', 'Slow', '30'); d = Desk()
+    wait(lambda: str(d.look()), lambda: {'(Paint is not here any more)', '(Mail is not here any more)', '(Fails did not open)', '(Slow did not open)', '(Dialog did not open)', 'My notes'} <= d.names(), 14)
+    was = d.still(); d.picture('late'); assert '(Film)' in d.names() and 'film' not in began() and 'Enter opens it' in d.e.windows[d.id('(Film)')]['title'], began(); d.do('FocusWindow', id=d.id('(Film)')); d.id('A film'); wait('at its place', lambda: d.look()[0][3] == ['A film']); d.still(1.2); d.do('FocusWindow', id=d.id('(Paint is not here any more)')); time.sleep(.5); was = d.still(); assert d.name(d.e.focus) == '(Paint is not here any more)', was
+    n = len(began()); program('slow', 'Slow', 'It works'); d.do('FocusWindow', id=d.id('(Slow did not open)')); wait('calling it tries again', lambda: 'It works' in d.names()); d.is_([[was[0][0], *[[x.replace('(Slow did not open)', 'It works') for x in c] for c in was[0][1:3]], ['It works']]])
+    program('fails', 'Fails', 'It works too'); time.sleep(.5); d.do('FocusWindow', id=d.id('(Fails did not open)')); d.id('It works too'); d.still(.5); i = d.id('(Paint is not here any more)'); d.do('FocusWindow', id=i); time.sleep(.6); program('paint', 'Paint', 'Moon'); d.press(28); wait(lambda: f'Enter tries again: {d.look()} {began()} {d.e.windows[i]}', lambda: d.look()[0][3] == ['Moon']); assert d.look()[0][1][0] == 'Moon' and was[0][1][0] == '(Paint is not here any more)', d.look()
+    for i in [i for i in d.e.windows if d.name(i) == '(Mail is not here any more)']: d.do('CloseWindow', id=i)
+    wait('forgotten', lambda: '(Mail' not in str(d.look())); d.kept(lambda j: '"mail"' not in json.dumps(j) and 'Moon' not in json.dumps(j)); d.out()
+
+def several():
+    """a program with several windows is started once if it brings them all, again if it does not, and what it opens beyond that is an ordinary window"""
+    program('many', 'Many', 'A', 'B', 'C'); program('single', 'Single', 'S'); d = desk_with('many', 'single', 'single'); was = d.still()[0][1:3]; d.out(); write(T + '/started', ''); program('many', 'Many', 'C', 'A', '2', 'B', 'D'); d = Desk()
+    wait(lambda: f'{was} but {d.look()}', lambda: 'D' in d.names() and [[x for x in c if x != 'D'] for c in d.look()[0][1:3]] == was, 15); assert sorted(began()) == ['many', 'single', 'single'], began(); d.out()
+
+def fresh_one():
+    """a program that opens one new window at each start, always with the same title, fills the outline it was started for: once it runs, and at once if its entry says so, as that of Files does"""
+    program('files', 'Files', 'Home'); d = desk_with('files'); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'win', 'files', 'Plans'); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'files'); d.kept(lambda j: len(j['flares']) == 3); d.do('FocusWorkspace', reference={'Index': 1}); time.sleep(1.5); d.out(); was = json.loads(read(FILE))
+    left = lambda: [x[1] + x[2] for x in d.look()[:3]]; d = Desk(); d.id('Home'); time.sleep(3.2); d.do('FocusWorkspace', reference={'Index': 2}); wait(lambda: f'the second start: {left()}', lambda: left() == [['Home'], ['Home'], ['(Files)']], 2); d.out(); write(FILE, json.dumps(was | {'last': 1}))
+    entry = T + '/data/applications/files.desktop'; write(entry, read(entry).replace('%U', '--new-window %U')); write(T + '/bin/files', '#!/bin/sh\nexec win files Home\n', 0o755)
+    d = Desk(); wait(lambda: f'the first start: {d.look()}', lambda: left() == [['(Files)'], ['Home'], ['(Files)']], 3); d.out()
+
+def itself():
+    """a program that starts by itself after signing in is not started twice and goes home to its own Flare; if it does not come after all, it is started"""
+    d = desk_with('mail'); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'notes'); d.kept(lambda j: len(j['flares']) == 2); d.still(); d.out(); write(T + '/started', ''); write(CONFIG + '/autostart/mail.desktop', '[Desktop Entry]\nExec=mail\n'); write(CONFIG + '/autostart/notes.desktop', '[Desktop Entry]\nExec=notes\n')
+    d = Desk(); time.sleep(1); start('mail'); start('notes'); d.is_([['Mail', ['Inbox'], ['Second letter'], ['Inbox']], ['* Notes', ['My notes'], [], ['My notes']]], 6); assert not began(), began(); d.out()
+    d = Desk(); time.sleep(1); assert not began(); d.id('My notes'); assert began() == ['notes'], began(); d.out()
+    clean(); d = desk_with('foot'); was = d.still(); d.out(); write(T + '/started', '')
+    for first in True, False: d = Desk(serve=not first); one(d, 'foot'); first and d.serve(); time.sleep(1.5); assert d.still() == was and not began(), ('a terminal from their own niri settings', first, d.look(), began()); d.out()
+
+def pages():
+    """Firefox brings all its windows at once, first without their titles. Each goes home, also long after signing in, and to whatever Flare. A page that somebody opens waits for that, and opens where one is: in the Firefox there, or in a new window"""
+    page = lambda *a: subprocess.run(['flares', 'firefox', *a], capture_output=True, text=True).stdout.strip(); program('firefox', 'Firefox', 'Boat - Firefox'); d = desk_with('firefox', 'paint'); d.do('FocusWindow', id=d.id('Sunset - Paint')); time.sleep(.5); assert page('') == '' and d.look()[0][3] == ['Sunset - Paint'], d.look(); assert page('a.png') == ''; wait(lambda: d.look(), lambda: 'Boat - Firefox' in d.look()[0][3], 2)        # so that it is the last one for Firefox too
+    d.do('Field', what='new-flare'); time.sleep(.3); assert page('a.png') == '--new-window', 'none here'; one(d, 'win', 'firefox', 'Firefox'); one(d, 'win', 'firefox', 'News - Firefox'); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'notes'); d.kept(lambda j: len(j['flares']) == 3); was = d.still(1.5); d.out()
+    program('firefox', 'Firefox', 'Firefox', '.5', '=News - Firefox', 'Firefox', 'Firefox', '.6', '=Boat - Firefox'); at = lambda n: [[('* ' if k == n else '') + x[0].removeprefix('* '), *([[y.replace('Sunset - Paint', '(Paint)') for y in c] for c in x[1:]])] for k, x in enumerate(was, 1)]
+    d = Desk(); d.id('My notes'); time.sleep(3); assert '(Firefox)' in d.names() and 'firefox' not in began(); t = time.monotonic(); assert page('a.png') == '--new-window'; t = time.monotonic() - t; d.is_(at(3), .1); assert began().count('firefox') == 1 and 2 < t < 6, (t, began()); d.out()
+    program('firefox', 'Firefox', 'Firefox', '=Boat - Firefox', '2.5', 'Firefox', 'Firefox', '=News - Firefox'); d = Desk(); d.id('My notes'); time.sleep(3); d.do('FocusWorkspace', reference={'Index': 2}); d.is_(at(2)); time.sleep(1); assert d.look() == at(2) and began().count('firefox') == 2, (d.look(), began()); d.out()
+    program('firefox', 'Firefox', 'Firefox', '*', 'Firefox', '=News - Firefox', 'Firefox', '=Boat - Firefox', '.4', '*'); d = Desk(); wait('it calls', lambda: d.asked, 3); wait('also not for one that waits for its turn', lambda: not d.asks(), .3); time.sleep(3.5); assert d.look()[:2] == at(2)[:2], ('it calls one of another Flare', d.look()); d.out()
+
+def early():
+    """what stood in the middle stays there: not a program that was quicker than the outlines, nor one that calls itself. Who calls it once more has it"""
+    program('web', 'Web', 'One', 'Two'); d = desk_with('foot', 'mail', 'web', 'paint'); d.do('FocusWindow', id=d.id('One')); d.field('pair', 'foot'); was = d.still(); d.out(); program('mail', 'Mail', '+Inbox', '+Second letter'); program('web', 'Web', 'One', 'Two', '.3', '!')
+    write(CONFIG + '/autostart/mail.desktop', '[Desktop Entry]\nExec=mail\n'); d = Desk(serve=False); start('mail'); d.id('Second letter'); d.serve(); d.is_(was); time.sleep(1); assert d.look() == was, d.look(); assert d.s.poll() is None and d.name(d.e.focus) == 'One', d.name(d.e.focus); d.out()
+    program('web', 'Web', 'One', 'Two', '.4', '*'); d = Desk(); wait('it calls', lambda: d.id('Two') in d.asked | d.had); time.sleep(.2); assert not d.asks(), 'a gold line for what only came back'; wait('at home', lambda: 'Sunset - Paint' in d.names() and '(Paint)' not in d.names()); i = d.id('Sunset - Paint'); d.do('FocusWindow', id=i); time.sleep(.3); assert d.look()[0][3] == was[0][3], d.look(); d.do('FocusWindow', id=i); assert d.still()[0][3][0] == 'Sunset - Paint', d.look(); d.out()
+
+def elsewhere():
+    """what comes very late goes home although somebody went on, and what somebody closes and calls again opens where they are"""
+    program('snail', 'Snail', 'Snail one'); d = desk_with('snail', 'paint'); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'notes'); one(d, 'web'); d.kept(lambda j: len(j['flares']) == 2 and len(j['flares'][1]['things']) == 2); d.do('FocusWorkspace', reference={'Index': 1}); d.still(1.5); d.out()
+    program('snail', 'Snail', '6', 'Snail one'); os.mkfifo(T + '/feed'); write(T + '/bin/notes', f'#!/bin/sh\nexec win notes "My notes" {T}/feed\n', 0o755); d = Desk(); d.id('Sunset - Paint'); d.do('FocusWorkspace', reference={'Index': 2}); i = d.id('My notes'); d.id('(Snail did not open)'); d.id('Snail one'); d.is_([['Snail', ['Snail one'], ['Sunset - Paint'], ['Snail one']], ['* Notes', ['My notes'], ['New tab'], ['My notes']]])
+    d.do('CloseWindow', id=i); d.do('Field', what='new-flare'); time.sleep(2.2); open(T + '/feed', 'w').write('My notes again\n'); d.id('My notes again'); l = d.still(); os.unlink(T + '/feed'); assert l[-1][3] == ['My notes again'] and l[-1][0][0] == '*', l; d.out()
+
+def bridge():
+    """an X11 terminal comes back once, however often somebody signs in"""
+    shutil.copy(T + '/bin/win', T + '/bin/xwayland-satellite'); feed = T + '/xfeed'; os.path.exists(feed) or os.mkfifo(feed); program('xterm', 'XTerm'); write(T + '/bin/xterm', f'#!/bin/sh\necho "a shell" > {feed}\nexec sleep 30\n', 0o755)        # it runs on, as every terminal does whose window somebody sees
+    for n in range(4):
+        d = Desk(); time.sleep(1.2); start('xwayland-satellite', 'XTerm', feed); n or start('xterm'); d.id('a shell'); time.sleep(2.5); assert sorted(sum((x[1] + x[2] for x in d.look()), [])) == ['a shell'], (n, d.look()); d.kept(lambda j: len(j['flares']) == 1); d.out()
+
+def twice():
+    """a window that waits for its place, as somebody types there, is kept once and started once. Super alone is no typing"""
+    program('slow', 'Slow', '1', 'Slow one'); d = desk_with('slow', 'paint'); d.do('FocusWindow', id=d.id('Slow one')); was = d.still(); d.out(); d = Desk(); d.id('Slow one', lambda: d.press(30)); count = lambda j: [t['app'] for f in j['flares'] for t in f['things']]; end = time.monotonic() + 2.5
+    while time.monotonic() < end: d.press(30); time.sleep(.2)
+    assert '(Slow)' in str(d.look()) and sorted(count(json.loads(read(FILE)))) == ['paint', 'slow'], (d.look(), read(FILE)); d.out(); write(T + '/started', ''); d = Desk(); d.id('Slow one', lambda: d.press(125)); end = time.monotonic() + 2
+    while time.monotonic() < end and d.look() != was: d.press(125); time.sleep(.2)
+    assert d.look() == was and sorted(began()) == ['paint', 'slow'], (d.look(), began()); d.out()
+
+def update():
+    """the service starts again: what waits elsewhere keeps its middle, pair and wide, and what was to come here comes, once"""
+    program('slow', 'Slow', 'Slow one'); d = desk_with('paint', 'mail', 'notes'); d.do('FocusWindow', id=d.id('My notes')); d.field('pair', 'Sunset - Paint'); time.sleep(.5); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'web'); one(d, 'foot'); d.field('wide'); time.sleep(.3); d.do('Field', what='new-flare'); time.sleep(.3); [one(d, n) for n in ('paint', 'slow', 'notes')]
+    d.do('FocusWindow', id=d.id('Slow one')); d.kept(lambda j: len(j['flares']) == 3); was = d.still(1.5); d.out(); write(T + '/started', ''); program('slow', 'Slow', '2.5', 'Slow one'); d = Desk(); wait('it starts', lambda: 'slow' in began()); waits = d.look()[:2]; d.kept(lambda j: '"starts"' in json.dumps(j)); d.update(); assert d.look()[:2] == waits, (waits, d.look())
+    d.id('Slow one'); d.is_(waits + was[2:]); assert sorted(began()) == ['notes', 'paint', 'slow'], began(); d.update(kill); time.sleep(1); assert d.look() == waits + was[2:] and len(began()) == 3, (d.look(), began()); d.out()
+
+def many():
+    """a hundred things in one Flare, more than the engine waits for who does not listen"""
+    write(FILE, json.dumps({'version': 1, 'flares': [{'name': 'All', 'things': [{'app': f't{i}', 'name': f'T{i}', 'run': f'/nowhere/t{i}', 'side': 'left' if i % 3 else 'right', 'middle': int(i == 50)} for i in range(100)]}]})); d = Desk(); l = d.look(); assert l[0][1:] == [[f'(T{i})' for i in range(100) if i % 3], [f'(T{i})' for i in range(0, 100, 3)], ['(T50)']], l; print(f'        outlines after {d.took:.0f} ms'); time.sleep(1); assert d.s.poll() is None and not said(), said(); d.out()
+
+def hands():
+    """who opens and closes things meanwhile has the say"""
+    program('slow', 'Slow', '1.5', 'Slow one'); program('snail', 'Snail', '2.5', 'Snail one'); program('never', 'Never', 'Never'); d = desk_with('slow', 'snail', 'paint', 'never'); one(d, 'foot', cwd=HOME + '/work/site'); d.kept(lambda j: 'folder' in json.dumps(j)); d.do('FocusWindow', id=d.id('Slow one')); d.still(); d.out(); write(T + '/started', ''); d = Desk(); i = d.id('(Never)'); wait('its turn comes', lambda: 'starting' in d.e.windows[i]['title']); assert 'never' not in began(); d.do('CloseWindow', id=i); time.sleep(1); mine = one(d, 'foot', cwd=HOME); assert 'foot' not in began(), began()
+    wait('it starts', lambda: 'snail' in began()); d.do('CloseWindow', id=d.id('(Snail)')); d.id('Sunset - Paint'); d.do('FocusWindow', id=max(i for i in d.e.windows if d.e.windows[i]['pid'] == mine.pid)); d.id('Snail one'); d.id('Slow one'); wait('the terminal too', lambda: '(Terminal)' not in d.names()); d.still(); l = d.look()
+    assert d.e.windows[d.e.focus]['pid'] == mine.pid, l; assert '(' not in str(l[0]) and len(l[0][1] + l[0][2]) == 5, l; assert not said() and 'never' not in began(); d.do('FocusWindow', id=d.id('Slow one')); d.still(); d.out()
+    d = Desk(); i = d.id('(Slow)'); wait('it has the keyboard', lambda: d.e.focus == i and len(d.look()[0][1] + d.look()[0][2]) == 5); d.still(.3); d.do('Field', what='home', id=i, to='right:1'); end = time.monotonic() + 3
+    while time.monotonic() < end and d.e.focus == i: d.press(30); time.sleep(.2)
+    assert time.monotonic() > end, 'the window took the keyboard while somebody typed'; d.id('Slow one'); wait(lambda: f'then it comes: {d.look()}', lambda: d.look()[0][3] == ['Slow one'] and d.look()[0][2][0] == 'Slow one', 4); d.out()
+
+def fall():
+    """after a desktop that fell soon after its start nothing is started, as often as it falls. Only if the outlines alone do it nothing is shown; signing out soon is no fall"""
+    d = desk_with('paint', 'notes'); d.out(); d = Desk(); d.id('My notes'); d.out(); d = Desk(); d.id('My notes'); assert not said(); write(T + '/started', ''); d.out('failed\ncore-dump\n')
+    d = Desk(); time.sleep(2.5); assert not began() and 'nothing was started' in said() and '(Paint)' in str(d.look()), (began(), said(), d.look()); d.update(kill); time.sleep(1); assert not began(), ('nor when the service fell too', began()); d.press(28); wait('Enter opens it', lambda: 'Sunset - Paint' in str(d.look())); d.out('failed\nsignal\n')
+    write(T + '/said', ''); d = Desk(); time.sleep(.5); assert 'nothing was started' in said() and d.names() == {'(Paint)', '(Notes)'} and '"trying":2' in read(FILE), (said(), d.look()); d.out('failed\nsignal\n'); d = Desk(); time.sleep(1); assert d.look() == [] and 'begins empty' in said() and '"paint"' in read(FILE + '.old'), (d.look(), said()); d.out()
+    clean(); d = desk_with('paint'); d.out(); d = Desk(); d.id('Sunset - Paint'); d.out('failed\ncore-dump\n'); d = Desk(); time.sleep(8.5); assert '"trying":0' in read(FILE) and 'nothing was started' in said(), (read(FILE), said()); d.out('failed\ncore-dump\n'); write(T + '/said', ''); d = Desk(); d.id('Sunset - Paint'); assert not said(); d.out()
+
+def again():
+    """the service ends with a fault, the view of the cards falls, a program greets with a window first"""
+    program('greets', 'Greets', 'Welcome', '.5', '-', '.5', 'Work'); d = desk_with('mail', 'paint'); d.cards()
+    for c in 'One', 'Two', 'Three': subprocess.run(['piece', 'place', c]); d.id(c)
+    d.field('home', 'One', to='left:1'); d.field('home', 'Two', to='left:2'); was = d.still(1.5)
+    for order in ('Three', 'Two', 'One'), ('One', 'Two', 'Three'):
+        stop(d.view); wait('the cards fall', lambda: not d.names() & set(order)); d.cards()
+        for c in order: subprocess.run(['piece', 'place', c])
+        d.id(order[2]); d.is_(was); d.still(.6)
+    d.do('CloseWindow', id=d.id('Two')); time.sleep(.5); subprocess.run(['piece', 'place', 'Two']); d.id('Two'); l = d.still(); assert l[0][1].index('Two') > 1, ('what the person closed and opened is new', l)
+    # their keeper with them, and then this service with them, while the person is in another Flare
+    stop(d.view); wait('the cards fall', lambda: 'One' not in d.names()); d.cards(); d.id('One'); d.is_(l); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'notes'); d.kept(lambda j: len(j['flares']) == 2); l = d.still()
+    kill(d.s); stop(d.view); wait('both fall', lambda: 'One' not in d.names()); d.cards()
+    for c in 'Three', 'Two', 'One': subprocess.run(['piece', 'place', c])
+    d.id('One'); d.serve(); d.is_(l); d.out()
+    clean(); program('greets', 'Greets', 'Work'); d = desk_with('greets', 'paint', 'notes'); d.do('FocusWindow', id=d.id('Work')); was = d.still(); d.out(); program('greets', 'Greets', 'Welcome', '.5', '-', '.5', 'Work'); program('notes', 'Notes', '60'); d = Desk(); d.id('Welcome'); d.id('Work')
+    d.is_([[was[0][0], *[[x.replace('My notes', '(Notes)') for x in c] for c in was[0][1:]]]]); d.kept(lambda j: '"starts"' in json.dumps(j)); d.update(kill); d.is_([[was[0][0], *[[x.replace('My notes', '(Notes)') for x in c] for c in was[0][1:3]], ['Work']]]); d.id('(Notes did not open)'); d.out()
+
+def fresh():
+    """the switch: once, and always. And a file that can not be read, or a folder that nobody may write to"""
+    d = desk_with('paint'); d.out(); write(CONFIG + '/astrid/start', 'once\n'); d = Desk(); time.sleep(1); assert d.look() == [] and not os.path.exists(CONFIG + '/astrid/start'); one(d, 'notes'); d.kept(lambda j: 'notes' in json.dumps(j)); d.out(); d = Desk(); d.id('My notes')
+    subprocess.run(['flares', 'fresh']); assert not os.path.exists(FILE); one(d, 'paint'); time.sleep(1.5); assert not os.path.exists(FILE); d.out(); d = Desk(); time.sleep(1); assert d.look() == [] and not os.path.exists(FILE); one(d, 'paint'); d.still(2.5); subprocess.run(['flares', 'fresh']); d.out(); assert '"paint"' in read(FILE), 'back on, and out without a change'
+    write(FILE, '{"version":1,"fla'); write(T + '/said', ''); d = Desk(); wait('it says why', lambda: 'could not be read' in said()); assert d.look() == []; d.out(); clean(); d = desk_with('paint'); d.out(); write(CONFIG + '/astrid/start', 'once\n'); os.chmod(CONFIG + '/astrid', 0o500); d = Desk(); os.chmod(CONFIG + '/astrid', 0o700); time.sleep(.5); assert d.look() == [] and d.s.poll() is None; d.out()
+
+def shutdown():
+    """when the computer shuts down the programs end first, and that is not what the person left"""
+    d = desk_with('paint', 'notes', 'foot'); was = json.loads(read(FILE)); [stop(p) for p in ran if p not in (d.s, d.p)]; time.sleep(.5); stop(d.s); assert [len(f['things']) for f in json.loads(read(FILE))['flares']] == [3], read(FILE); d.out()
+
+def quiet():
+    """what is not kept, the names, and what it costs"""
+    write(T + '/bin/private', '#!/bin/sh\nexec win web "News - Mozilla Firefox Private Browsing"', 0o755); write(T + '/bin/script', '#!/bin/sh\nexec win odd "secret.txt"', 0o755); d = desk_with('paint'); d.kept(lambda j: j['flares'][0]['name'] == 'Paint'); write(T + '/bin/astrid-first', '#!/bin/sh\nread x', 0o755); one(d, 'private'); one(d, 'script'); q = one(d, 'foot', '--hold', 'astrid-first'); one(d, 'foot', 'sh', '-c', 'cd ../; exec sleep 98765432', cwd=HOME + '/work/site'); j = d.kept(lambda j: j['flares'][0]['name'] == 'work')
+    assert [x.get('run') for x in json.loads(read(FILE))['flares'][0]['things']] == ['paint', 'foot'] and not re.search('News|secret|sleep|98765432|odd', read(FILE)), read(FILE); s = next(i for i, w in d.e.spaces.items() if w['name'] == 'work')
+    os.kill(int(read(f'/proc/{q.pid}/task/{q.pid}/children').split()[0]), 15); time.sleep(.2)        # at signing out it ends before its window
+    d.do('SetWorkspaceName', name='Garden', workspace={'Id': s}); time.sleep(.2); d.do('Field', what='new-flare'); time.sleep(.3); one(d, 'notes'); d.kept(lambda j: [f['name'] for f in j['flares']] == ['Garden', 'Notes'] and [x['run'] for x in j['flares'][0]['things']] == ['paint', 'foot']); d.do('CloseWindow', id=d.id('My notes')); d.is_([['Garden', *d.look()[0][1:]]], 6)
+    program('astrid-sheet', 'Sheet', 'Sheet 3', '.6', '-', 'plan.md, Documents'); one(d, 'astrid-sheet'); d.kept(lambda j: [f['name'] for f in j['flares']] == ['Garden', 'plan.md'])        # a sheet is called by what it shows, not Sheet
+    program('xdg-desktop-portal-gnome', 'Portal', 'Share Screen'); one(d, 'xdg-desktop-portal-gnome'); write(T + '/bin/world', '#!/bin/sh\nexec win astrid-sheet "World, Devices"', 0o755); one(d, 'world'); time.sleep(1.5); assert 'ortal' not in read(FILE) and read(FILE).count('astrid-sheet') == 2, read(FILE)        # one sheet: its app and how it starts
+    for i in list(d.e.windows): d.do('CloseWindow', id=i)
+    d.is_([['Garden', [], [], []]], 5); d.kept(lambda j: [f['name'] for f in j['flares']] == ['Garden']); time.sleep(1)
+    def cpu(): s = read(f'/proc/{d.s.pid}/stat').rpartition(')')[2].split(); return (int(s[11]) + int(s[12])) * 1000 / os.sysconf('SC_CLK_TCK')
+    def switches(): return int(re.search(r'\nvoluntary_ctxt_switches:\s+(\d+)', read(f'/proc/{d.s.pid}/status'))[1])
+    a, n = cpu(), switches(); time.sleep(5); b = cpu(); woke = switches() - n; one(d, 'win', 'busy', 'x', *(x for i in range(90) for x in ('.05', '-', 'x'))); time.sleep(5.5); c = cpu(); mem = sum(int(x) for x in re.findall(r'(?m)^(?:Pss|SwapPss):\s+(\d+)', read(f'/proc/{d.s.pid}/smaps_rollup'))) / 1024
+    print(f'        {a:.0f} ms of the processor from its start until now; {b - a:.0f} ms in 5 s when nothing happens, {woke} times awake; {c - b:.0f} ms while a program opens and closes 90 windows; {mem:.1f} MB'); assert b - a < 20 and c - b < 500 and woke < 3 and mem < 20; d.out()
+
+ALONE = [f for n, f in list(globals().items()) if n.startswith('alone_')]; SCREEN = [day, late, several, fresh_one, itself, pages, early, elsewhere, bridge, twice, update, many, hands, fall, again, fresh, shutdown, quiet]
+def main():
+    bad = 0; some = sys.argv[1:]
+    if FIELD and not some:        # each with a screen of its own, all at the same time
+        l = [subprocess.Popen([sys.executable, os.path.realpath(__file__), *n], stdout=subprocess.PIPE, text=True) for n in [[f.__name__.removeprefix('alone_') for f in ALONE], *([f.__name__] for f in SCREEN)]]
+        for p in l: print(re.sub('All good\n$', '', p.communicate()[0]), end='', flush=True); bad += p.returncode != 0
+        print('All good' if not bad else f'{bad} not good'); return bad > 0
+    for f in ALONE + (SCREEN if FIELD else []):
+        name = f.__name__.removeprefix('alone_')
+        if some and name not in some: continue
+        t = time.monotonic(); clean()
+        try:
+            with contextlib.redirect_stderr(log): f()
+            print(f'ok    {name}: {f.__doc__}, {time.monotonic() - t:.1f} s', flush=True)
+        except Exception:
+            bad += 1; print(f'NOT   {name}: {f.__doc__}'); traceback.print_exc(file=sys.stdout); log.flush(); print('\n'.join(l for l in read(T + '/log').splitlines() if not re.search('libEGL|MESA|warn|info|^ok$|^test |^running|wayland.c', l, re.I))[-2500:], flush=True)
+        [stop(p) for p in reversed(ran)]; ran.clear(); open(T + '/log', 'w')
+    if not FIELD: print('Only what needs no screen was tried. FIELD=the hidden engine tries the rest')
+    print('All good' if not bad else f'{bad} not good'); return bad > 0
+if __name__ == '__main__': sys.exit(main())

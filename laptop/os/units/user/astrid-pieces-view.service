@@ -1,0 +1,12 @@
+[Unit]
+Description=The cards of the pieces
+PartOf=graphical-session.target
+Requisite=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Slice=session.slice
+# The basic loop draws in the one thread there is: 73 MB for a card, not 93. One pool of memory, not one for each core: 145 MB for ten cards, not 178
+Environment=QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 QSG_RENDER_LOOP=basic MALLOC_CONF=narenas:1
+ExecStart=/usr/bin/qs -n --no-color -p /usr/share/astrid/shell/view.qml
+# The keeper starts it, and it ends by itself a minute after its last card

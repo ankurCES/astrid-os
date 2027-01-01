@@ -1,0 +1,6 @@
+# piece 1
+# says a: to can only be filled in from a Choice or a Field of text, number, date, time or minutes, not from {q}
+root = Card("x", [q, a])
+f = Source("file", {file: "~/a.txt"})
+q = Field("H", "text", f.text)
+a = Link("Go", "https://a.example.org/{q}")

@@ -1,0 +1,358 @@
+#!/usr/bin/python3
+"""Checks the page with a real browser, a made-up passkey and the real door: check-page [--fox] [FOLDER for pictures]. Chrome on a Mac or Linux, or Firefox. It needs ffmpeg and openssl, and nobody sees a window. ONLY=look or ONLY=work does one half, and check-page broken breaks the page that works on purpose, once for each promise.
+Everything around the door is from check-door. The address exists only here: the browser reaches the door through a stand-in for `tailscale serve`, and nothing else in the world."""
+import atexit, base64, contextlib, importlib.machinery, importlib.util, json, os, pathlib, re, shutil, socket, ssl, struct, subprocess as sp, sys, tempfile, threading, time
+sys.dont_write_bytecode = True; HERE = pathlib.Path(__file__).resolve().parent
+def load(n): s = importlib.util.spec_from_loader(n, importlib.machinery.SourceFileLoader(n, str(HERE / n))); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
+d = load('check-door')
+HOST, ok, soon = d.HOST, d.ok, d.soon; TMP = pathlib.Path(tempfile.mkdtemp(prefix='page-', dir='/tmp')); atexit.register(shutil.rmtree, TMP, True)
+
+class Serve:
+    """`tailscale serve`, and a proxy in front of it that knows this one address and no other. `ip` is who calls."""
+    def __init__(s, t, ip):
+        s.t, s.ip, s.on, s.open, s.slow = t, ip, True, set(), 0; c, k = TMP / 'c.pem', TMP / 'k.pem'; run = lambda *a, **q: sp.run([d.OPENSSL, *map(str, a)], check=True, capture_output=True, **q).stdout; s.ca = TMP / 'ca.pem'
+        for out, key, name, more in (s.ca, TMP / 'cak.pem', 'Made up', ['-addext', 'basicConstraints=critical,CA:TRUE']), (c, k, HOST, ['-addext', 'subjectAltName=DNS:' + HOST, '-addext', 'basicConstraints=critical,CA:FALSE', '-CA', s.ca, '-CAkey', TMP / 'cak.pem']): run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', 3, '-keyout', key, '-out', out, '-subj', '/CN=' + name, *more)
+        s.pin = base64.b64encode(run('dgst', '-sha256', '-binary', input=run('pkey', '-pubin', '-outform', 'DER', input=run('x509', '-in', c, '-pubkey', '-noout')))).decode(); s.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); s.tls.load_cert_chain(c, k)
+        s.l = socket.create_server(('127.0.0.1', 0)); s.port = s.l.getsockname()[1]; threading.Thread(target=s.go, daemon=True).start()
+    def go(s):
+        while True: threading.Thread(target=s.one, args=(s.l.accept()[0],), daemon=True).start()
+    def head(s, c):
+        b = b''
+        while not b.endswith(b'\r\n\r\n'):
+            if not (x := c.recv(1)): raise OSError
+            b += x
+        return b.decode('latin1').split('\r\n')
+    def one(s, c):
+        with contextlib.suppress(OSError, ValueError), c:
+            if s.head(c)[0].split()[:2] != ['CONNECT', HOST + ':443'] or not s.on: return c.sendall(b'HTTP/1.1 502 no\r\n\r\n')
+            c.sendall(b'HTTP/1.1 200 ok\r\n\r\n'); c = s.tls.wrap_socket(c, server_side=True); h = s.head(c); keep = [x for x in h[1:] if x and not re.match(r'(?i)(tailscale-|x-forwarded-|host:)', x)]
+            u = socket.socket(socket.AF_UNIX); u.connect(f'{s.t.dir}/run/page.sock'); u.sendall('\r\n'.join([h[0], 'Host: localhost', 'X-Forwarded-Host: ' + HOST, 'X-Forwarded-Proto: https', 'X-Forwarded-For: ' + s.ip, *keep, '', '']).encode()); s.open |= {c, u}
+            def back():
+                with contextlib.suppress(OSError, ValueError):
+                    while b := u.recv(1 << 16): c.sendall(b)
+                with contextlib.suppress(OSError): c.shutdown(2)
+            threading.Thread(target=back, daemon=True).start()
+            while b := c.recv(1 << 16): u.sendall(b)
+            u.close()
+    def cut(s, on=False):
+        s.on = on
+        for c in s.open:
+            with contextlib.suppress(OSError): c.shutdown(2)
+        s.open.clear()
+
+
+# ---- two browsers, one way to use them
+
+SIZES = {'small': (375, 667, 2, 1), 'phone': (393, 852, 3, 1), 'side': (852, 393, 3, 1), 'low': (667, 375, 2, 1), 'tablet': (820, 1180, 2, 1), 'desk': (1440, 900, 1, 0), 'large': (196, 426, 6, 1), 'large-side': (426, 196, 6, 1), 'large-low': (333, 188, 4, 1)}        # width, height, pixels for each, touch. Large: letters twice as big, which is a page on half the screen; the last phone has no notch
+class Chrome:
+    kind = 'chrome'
+    def __init__(b, serve, *more):
+        exe = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' if sys.platform == 'darwin' else next(filter(None, map(shutil.which, ('chromium', 'google-chrome-stable')))); (r1, w1), (r2, w2) = os.pipe(), os.pipe(); b.w, b.r, b.i, b.events, b.buf = w1, r2, 0, [], b''
+        b.p = sp.Popen(['/bin/sh', '-c', f'exec "$@" 3<&{r1} 4>&{w2}', 'sh', exe, '--headless=new', '--remote-debugging-pipe', f'--user-data-dir={tempfile.mkdtemp(dir=TMP)}', f'--proxy-server=http://127.0.0.1:{serve.port}', '--proxy-bypass-list=<-loopback>', f'--ignore-certificate-errors-spki-list={serve.pin}', '--use-mock-keychain', '--password-store=basic', '--no-first-run',
+                         '--disable-sync', '--disable-background-networking', '--disable-component-update', '--mute-audio', '--force-color-profile=srgb', *more, 'about:blank'], pass_fds=(r1, w2), stdout=sp.DEVNULL, stderr=sp.DEVNULL); os.close(r1); os.close(w2); atexit.register(b.p.kill); b.s = None
+        t = next(x['targetId'] for x in b('Target.getTargets')['targetInfos'] if x['type'] == 'page'); b.s = b('Target.attachToTarget', targetId=t, flatten=True)['sessionId']; [b(x + '.enable') for x in ('Page', 'Runtime', 'Log')]; b.dpr, b.shape = 1, None
+    def __call__(b, method, **p):
+        b.i += 1; i = b.i; os.write(b.w, json.dumps({'id': i, 'method': method, 'params': p, **({'sessionId': b.s} if b.s else {})}).encode() + b'\0')
+        while True:
+            while b'\0' not in b.buf:
+                if not (x := os.read(b.r, 1 << 20)): raise EOFError('the browser is gone')
+                b.buf += x
+            m, b.buf = b.buf.split(b'\0', 1); m = json.loads(m)
+            if m.get('id') == i:
+                if 'error' in m: raise RuntimeError(f'{method}: {m["error"]}')
+                return m['result']
+            b.events.append(m)
+    def key(b, there=True):
+        b('WebAuthn.enable'); [b('WebAuthn.removeVirtualAuthenticator', authenticatorId=a) for a in ([b.a] if hasattr(b, 'a') else [])]
+        if there: b.a = b('WebAuthn.addVirtualAuthenticator', options={'protocol': 'ctap2', 'transport': 'internal', 'hasResidentKey': True, 'hasUserVerification': True, 'isUserVerified': True, 'automaticPresenceSimulation': True})['authenticatorId']
+        elif hasattr(b, 'a'): del b.a
+    def finger(b, right):
+        if not right: return b('WebAuthn.setUserVerified', authenticatorId=b.a, isUserVerified=False)
+        c = b('WebAuthn.getCredentials', authenticatorId=b.a)['credentials']; b.key(); [b('WebAuthn.addCredential', authenticatorId=b.a, credential=x) for x in c]        # after three wrong fingers it would not listen any more
+    def go(b, url): b('Page.navigate', url=url)
+    def js(b, code, gesture=True):
+        r = b('Runtime.evaluate', expression=code, awaitPromise=True, returnByValue=True, userGesture=gesture)
+        if 'exceptionDetails' in r: raise RuntimeError(r['exceptionDetails'])
+        return r['result'].get('value')
+    def size(b, w, h, dpr, touch):
+        if b.shape == (w, h, dpr, touch): return
+        b.shape = w, h, dpr, touch; n = 99 if w == 333 else 2 if max(w, h) < 500 else 1; b('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=dpr, mobile=bool(touch)); b('Emulation.setTouchEmulationEnabled', enabled=bool(touch), maxTouchPoints=5); b('Emulation.setSafeAreaInsetsOverride', insets=dict(top=0, bottom=21 // n, left=59 // n, right=59 // n) if touch and w > h else dict(top=59, bottom=34, left=0, right=0) if touch and h > 800 and w < 500 else dict(top=0, bottom=0, left=0, right=0))
+    def picture(b, path): path.write_bytes(base64.b64decode(b('Page.captureScreenshot', format='png')['data']))
+    def mouse(b, kind, x, y, **k): b('Input.dispatchMouseEvent', type=kind, x=x, y=y, **k)
+    def touch(b, kind, *points): b('Input.dispatchTouchEvent', type=kind, touchPoints=[{'x': x, 'y': y, 'id': i} for i, (x, y) in enumerate(points)])
+    def faults(b): return [m['params'] for m in b.events if m['method'] == 'Runtime.exceptionThrown' or m['method'] == 'Log.entryAdded' and m['params']['entry']['level'] == 'error' and m['params']['entry'].get('source') not in ('network',)]
+class Fox:
+    """Marionette. The passkey is one that Firefox brings for such tests."""
+    kind = 'fox'
+    def __init__(b, serve, *more):
+        p = pathlib.Path(tempfile.mkdtemp(dir=TMP)); port = (lambda s: (s.getsockname()[1], s.close())[0])(socket.create_server(('127.0.0.1', 0))); prefs = {'marionette.port': port, 'network.proxy.type': 1, 'network.proxy.ssl': '127.0.0.1', 'network.proxy.ssl_port': serve.port, 'network.proxy.http': '127.0.0.1', 'network.proxy.http_port': serve.port, 'network.proxy.allow_hijacking_localhost': True, 'network.captive-portal-service.enabled': False, 'network.connectivity-service.enabled': False, 'toolkit.telemetry.enabled': False,
+                       'security.webauth.webauthn_enable_softtoken': True, 'security.webauth.webauthn_enable_usbtoken': False, 'browser.shell.checkDefaultBrowser': False, 'datareporting.policy.dataSubmissionEnabled': False, 'browser.aboutwelcome.enabled': False, 'app.normandy.enabled': False, 'media.webrtc.hw.h264.enabled': False, 'ui.systemUsesDarkTheme': 1, 'layout.css.devPixelsPerPx': '2'}; (p / 'user.js').write_text(''.join(f'user_pref({json.dumps(k)}, {json.dumps(v)});\n' for k, v in prefs.items()))
+        sp.run(['certutil', '-N', '-d', f'sql:{p}', '--empty-password'], check=True); sp.run(['certutil', '-A', '-n', 'made-up', '-t', 'C,,', '-d', f'sql:{p}', '-i', str(serve.ca)], check=True); b.p = sp.Popen(['firefox', '--headless', '--marionette', '--no-remote', '--profile', str(p), 'about:blank'], stdout=sp.DEVNULL, stderr=sp.DEVNULL); atexit.register(b.p.kill)
+        for _ in range(120):
+            try: b.s = socket.create_connection(('127.0.0.1', port)); break
+            except OSError: time.sleep(.25)
+        b.buf, b.i, b.shape = b'', 0, None; b.s.settimeout(60); b.read(); b('WebDriver:NewSession'); b.dpr = 1
+    def read(b):
+        while b':' not in b.buf: b.buf += b.s.recv(1 << 16)
+        n, b.buf = b.buf.split(b':', 1); n = int(n)
+        while len(b.buf) < n: b.buf += b.s.recv(1 << 16)
+        m, b.buf = b.buf[:n], b.buf[n:]; return json.loads(m)
+    def __call__(b, method, **p):
+        b.i += 1; m = json.dumps([0, b.i, method, p]).encode(); b.s.sendall(b'%d:' % len(m) + m); _, _, bad, r = b.read()
+        if bad: raise RuntimeError(f'{method}: {bad.get("error")} {bad.get("message")}')
+        return r.get('value', r) if isinstance(r, dict) else r
+    def key(b, there=True):
+        if hasattr(b, 'a'): b('WebAuthn:RemoveVirtualAuthenticator', authenticatorId=b.a); del b.a
+        if there: b.a = b('WebAuthn:AddVirtualAuthenticator', protocol='ctap2_1', transport='internal', hasResidentKey=True, hasUserVerification=True, isUserConsenting=True, isUserVerified=True)
+    def finger(b, right): b('WebAuthn:SetUserVerified', authenticatorId=b.a, isUserVerified=right)
+    fingers = 0
+    def touch(b, kind, *points):
+        """One step for each finger, as WebDriver wants it. What is down stays down until the next step."""
+        n = max(len(points), b.fingers); l = []
+        for i in range(n): at = points[i] if i < len(points) else None; l.append({'type': 'pointer', 'id': f'finger{i}', 'parameters': {'pointerType': 'touch'}, 'actions': ([{'type': 'pointerMove', 'duration': 0, 'x': round(at[0]), 'y': round(at[1])}] if at else []) + ([{'type': 'pointerDown', 'button': 0}] if at and i >= b.fingers else []) + ([{'type': 'pointerUp', 'button': 0}] if not at else [])})
+        b('WebDriver:PerformActions', actions=l); b.fingers = len(points)
+    def go(b, url): b('WebDriver:Navigate', url=url)
+    def js(b, code): return b('WebDriver:ExecuteScript', script=f'return ({code})', args=[]) if not code.startswith('await ') else b('WebDriver:ExecuteAsyncScript', script=f'const done = arguments[arguments.length - 1]; ({code[6:]}).then(done, done)', args=[])
+    def size(b, w, h, dpr, touch):
+        for _ in range(3):
+            i = b.js('[innerWidth, innerHeight]'); o = b('WebDriver:GetWindowRect')
+            if i == [w, h]: return
+            b('WebDriver:SetWindowRect', width=o['width'] + w - i[0], height=o['height'] + h - i[1]); time.sleep(.3)
+    def picture(b, path): path.write_bytes(base64.b64decode(b('WebDriver:TakeScreenshot', full=False)))
+    def faults(b): return []
+
+
+# ---- a made-up laptop with an eye: windows as pictures, made into H.264 by ffmpeg, as large as the page asks for
+
+TEXT = 'The harbor office has moved the ferry to the north pier for the winter. Boats leave at 7:40 AM and every hour until 6:40 PM, and the last one waits for the train. Tickets from last season are good until March. '
+WINDOW = '<body style="margin:0;background:#fff;color:#1c1c22;font:15px/1.5 Georgia,serif;padding:44px 60px;columns:3;column-gap:44px"><h1 style="font:600 46px/1.05 Georgia,serif;column-span:all;margin:0 0 6px">The Harbor Notes</h1><p style="column-span:all;color:#666;border-bottom:1px solid #ccc;padding-bottom:12px">Tuesday, a made-up paper for a made-up town</p>' + ''.join(f'<h3 style="margin:14px 0 2px">{h}</h3><p style="margin:0 0 8px">{TEXT * 2}</p>' for h in ('Ferry moves to the north pier', 'Two new lamps on Mill Lane', 'Bread at the old station', 'Snow plans', 'The choir looks for tenors', 'Lost: one red glove', 'A bench for the hill', 'Tide table', 'Night bus stays', 'Letters')) + '</body>'
+SCREEN = '<body style="margin:0;background:#070709;color:#f2f1ee;font:15px/1.6 monospace"><div style="position:absolute;left:400px;top:90px;width:880px;height:830px;background:#111116;padding:26px;box-sizing:border-box;outline:1px solid #26262f">' + ''.join(f'<div style="color:{c}">{l}</div>' for i in range(9) for c, l in (('#d8b56a', f'~/notes $ sed -n {i + 1}p ferry.txt'), ('#f2f1ee', TEXT[:88]), ('#9b9aa3', TEXT[88:170]))) + '</div><div style="position:absolute;left:60px;top:240px;width:260px;height:420px;background:#fff"></div><div style="position:absolute;left:1360px;top:300px;width:270px;height:360px;background:#1a1a21"></div></body>'
+class Eye:
+    """Does what eye.py does, with pictures from a file."""
+    LIST = [{'id': 7, 'name': 'Firefox', 'flare': 'Writing'}, {'id': 9, 'name': 'Terminal', 'flare': 'Writing'}, {'id': 12, 'name': 'Blender', 'flare': 'Shed'}, {'id': 13, 'name': 'Files', 'flare': 'Shed'}]
+    def __init__(e, t, shots, makes=False): e.t, e.shots, e.on, e.stuck, e.heard, e.guest, e.want, e.sizes, e.made, e.makes, e.engine = t, shots, True, False, [], None, None, [], {}, makes, None; e.c = d.Inside(t, 'astrid-guest'); e.c.say({'do': 'eye'}); e.c.say({'list': e.LIST, 'says': 'Mail, passwords, private pages and the world are never shown here'}); threading.Thread(target=e.go, daemon=True).start()
+    def go(e):
+        while e.on:
+            with contextlib.suppress(OSError): e.c.say({'here': True})
+            m = e.c.line(1)
+            if not m: continue
+            e.heard.append(m); e.guest = m.get('guest', e.guest)
+            if 'hand' in m and e.makes: e.engine = d.Engine(e.t)
+            if 'look' in m:
+                e.want = m['look']; e.sizes.append(m['size'])
+                if m['look'] is not None and not e.stuck: e.sends(e.stream('all' if m['look'] == 'all' else 'one', m['size']))
+    def say(e, **m): e.c.say({'guest': e.guest, **m})
+    def sends(e, l, first=1):
+        for i, f in enumerate(l): b = bytes([first and not i]) + struct.pack('>Q', time.monotonic_ns()) + f; e.c.say({'guest': e.guest, 'picture': len(b)}, b)
+    def stream(e, name, size):
+        w, h = e.shots[name][1:]; k = min(1, *(max(128, a) / b for a, b in zip(size or (w, h), (w, h)))); s = int(w * k) & ~1, int(h * k) & ~1
+        if (name, s) not in e.made:
+            b = sp.run(['ffmpeg', '-v', 'error', '-loop', '1', '-i', str(e.shots[name][0]), '-frames:v', '3', '-vf', f'scale={s[0]}:{s[1]}:flags=area:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-qp', '20', '-bf', '0', '-g', '999', '-x264-params', 'aud=1:colorprim=bt709:transfer=bt709:colormatrix=bt709', '-f', 'h264', '-'], capture_output=True, check=True).stdout; e.made[name, s] = [b'\0\0\0\1\x09' + x for x in b.split(b'\0\0\0\1\x09')[1:]]
+        return e.made[name, s]
+    def stop(e): e.on = False; e.c.close()
+
+
+# ---- what the person does there, and what they see
+
+class Look:
+    def __init__(l, browser, out): l.b, l.out, l.shown = browser, out, []
+    def see(l, words, secs=6): ok(f'"{words}" is there', soon(lambda: words in l.words(), secs), repr(l.words()[:400]))
+    def words(l): return l.b.js("[...document.querySelectorAll('h1,h2,p,button,span,small,b,input')].filter(e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed').filter(e => e.getClientRects().length).map(e => (e.ariaLabel || '') + e.innerText).join('\\n')") or ''
+    def press(l, words): ok(f'the button "{words}"', l.b.js(f"(b => {{ b?.focus(); b?.click(); return !!b }})([...document.querySelectorAll('button')].find(b => b.getClientRects().length && b.textContent.startsWith({json.dumps(words)})))"), repr(l.words()[:300]))
+    def shot(l, name, only=None):
+        """In every size: a picture for people, and what a program can say about it: nothing sticks out, no target is too small or out of reach, no words lie over each other's edge."""
+        for s, m in SIZES.items():
+            if l.out and (not only or s in only):
+                l.b.size(*m); time.sleep(.65); l.b.picture(l.out / f'{name}-{s}-{l.b.kind}.png')
+                bad = l.b.js("""(() => { const bad = [], W = innerWidth, H = innerHeight; if (document.documentElement.scrollWidth > W + 1 || visualViewport.scale < 1) bad.push('wider than the screen')
+                  for (const e of document.querySelectorAll('#says,#figures')) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -1 || r.right > W + 1)) bad.push(`out of the screen: ${e.textContent}`) }
+                  for (const e of document.querySelectorAll('button,input')) { const r = e.getBoundingClientRect(); if (!r.width) continue; if (r.height < 44 || r.width < 44) bad.push(`too small to hit: ${e.textContent} ${r.width}x${r.height}`); if (r.left < -1 || r.right > W + 1) bad.push(`out of the screen: ${e.textContent}`) }
+                  const leave = document.querySelector('#leave').getBoundingClientRect(); if (leave.width && (leave.bottom > H + 1 || leave.top < 0)) bad.push('Leave is out of reach'); const hand = document.querySelector('#hand').getBoundingClientRect(); if (hand.width && hand.top < 0) bad.push('the row is out of reach')
+                  const sign = document.querySelector('nav svg').getBoundingClientRect(); if (sign.width && leave.width && sign.right > leave.left && sign.bottom > leave.top) bad.push('the sign lies over Leave')
+                  const no = document.querySelector('#no').getBoundingClientRect(); if (no.width && no.bottom > H + 1 && H > 200) bad.push('what Astrid asks is out of sight')
+                  for (const e of document.querySelectorAll('h1,p,span,button,#figures')) if (e.getClientRects().length && e.scrollWidth > e.clientWidth + 8 && getComputedStyle(e).textOverflow !== 'ellipsis' && getComputedStyle(e).display !== 'inline') bad.push(`cut: ${e.textContent.slice(0, 40)}`)
+                  const was = [...document.querySelectorAll('*')].map(e => [e, e.scrollTop, e.scrollLeft])
+                  for (const e of document.querySelectorAll('button')) { if (!e.getClientRects().length) continue; e.scrollIntoView({block: 'center', behavior: 'instant'}); const r = e.getBoundingClientRect(); if (r.top < -1 || r.bottom > H + 1) bad.push(`not even with scrolling: ${e.textContent}`) }
+                  for (const [e, y, x] of was) e.scrollTop = y, e.scrollLeft = x
+                  return bad })()"""); ok(f'{name} on {s}', not bad, bad)
+        l.b.size(*SIZES['phone'])
+
+def shoot(b, html, w, h, path): b.size(w, h, 1, 0); b.go('data:text/html;base64,' + base64.b64encode(html.encode()).decode()); time.sleep(.6); b.picture(path); return path, w, h
+
+def enters(b, l, t, device, rights, *others):
+    """Asks for the device whose browser this is, and lets it in."""
+    b.key(); b.go(f'https://{HOST}/'); l.see('not let in yet'); l.press('Ask to be let in'); ok('it asks', soon(lambda: t.who()['asks'], 8), l.words()); q = t.ask({'do': 'asks'}); device.passkey, device.key = q['passkey'], q['key']; t.guests((device, rights | {'since': int(time.time())}), *others); l.see('Show that it is you')
+
+def work(kind, out, page=None):
+    """The other half: a page that works there."""
+    out and out.mkdir(parents=True, exist_ok=True); t = d.Stage(page=page, REST=6000, GONE=2.5, FRESH=4, CALLS=1); serve = Serve(t, '100.64.0.2'); b = kind(serve); a = time.time(); chrome = kind is Chrome
+    shots = {'one': shoot(b, WINDOW, 1600, 1000, TMP / 'one.png'), 'all': shoot(b, SCREEN, 1706, 1066, TMP / 'all.png')}; l = Look(b, out); said = lambda s: print(f'{s}: ok', flush=True); b.size(*SIZES['phone'])
+    phone, pixel, mac = d.Device('phone', '100.64.0.2', 'nPhone22CNTRL'), d.Device('pixel', '100.64.0.8', 'nPixel8CNTRL'), d.Device('studio-mac', '100.64.0.3', 'nMac3333CNTRL'); every = {'ask': True, 'work': True}; rest = (pixel, {'work': True}), (mac, {}); sh = d.Shell(t); eye = Eye(t, shots, True)
+    at = lambda s: b.js(f"(r => r && [r.x, r.y, r.width, r.height])(document.querySelector({json.dumps(s)}).getClientRects()[0])"); drawn = lambda: b.js("document.querySelector('#picture').width") > 100; hand = lambda: b.js("document.querySelector('nav').className")
+    def new():
+        """What the engine heard since the last time, without the time and "still down"."""
+        time.sleep(.12); e = eye.engine; got = e.got(); r = [m for m in got[getattr(e, 'read', 0):] if 'held' not in m]; e.read = len(got); return r
+    def typed(l):
+        s = ''
+        for c in ''.join(m.get('text', '') for m in l): s = s[:-1] if c == '\b' else s + c
+        return s
+    def place(px, py): x, y, w, h = at('#picture'); return [(px - x) / w, (py - y) / h]
+    def near(m, p, far=.004): return 'at' in m and all(abs(a - b) < far for a, b in zip(m['at'], p))
+    def tap(px, py, secs=0): b.touch('touchStart', (px, py)); time.sleep(secs); b.touch('touchEnd')
+    def moves(*lines, steps=10): b.touch('touchStart', *(x[0] for x in lines)); [(b.touch('touchMove', *((p[0] + (q[0] - p[0]) * i / steps, p[1] + (q[1] - p[1]) * i / steps) for p, q in lines)), time.sleep(.016)) for i in range(1, steps + 1)]; b.touch('touchEnd')
+    def same(what, good): got = new(); ok(what, got == good if type(good) is list else good(got), got)
+    z = lambda: at('#picture')[2] / at('#stage')[2]; key = lambda n: [{'key': [n, True]}, {'key': [n, False]}]; click = lambda n: [{'button': [n, True]}, {'button': [n, False]}]; is_click = lambda n, p: lambda g: len(g) == 3 and near(g[0], p) and g[1:] == click(n)
+    def works(name='Firefox'): l.press('You look.'); l.see(f'You work in {name}' if name else 'You work on the whole screen'); new()
+
+    enters(b, l, t, phone, {'ask': True}, *rest); serve.cut(); l.see('The laptop does not answer', 9); serve.on = True; l.see('Show that it is you', 20); ok('when it answers again, the page does not go on saying that it does not', 'does not answer' not in l.words(), l.words())
+    l.press('Look at the laptop'); l.see('Firefox'); l.press('Firefox'); ok('a picture', soon(drawn, 8), l.words()); time.sleep(.5); ok('without the right not a word of it', 'work' not in l.words().lower() and not at('#hand'), l.words()); tap(200, 380); time.sleep(.6); ok('and a tap does nothing', not eye.engine and not hand())
+    l.press('Windows'); l.see('Terminal'); b.js("(window.rows_ = 0, new MutationObserver(() => rows_++).observe(document.querySelector('#list'), {childList: true}), 1)"); t.guests((phone, every), *rest); ok('the eye is asked to call the engine', soon(lambda: eye.engine, 4)); time.sleep(.6); ok('the new right moves no row under a finger', b.js('rows_') == 0, b.js('rows_')); l.press('Firefox'); l.see('You look. Tap to work'); time.sleep(.6); new(); l.shot('40-may-work')
+    x, y, w, h = at('#picture'); X, Y = x + w * .3, y + h * .4; [tap(X, Y) for _ in 'ab']; time.sleep(.7); ok('a double tap enlarges it, and nobody works', z() > 1.5 and not hand() and not new(), (z(), hand())); [tap(X, Y) for _ in 'ab']; time.sleep(.7)
+    tap(X, Y); l.see('You work in Firefox'); chrome and l.see('A tap is a click. Two fingers scroll. Hold for the right button'); same('one tap begins, and is no click', lambda g: g == [{'guest': {'device': phone.id, 'name': 'phone', 'window': 7}}]); ok('the frame is gold', hand() == 'hand works'); b.size(*SIZES['small']); time.sleep(.5); row = b.js("[...document.querySelectorAll('#keys button')].map(e => [e.textContent, e.getBoundingClientRect().top | 0])"); ok('five buttons beside each other', [n for n, _ in row] == ['Ctrl', 'Esc', 'Tab', 'abc', 'Only look'] and len({y for _, y in row}) == 1, row); l.shot('41-works-first', ('phone', 'small', 'side', 'large', 'large-side')); time.sleep(6 if out else 0); l.shot('42-works'); b.size(*SIZES['phone']); time.sleep(.6); new(); said('beginning to work')
+
+    x, y, w, h = at('#picture'); X, Y = x + w * .3, y + h * .4; tap(X, Y); same('a tap is a click where the finger is', is_click(1, place(X, Y))); [tap(X, Y) for _ in 'ab']; same('two taps are two clicks, and enlarge nothing', lambda g: [m for m in g if 'at' not in m] == click(1) * 2 and abs(z() - 1) < .01)
+    b.touch('touchStart', (X, Y)); time.sleep(.65); ok('a ring says that it was long enough', at('#ring')); l.shot('43-ring', ('phone',)) if out else 0; b.touch('touchEnd'); same('and that is the right button', is_click(3, place(X, Y))); ok('no ring any more', not at('#ring'))
+    b.touch('touchStart', (X, Y)); time.sleep(.6); [(b.touch('touchMove', (X + 6 * i, Y + 3 * i)), time.sleep(.016)) for i in range(1, 16)]; time.sleep(.6); held = any('held' in m for m in eye.engine.got()); b.touch('touchEnd'); g = new(); ok('held and moved: it drags', near(g[0], place(X, Y)) and g[1] == {'button': [1, True]} and g[-1] == {'button': [1, False]} and near(g[-2], place(X + 90, Y + 45)) and len(g) > 5 and all('at' in m for m in g[2:-1]), g); ok('and says all the time that it is still down', held)
+    if chrome:
+        b.touch('touchStart', (X, Y)); time.sleep(.6); b.touch('touchMove', (X + 30, Y)); b.touch('touchCancel'); g = new(); ok('taken away by the phone: let go', g[-1] == {'button': [1, False]}, g)
+    way = lambda g: sum(m['wheel'][1] for m in g if 'wheel' in m) * at('#picture')[3]; moves(((150, 420), (150, 360)), ((240, 420), (240, 360))); g = new(); ok('two fingers scroll, and what is under them goes along', g and near(g[0], place(195, 420), .02) and all(set(m) == {'wheel'} for m in g[1:]) and abs(way(g) - 60) < 1 and all(m['wheel'][0] == 0 for m in g[1:]) and abs(z() - 1) < .01, (way(g), g))
+    moves(((180, 420), (90, 420)), ((210, 420), (300, 420))); ok('apart: larger, and nothing goes there', z() > 2 and not new(), z()); was = at('#picture')[:2]; moves(((200, 400), (160, 380))); ok('one finger moves the picture, and nothing goes there', at('#picture')[:2] != was and not new(), at('#picture')); time.sleep(.5); tap(200, 400); same('a tap in the large picture is where the finger is', is_click(1, place(200, 400))); moves(((150, 420), (150, 360)), ((240, 420), (240, 360))); g = new(); ok('two fingers go as far in the large one', abs(way(g) - 60) < 1, (way(g), g)); l.shot('44-large', ('phone', 'side')) if chrome else 0; moves(((90, 420), (190, 420)), ((300, 420), (200, 420))); time.sleep(.5); ok('all of it again', abs(z() - 1) < .02, z()); s = at('#stage'); tap(200, s[1] + 8); same('beside the picture there is nothing to click', []); said('one finger, two fingers')
+
+    l.press('Esc'); same('Esc', key(1)); l.press('Tab'); same('Tab', key(15)); l.press('Ctrl'); pressed = lambda: b.js("document.querySelector('#mod').getAttribute('aria-pressed')"); ok('it stays down, and one sees it', pressed() == 'true' and not new()); l.shot('45-ctrl', ('phone',)); tap(X, Y); same('Ctrl and a click', lambda g: g[0] == {'key': [29, True]} and g[2:4] == click(1) and g[4:] == [{'key': [29, False]}]); ok('for one click', pressed() == 'false'); l.press('Ctrl'); l.press('Ctrl'); l.press('Esc'); same('tapped twice it is off', key(1))
+    l.press('abc'); ok('the field for the phone\'s keyboard', b.js("document.activeElement.id === 'type' && document.querySelector('#abc').getAttribute('aria-pressed') === 'true'"))
+    if chrome: puts = lambda s: b('Input.insertText', text=s); drafts = lambda s: b('Input.imeSetComposition', text=s, selectionStart=len(s), selectionEnd=len(s)); back = lambda n=1: [b.js("document.execCommand('delete')") for _ in range(n)]; swaps = lambda n, s: (b.js(f"(e => (e.setSelectionRange(e.value.length - {n}, e.value.length), 1))(document.querySelector('#type'))"), puts(s))
+    else:
+        field = lambda js: b.js(f"((e, F) => {{ {js}; e.dispatchEvent(new InputEvent('input', {{bubbles: true}})); return 1 }})(document.querySelector('#type'))"); puts = lambda s: field(f"e.value += {json.dumps(s)}"); back = lambda n=1: [field("e.value = e.value.slice(0, -1)") for _ in range(n)]; swaps = lambda n, s: field(f"e.value = e.value.slice(0, -{n}) + {json.dumps(s)}")
+    def knock(words, stays=True):
+        x, y, w, h = b.js(f"(r => [r.x, r.y, r.width, r.height])([...document.querySelectorAll('#keys button')].find(b => b.textContent === {json.dumps(words)}).getBoundingClientRect())")
+        if chrome: tap(x + w / 2, y + h / 2); time.sleep(.1)
+        else: b.js(f"([...document.querySelectorAll('#keys button')].find(b => b.textContent === {json.dumps(words)}).click(), 1)")
+        ok('the phone\'s keyboard ' + ('stays' if stays else 'does not stay') + ' open', (b.js("document.activeElement.id") == 'type') == stays)
+    puts('Hello'); puts(' harbor'); g = new(); ok('swiped words', [m['text'] for m in g] == ['Hello', ' harbor'], g); swaps(6, 'ferry'); g = new(); ok('a correction: only what changed', g == [{'text': '\b' * 6 + 'ferry'}], g)
+    if chrome:
+        for s in 't', 'te', 'teh': drafts(s)
+        puts('the '); g = new(); ok('a word that is corrected while it is written', typed(g) == 'the ' and sum(m['text'].count('\b') for m in g) == 2, g); drafts('nort'); puts('north'); same('what was only a draft before', [{'text': 'nort'}, {'text': 'h'}])
+    back(3); g = new(); ok('Backspace', ''.join(m['text'] for m in g) == '\b' * 3, g); puts('\n'); same('Enter', [{'text': '\n'}]); tap(X, Y); new(); puts('one'); tap(X, Y); puts('two'); ok('after a tap the word before is out of reach', b.js("document.querySelector('#type').value") == ' two'); swaps(3, 'too'); g = new(); ok('a tap between two words: no correction reaches behind it', [m['text'] for m in g if 'text' in m] == ['one', 'two', '\b\boo'], g); tap(X, Y); new(); back(2); same('Backspace where nothing was typed', [{'text': '\b'}] * 2)
+    puts('“It’s” – 7\u202fPM…'); g = new(); ok('plain marks instead of curly ones', typed(g) == '"It\'s" - 7 PM...', g); tap(X, Y); new(); puts('żółw'); l.see("'ż', 'ó' and 'ł' are not on the laptop's keyboard"); same('without what stands on them, if the letter under it is there', [{'text': 'zow'}]); puts(' ż'); l.see("'ż' is not on the laptop's keyboard"); l.shot('46-letter', ('phone',)); swaps(1, 'z 🙂'); l.see("'🙂' is not on the laptop's keyboard"); g = new(); ok('counted right', typed([{'text': 'zow'}] + g) == 'zow z ' and '\b' not in json.dumps(g), g); puts('äß'); same('what the keyboard has it types', [{'text': 'äß'}])
+    knock('Ctrl'); puts('c'); same('Ctrl and a letter', [{'key': [29, True]}, {'text': 'c'}, {'key': [29, False]}]); puts('x'); same('once', [{'text': 'x'}]); knock('Esc'); new(); long = ''.join(chr(97 + i * 7 % 26) for i in range(4000)); puts(long); time.sleep(.3); tap(X, Y); l.see('One moment. The laptop is still typing'); ok('4000 letters, a piece every half second', soon(lambda: sum(len(m.get('text', '')) for m in eye.engine.got()[eye.engine.read:]) >= 4000, 6)); g = new(); ok('all of them, and no click among them', ''.join(m['text'] for m in g) == long and all(len(m['text']) <= 500 for m in g), len(g)); knock('Esc'); new(); puts('y' * 4001); l.see('That is too long to type. Up to 4000 letters at once'); same('nothing of it', []); puts('z'); same('and it goes on', [{'text': 'z'}])
+    if chrome:        # a phone's keyboard makes the page lower, or only what one sees of it. Here the second
+        b.js("(window.up_ = n => { Object.defineProperty(visualViewport, 'height', {configurable: true, get: () => n}); visualViewport.dispatchEvent(new Event('resize')) }, 1)")
+        def opens(n, py):
+            """The keyboard comes, with n points left above it, after a tap at py. The letters keep their size, and one sees where the tap was."""
+            tap(200, py); s = at('#picture'); there = place(200, py)[1]; b.js(f'(up_({n}), 1)'); time.sleep(.4); u, p, k = at('#stage'), at('#picture'), at('#keys'); ok('with the keyboard open the letters keep their size', abs(p[2] - s[2]) < 1, (s, p)); ok('the place of the tap stays in sight', u[1] <= p[1] + p[3] * there <= u[1] + u[3], (u, p, there)); ok('and so does the row', 0 <= k[1] and k[1] + k[3] <= n, k); l.shot('47-keyboard', [k for k, v in SIZES.items() if v == b.shape])
+        moves(((180, 420), (100, 420)), ((210, 420), (290, 420))); time.sleep(.3); s = at('#stage'); opens(510, s[1] + s[3] - 30); b.js('(up_(852), 1)'); time.sleep(.3); ok('closed with the phone\'s own key: the field is closed too', b.js("document.activeElement.id !== 'type'")); moves(((90, 420), (180, 420)), ((300, 420), (210, 420))); time.sleep(.4)
+        b.size(*SIZES['side']); time.sleep(.6); b.js("(up_(393), 1)"); l.press('abc'); opens(200, 360); b.js("(up_(393), delete visualViewport.height, 1)"); b.size(*SIZES['phone']); time.sleep(.6); b.js("(visualViewport.dispatchEvent(new Event('resize')), 1)"); l.press('abc'); time.sleep(.2)
+        b.size(196, 258, 6, 1); time.sleep(.6); ok('with very large letters too one sees what one types', at('#stage')[3] >= 100 and at('#keys'), (at('#stage'), at('#keys'))); b.size(*SIZES['phone']); time.sleep(.6); l.press('abc') if b.js("document.activeElement.id !== 'type'") else 0; new()
+    knock('abc', False); chrome and (b.js("say(`'ż', 'ó' and 'ł' are not on the laptop's keyboard`), clearTimeout(saying), 1"), l.shot('46-letters', ('large', 'large-side')), b.js('hush(), 1')); said('the phone\'s keyboard')
+
+    e = eye.engine
+    for why, words in ('busy', 'Somebody is at the laptop. Your keys wait'), ('question', 'The laptop is asking something. Your keys wait until that is answered there'), ('other', 'Another window is in front there. Tap the picture for Firefox, or look under Windows'), ('private', 'This window is never shown here, so no key goes there'): e.says('waits', why=why); l.see(words); ok('gray', hand() == 'hand waits'); l.shot(f'48-{why}', None if why == 'other' else ('phone', 'large')) if out else 0
+    e.c.say({'refused': 'private', 't': e.t}); time.sleep(.3); ok('what stands there is not said twice', l.words().count('so no key goes there') == 1, l.words()); l.press('abc'); puts('gone'); new(); e.says('works'); l.see('You work in Firefox'); time.sleep(.2); swaps(1, 'back'); g = new(); ok('what was typed meanwhile is not corrected', g == [{'text': 'back'}], g); knock('abc', False)
+    e.c.say({'refused': 'question', 't': e.t}); l.see('This waits at the laptop'); e.says('no'); l.see('The laptop does not take keys right now. You can look'); l.see('You look. Tap to work'); ok('nothing gold', not hand()); time.sleep(.2); works(); l.press('Only look'); l.see('You look.'); same('only look', [{'guest': None}]); works(); l.press('Windows'); same('and the list ends it too', [{'guest': None}]); l.press('Everything'); ok('a picture', soon(drawn, 5)); time.sleep(.4); works(''); ok('Super there', b.js("document.querySelector('#mod').textContent") == 'Super'); l.press('Super'); l.press('Tab'); same('Super+Tab', [{'key': [125, True]}, *key(15), {'key': [125, False]}]); time.sleep(6 if out else 0); l.shot('49-everything', ('phone', 'side', 'desk'))
+    t.ask({'do': 'locks'}, 'astrid-shell'); l.see('The laptop locks in a minute'); tap(X, Y); time.sleep(.2); l.see('The laptop locks in a minute', 1); l.shot('50-locks', ('phone', 'large', 'large-side')); l.press('abc'); puts('ż'); l.see('is not on the laptop'); ok('it comes back', soon(lambda: 'locks in a minute' in l.words(), 8), l.words()); knock('abc', False); l.press('Only look'); said('when the keys wait, and when it ends')
+
+    other = d.Visit(t, pixel.ip); other.proves(pixel); ok('the second phone comes in', other.state('looks')); other.send({'look': 7}); ok('and has a picture', soon(lambda: other.pictures)); eye.guest = next(g['id'] for g in t.who()['who'] if g['device'] == phone.id); other.send({'work': True}); ok('and works', other.until(lambda m: m.get('hands') == 'works'), other.all[-3:]); l.press('You look.'); l.see('pixel is working there right now. You can look'); ok('so this one does not', not hand()); other.close(); time.sleep(.4); new()
+
+    if chrome:        # a real keyboard and mouse
+        l.press('Windows'); l.press('Firefox'); b.size(*SIZES['desk']); ok('a picture', soon(drawn, 5)); time.sleep(.6); x, y, w, h = at('#picture'); X, Y = x + w / 2, y + h / 2; b.mouse('mousePressed', X, Y, button='left', clickCount=1); b.mouse('mouseReleased', X, Y, button='left', clickCount=1); l.see('You work in Firefox'); time.sleep(.3); g = new(); ok('one click begins', [m for m in g if 'button' in m] == [], g)
+        s = time.time(); [(b.mouse('mouseMoved', X + i, Y), time.sleep(.004)) for i in range(100)]; g, s = new(), time.time() - s; ok('it goes along, at most 30 times a second', near(g[-1], place(X + 99, Y)) and 5 < len(g) <= 30 * s + 1, (len(g), s))
+        for n, name in (1, 'left'), (2, 'middle'), (3, 'right'): b.mouse('mousePressed', X, Y, button=name, clickCount=1); b.mouse('mouseReleased', X, Y, button=name, clickCount=1); g = new(); ok(name, [m for m in g if 'button' in m] == click(n) and near(g[0], place(X, Y)), g)
+        b.mouse('mousePressed', X, Y, button='left', clickCount=1); b.mouse('mouseMoved', x - 200, Y, button='left', buttons=1); b.mouse('mouseReleased', x - 200, Y, button='left', clickCount=1); g = new(); ok('dragged over the edge: it stops there and is let go', g[-1] == {'button': [1, False]} and near(g[-2], [0, place(X, Y)[1]]), g); b.mouse('mouseWheel', X, Y, deltaX=0, deltaY=120); g = new(); ok('the wheel', near(g[0], place(X, Y)) and abs(way(g) - 120) < 1, (way(g), g)); b.mouse('mouseWheel', X, Y, deltaX=0, deltaY=-120, modifiers=2); ok('with Ctrl it enlarges', z() > 1.2 and not new(), z()); b.mouse('mouseWheel', X, Y, deltaX=0, deltaY=300, modifiers=2)
+        down = lambda c, k, n, m=0, **q: b('Input.dispatchKeyEvent', type='rawKeyDown', code=c, key=k, windowsVirtualKeyCode=n, modifiers=m, **q); up = lambda c, k, n, m=0: b('Input.dispatchKeyEvent', type='keyUp', code=c, key=k, windowsVirtualKeyCode=n, modifiers=m)
+        new(); down('KeyA', 'q', 65); down('KeyA', 'q', 65, autoRepeat=True); up('KeyA', 'q', 65); same('a key is a place, and it does not repeat itself', key(30)); down('Escape', 'Escape', 27); up('Escape', 'Escape', 27); same('Escape goes to the window', key(1)); down('ControlLeft', 'Control', 17, 2); down('KeyS', 's', 83, 2); up('KeyS', 's', 83, 2); up('ControlLeft', 'Control', 17); same('Ctrl+S', [{'key': [29, True]}, *key(31), {'key': [29, False]}]); down('MetaLeft', 'Meta', 91, 4); down('KeyC', 'c', 67, 4); up('MetaLeft', 'Meta', 91); same('Command+C: a Mac never says that C goes up', [{'key': [125, True]}, *key(46), {'key': [125, False]}]); down('CapsLock', 'CapsLock', 20); up('CapsLock', 'CapsLock', 20); same('not Caps Lock', []); down('Tab', 'Tab', 9); up('Tab', 'Tab', 9); same('Tab', key(15)); down('ArrowLeft', 'ArrowLeft', 37); time.sleep(.6); b.js("(dispatchEvent(new Event('blur')), 1)"); same('another window comes in front here: let go', key(105)); l.shot('51-desk', ('desk',)); b.size(*SIZES['phone']); time.sleep(.4); l.press('Only look'); said('a real keyboard and a mouse')
+
+    # locked, and left open for this device alone
+    sh.stop(); lock = d.Shell(t, 'astrid-lock'); l.see('The laptop is locked'); l.see('It locks 10 minutes after the last key typed there, and shows nothing until somebody unlocks it'); left = d.Left(t, phone, 7, 'Firefox', True); l.see('The laptop is left open for you until'); ok('nothing of the lock any more', 'locked' not in l.words() and '10 minutes' not in l.words(), l.words()); l.shot('52-left-open'); l.press('Look at the laptop'); l.see('Left open for you until', 9); ok('only this window', 'Firefox' in l.words() and not any(w in l.words() for w in ('Everything', 'Terminal', 'Blender', 'Ask Astrid')) and 'Put everybody out' in l.words(), l.words()); l.shot('53-only-one', ('phone', 'small', 'side', 'large')); l.press('Firefox'); ok('a picture', soon(drawn, 6), l.words()); time.sleep(.5); works(); tap(200, 400); same('it works there', lambda g: [m for m in g if 'button' in m] == click(1)); l.shot('54-works-behind', ('phone',)); left.ends(); l.see('The laptop is not left open any more'); l.see('Only somebody at the laptop can leave it open again'); ok('black at once', b.js("document.querySelector('#picture').width") == 1); l.shot('55-over', ('phone', 'large')); time.sleep(.5)
+    left = d.Left(t, phone, 'all', 'the whole screen', False); l.see('The laptop is left open for you until'); l.press('Look at the laptop'); l.see('Windows'); l.press('Windows'); l.see('Everything'); ok('everything, and no Astrid', 'Terminal' in l.words() and 'Ask Astrid' not in l.words(), l.words()); l.press('Everything'); ok('a picture', soon(drawn, 6)); time.sleep(.5); ok('left open to look: no word of working', 'work' not in l.words().lower(), l.words()); left.ends(); l.see('not left open any more'); left = d.Left(t, phone, 7, 'Firefox', True); l.see('left open for you until'); l.press('Look at the laptop'); l.see('Firefox'); eye.c.say({'list': Eye.LIST[1:], 'says': ''}); l.see('The window that was left open is closed'); l.see('The laptop shows nothing until somebody unlocks it'); l.shot('56-closed', ('phone', 'large')); left.ends(); said('left open behind the lock')
+
+    lock.stop(); eye.c.say({'list': Eye.LIST, 'says': ''}); sh = d.Shell(t); time.sleep(.6); l.press('Look again'); l.see('Terminal'); sh.stop(); l.see('Nobody is signed in at the laptop', 9); l.see('It shows nothing until somebody signs in there'); two = b.js("[...document.querySelectorAll('#door h1, #door p')].filter(e => e.getClientRects().length).map(e => e.textContent)"); ok('a sign-out: a line and a smaller one, and not a word of ten minutes', '10 minutes' not in l.words() and any('Nobody is signed in' in s and 'shows nothing' not in s for s in two), two); l.shot('57-signed-out'); said('signed out')
+    ok('no fault in the page', not b.faults(), b.faults()[:3]); eye.stop(); t.close(); print(f'Working is all right in {kind.__name__}, {time.time() - a:.0f} s')
+
+def main(kind, out):
+    out and out.mkdir(parents=True, exist_ok=True); t = d.Stage(None, REST=6000, HELPS=2); t.helps(); serve = Serve(t, '100.64.0.2'); b = kind(serve); a = time.time()
+    shots = {'one': shoot(b, WINDOW, 1600, 1000, TMP / 'one.png'), 'all': shoot(b, SCREEN, 1706, 1066, TMP / 'all.png')}; l = Look(b, out); said = lambda s, a=time.time(): print(f'{s}: ok', flush=True); b.size(*SIZES['phone']); URL = f'https://{HOST}/'
+    phone, mac = d.Device('phone', '100.64.0.2', 'nPhone22CNTRL'), d.Device('studio-mac', '100.64.0.3', 'nMac3333CNTRL'); old = d.Device('old-tablet', '100.64.0.6', 'nOld6666CNTRL')
+
+    b.key(False); b.go(URL); l.see('This device is not let in yet'); l.see('This page never asks for a password'); l.shot('1-ask')
+    b.js("(navigator.credentials.create = async () => { throw new DOMException('', 'NotSupportedError') }, 1)"); l.press('Ask to be let in'); l.see('no way to show that it is you'); l.shot('1-no-passkey', ('phone',))
+    b.go('about:blank'); b.key(); b.go(URL); l.see('not let in yet'); l.press('Ask to be let in'); ok('the request is there', soon(lambda: t.who()['asks'], 8), l.words()); q = t.ask({'do': 'asks'}); l.see('\n'.join(q['digits'])); l.shot('2-figures')
+    t.ask({'do': 'no', 'id': q['id']}); l.see('The laptop said no'); l.shot('3-no', ('phone',)); l.press('Ask to be let in'); ok('asked again', soon(lambda: t.who()['asks'], 8), l.words()); q = t.ask({'do': 'asks'})
+    phone.passkey, phone.key = q['passkey'], q['key']; t.guests((phone, {'counts': False, 'since': int(time.time())})); l.see('Now unlock the laptop'); l.shot('4-unlock')
+    rights = {'ask': True, 'work': True}; t.guests((phone, rights), (mac, {})); l.see('Show that it is you'); l.shot('5-come'); said('asking to be let in, with figures')
+
+    b.finger(False); l.press('Look at the laptop'); ok('without finger or face nobody comes in', soon(lambda: 'Try again' in l.words() or 'Without finger' in l.words(), 125 if kind is Fox else 8) and not t.who()['who'], l.words()); l.shot('6-not-you', ('phone', 'desk')); b.finger(True)
+    l.press('Look at the laptop'); l.see('The laptop shows first'); ok('no row that a locked laptop would take away under the finger', not b.js("document.querySelectorAll('#list .row').length"), l.words()); l.shot('7-waits', ('phone',)); l.see('The laptop cannot show that you are here', 9); ok('at the sign-in it stays like this, so both stand here', all(w in l.words() for w in ('Put everybody out', 'Another device is lost')), l.words()); l.shot('8-not-seen', ('phone',)); b.js("(window.rows_ = [], new MutationObserver(() => rows_.push(document.querySelectorAll('#list .row').length)).observe(document.querySelector('#list'), {childList: true}), 1)"); sh = d.Shell(t); time.sleep(.6); eye = Eye(t, shots); l.see('Firefox'); ok('the rows come once and all together', b.js('rows_') == [len(Eye.LIST) + 3 + 1], b.js('rows_')); l.shot('9-list')
+    l.press('Put everybody out'); eye.c.say({'list': Eye.LIST[:3], 'says': ''}); time.sleep(.4); l.see('Put everybody out?'); l.press('Back'); ok('and the new list is there afterwards', 'Files' not in l.words(), l.words()); eye.c.say({'list': Eye.LIST, 'says': 'Mail, passwords, private pages and the world are never shown here'}); l.see('Files'); said('finger or face, and the list')
+
+    eye.stuck = True; l.press('Firefox'); l.see('on its way'); l.shot('10-comes', ('phone',)); eye.stuck = False; l.press('Windows'); l.press('Firefox'); drawn = lambda: b.js("document.querySelector('#picture').width"); ok('there is a picture', soon(lambda: drawn() > 100, 8), (l.words(), eye.heard[-3:]))
+    seen = b.js("(() => { const c = document.querySelector('#picture'), x = c.getContext('2d').getImageData(4, 4, 1, 1).data; return [x[0], x[1], x[2]] })()"); ok('its colors are right', min(seen) > 250, seen); ok('the laptop says which', t.who()['who'][0]['thing'] == 'Firefox'); time.sleep(6.5 if out else 0); l.shot('11-picture'); kind is Chrome and (b.js("say('Two fingers enlarge it. So does a double tap'), clearTimeout(saying), 1"), l.shot('11-hint', ('phone', 'side', 'large', 'large-side', 'large-low')), b.js("$('#says').textContent = '', 1"))        # scripts in Firefox cannot reach what the page calls its own
+    b.size(*SIZES['phone']); time.sleep(.5); z = lambda: b.js("document.querySelector('#picture').getBoundingClientRect().width / document.querySelector('#stage').clientWidth")
+    if kind is Chrome:
+        eye.sizes.clear(); b.touch('touchStart', (150, 380), (240, 420))
+        for i in range(1, 13): b.touch('touchMove', (150 - 11 * i, 380 - 14 * i), (240 + 11 * i, 420 + 14 * i)); time.sleep(.016)
+        b.touch('touchEnd'); ok('two fingers enlarge it, and more pixels are asked for', soon(lambda: eye.sizes and eye.sizes[-1][0] >= 1600, 3), eye.sizes); ok('and come', soon(lambda: drawn() == 1600, 4), drawn()); ok('each picture is answered', soon(lambda: sum('got' in m for m in eye.heard) >= 6, 3), eye.heard[-4:]); time.sleep(.5); l.shot('12-close', ('phone', 'side')); was = z(); ok('enlarged', was > 2.5, was)
+        b.touch('touchStart', (200, 400)); [b.touch('touchMove', (200 + 4 * i, 400)) for i in range(20)]; b.touch('touchEnd'); edge = b.js("document.querySelector('#picture').getBoundingClientRect().left"); ok('it never leaves its edge behind', edge <= .5, edge)
+        time.sleep(.5)
+        for _ in 1, 2: b.touch('touchStart', (200, 400)); b.touch('touchEnd')
+        ok('a double tap shows all of it again', soon(lambda: abs(z() - 1) < .01, 1), z())
+    b.js("(document.querySelector('#stage').focus(), document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: '+', bubbles: true})), 1)"); ok('+ enlarges it', abs(z() - 1.5) < .01, z()); b.js("(document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: '0', bubbles: true})), 1)")
+    time.sleep(.6); b.js("(window.behind = 9, Object.defineProperty(VideoDecoder.prototype, 'decodeQueueSize', {configurable: true, get: () => window.behind}), 1)"); eye.heard.clear(); eye.sends(eye.stream('one', eye.sizes[-1])); time.sleep(.5); ok('a decoder that is behind: the laptop waits', not any('got' in m for m in eye.heard), eye.heard); b.js('window.behind = 0'); ok('until it is not', soon(lambda: sum('got' in m for m in eye.heard) == 3), eye.heard)
+    l.press('Windows'); ok('no picture is asked for while the list is open', soon(lambda: eye.want is None), eye.want); l.press('Everything'); ok('everything', soon(lambda: drawn() > 100, 5)); time.sleep(6.5 if out else 0); l.shot('13-everything', ('phone', 'side', 'desk')); eye.say(state='waits', says='Somebody at the laptop ended this picture'); l.see('Somebody at the laptop ended this picture'); l.shot('14-none', ('phone', 'side')); said('the picture, enlarged and sharp')
+
+    l.press('Windows'); l.press('Ask Astrid'); b.js("(document.querySelector('#ask').value = 'What came by mail today?', document.querySelector('form').requestSubmit(), 1)"); ok('she hears it', soon(lambda: any(m.get('ask') for m in eye.heard)), eye.heard[-4:]); eye.say(answer='Two letters. Marta asks whether Thursday still suits you, and the', more=True); time.sleep(.2); eye.say(answer='Two letters. Marta asks whether Thursday still suits you, and the ferry office sent the winter times. Shall I answer Marta?', more=False)
+    eye.say(question={'id': 'q1', 'words': 'Put the ferry times into Notes\nPUT Notes/Ferry.md'}); l.see('Astrid asks'); l.shot('15-astrid'); l.press('Yes, it is me'); ok('yes, with finger or face', soon(lambda: any(m.get('yes') == 'q1' for m in eye.heard), 8), l.words()); said('Astrid')
+    l.press('Back'); l.press('Another device is lost'); l.see('studio-mac'); l.shot('16-lost', ('phone',)); l.press('studio-mac'); l.shot('17-sure', ('phone', 'desk')); l.press('Shut out studio-mac'); l.see('does not come in any more'); l.press('Put everybody out'); l.shot('18-everybody'); l.press('Back'); said('what may be needed in a hurry')
+
+    l.press('Firefox'); ok('a picture', soon(lambda: drawn() > 100, 5)); sh.stop(); l.see('The laptop cannot show that you are here', 9); ok('and no picture', drawn() == 1); ok('but it still says of what', 'Firefox' in l.words(), l.words()); eye.stop(); sh = d.Shell(t); ok('it is wanted again', soon((t.dir / 'run/look').exists)); time.sleep(.3); eye = Eye(t, shots); ok('the shell is back with an eye that has just begun, and so is the picture', soon(lambda: drawn() > 100, 5), l.words()); serve.cut(); l.see('The line is gone'); ok('nothing stays on the page', drawn() == 1); l.shot('19-gone'); serve.on = True; l.see('The line is back', 20); l.shot('20-back', ('phone',)); l.press('Look again'); ok('and the same window is there again', soon(lambda: drawn() > 100, 8), l.words())
+    sh.stop(); lock = d.Shell(t, 'astrid-lock'); l.see('The laptop is locked'); l.see('It locks 10 minutes after the last key typed there, and shows nothing until somebody unlocks it'); ok('and no long way round', 'Tailscale' not in l.words(), l.words()); ok('black at once', drawn() == 1)
+    if kind is Chrome: b.js('send({got: 1})'); time.sleep(.3); ok('an answer to a picture that was on its way changes nothing', 'First show' not in l.words(), l.words())        # scripts in Firefox cannot reach the page's own send
+    ok('two quiet rows below "Look again"', b.js("[...document.querySelectorAll('#acts button')].filter(e => e.getClientRects().length).map(e => e.textContent + (e.matches('.calm') ? ' (calm)' : '')).join()") == 'Look again,A device is lost (calm),Put everybody out (calm)'); l.shot('21-locked')
+    # a device is lost now. Without finger or face there is no name, and with it only what puts out
+    t.guests((phone, rights), (mac, {'since': int(time.time())}), (old, {})); time.sleep(.4); away = lambda: [g['does'] for g in t.who()['who'] if g['does'] not in ('puts', 'empties')]; only = lambda *no: ok('nothing to see there', not any(w in l.words() for w in ('Everything', 'Firefox', 'Ask Astrid', 'Back', *no)), l.words())
+    if kind is Chrome: b.finger(False); l.press('A device is lost'); ok('no finger, no name', soon(lambda: 'Try again' in l.words(), 8) and not away() and 'studio-mac' not in l.words(), l.words()); l.shot('21-not-you'); b.finger(True)
+    l.press('A device is lost'); l.see('Which one is lost?'); l.see('studio-mac'); l.see('old-tablet'); only(); ok('it may only put out', away() == ['lists']); l.shot('30-which'); l.press('old-tablet'); l.see('Shut out old-tablet?'); l.see('Take it off the list of machines in your Tailscale account too'); l.shot('31-sure'); l.press('Back'); l.see('Which one is lost?'); only(); l.press('old-tablet'); l.press('Shut out old-tablet'); l.see('Only somebody at the laptop can let it in again'); l.see('old-tablet does not come in any more'); ok('and it is over', not away()); l.shot('32-done')
+    l.press('A device is lost'); l.see('studio-mac'); ok('it stands there no more', 'old-tablet' not in l.words()); shutil.rmtree(t.dir / 'kept'); t.root = 'full'; l.press('studio-mac'); l.press('Shut out studio-mac'); l.see('studio-mac may still come in'); l.see('Take it off the list of machines'); l.shot('33-full'); (t.dir / 'kept').mkdir(); t.root = None; t.guests((phone, rights)); time.sleep(.4)
+    l.press('A device is lost'); l.see('No other device is let in'); only(); l.shot('34-no-other'); l.press('Leave'); l.see('You have left')
+    if kind is Chrome: l.press('Put everybody out'); l.see('Put everybody out?'); b.js("(Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}), document.dispatchEvent(new Event('visibilitychange')), 1)"); ok('out of sight: over', soon(lambda: not away(), 1)); b.js("(delete document.hidden, document.dispatchEvent(new Event('visibilitychange')), 1)"); l.see('You have left')
+    l.press('Put everybody out'); l.see('Nobody gets in again until somebody at the laptop says so'); only(); l.shot('35-everybody'); l.press('Put everybody out'); l.see('One moment', 1); l.see('Devices can still come in'); l.shot('36-not-out', ('phone', 'large')); l.press('Put everybody out'); l.see('Every device'); l.press('Put everybody out'); ok('root hears it', soon(lambda: len(list((t.dir / 'out').iterdir())) == 2)); (t.dir / 'nobody').write_text('x'); l.see('Everybody is out'); (t.dir / 'nobody').unlink(); said('a device is lost while the laptop is locked')
+    lock.stop(); time.sleep(.6); sh = d.Shell(t); eye.stop(); l.press('Look again'); l.see('The laptop shows first'); l.see('Put everybody out', 6); ok('also when the laptop has no list to show', 'Firefox' not in l.words(), l.words()); eye = Eye(t, shots); l.see('Firefox'); l.press('Firefox'); l.see('Windows'); t.ask({'do': 'end', 'id': 'all'}); l.see('Somebody at the laptop put you out'); ok('the rows are for a locked laptop', 'A device is lost' not in l.words(), l.words()); l.see('To look again, show that it is you'); l.shot('22-out', ('phone', 'side')); l.press('Look again'); l.see('Windows'); l.press('Leave'); l.see('You have left'); l.shot('23-left', ('phone', 'desk')); said('every way out')
+
+    for ip, words, name in ('100.64.0.4', 'belongs to another Tailscale account', '24-not-yours'), ('100.64.0.1', 'This is the laptop itself', '25-itself'): serve.ip = ip; b.go('about:blank'); b.go(URL); l.see(words); l.shot(name, ('phone', 'desk'))
+    serve.ip = '100.64.0.5'; b.go('about:blank'); b.go(URL); ok('a machine without an account gets a sentence and no page', 'belongs to no account' in b.js('document.body.innerText')); serve.ip = '100.64.0.2'; said('who does not come in')
+    if kind is Chrome:
+        i = b('Page.addScriptToEvaluateOnNewDocument', source='delete window.PublicKeyCredential; delete window.VideoDecoder')['identifier']; t.guests((mac, {})); b.go('about:blank'); b.go(URL); l.see('This browser cannot do it'); l.shot('26-cannot', ('phone',)); b('Page.removeScriptToEvaluateOnNewDocument', identifier=i)
+        i = b('Page.addScriptToEvaluateOnNewDocument', source='delete window.VideoDecoder')['identifier']; b.go('about:blank'); b.go(URL); l.see('It has no way to show the picture'); ok('so nobody lets it in for nothing', 'Ask to be let in' not in l.words(), l.words()); l.shot('26-no-pictures', ('phone',)); b('Page.removeScriptToEvaluateOnNewDocument', identifier=i)
+        i = b('Page.addScriptToEvaluateOnNewDocument', source='delete window.VideoDecoder')['identifier']; t.guests((phone, rights)); b.go('about:blank'); b.go(URL); l.see('Show that it is you'); l.press('Look at the laptop'); l.see('No pictures here'); l.shot('27-no-pictures', ('phone',)); b('Page.removeScriptToEvaluateOnNewDocument', identifier=i); b.js("send({leave: true}), 1")
+    (t.dir / 'nobody').write_text('x'); b.go('about:blank'); b.go(URL); l.see('Nobody gets in until'); l.shot('28-nobody', ('phone',)); (t.dir / 'nobody').unlink(); said('what a browser cannot do')
+    if kind is Chrome:        # put out for good while the finger is asked for: then it only asks to be let in, and that question outlives a dark screen
+        lock = d.Shell(t, 'astrid-lock'); t.guests((phone, rights), (mac, {})); b.go('about:blank'); b.go(URL); l.see('Show that it is you'); l.press('Look at the laptop'); l.see('The laptop is locked'); b.js("(window.real = navigator.credentials.get.bind(navigator.credentials), navigator.credentials.get = async o => { const c = await real(o); await new Promise(r => setTimeout(r, 1000)); return c }, 1)")
+        l.press('A device is lost'); time.sleep(.3); t.guests((mac, {})); l.see('not let in yet'); time.sleep(1.2); l.press('Ask to be let in'); ok('it asks', soon(lambda: t.who()['asks'], 8), l.words()); b.js("(Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}), document.dispatchEvent(new Event('visibilitychange')), 1)"); time.sleep(.6); ok('and still does when the screen went dark', t.who()['asks'], l.words()); b.js("(delete document.hidden, document.dispatchEvent(new Event('visibilitychange')), 1)")
+        # pressed, and gone in the same moment: what was done is said, and no other name
+        q = t.ask({'do': 'asks'}); phone.passkey, phone.key = q['passkey'], q['key']; t.guests((phone, rights | {'since': int(time.time())}), (mac, {}), (old, {'since': int(time.time()) + 1})); l.see('Show that it is you'); l.press('Look at the laptop'); l.see('The laptop is locked'); l.press('A device is lost'); l.see('Which one is lost?', 9); l.press('old-tablet'); b.js("([...document.querySelectorAll('button')].find(b => b.textContent === 'Shut out old-tablet').click(), document.querySelector('#leave').click(), 1)"); l.see('You have left'); l.see('old-tablet does not come in any more'); ok('and no name of another one', 'studio-mac' not in b.js('document.body.innerText'), l.words()); l.shot('37-left-at-once', ('phone', 'large')); lock.stop(); said('put out, dark or gone in the wrong moment')
+    ok('no fault in the page', not b.faults(), b.faults()[:3])
+    if kind is Chrome: delay = load('check-delay'); delay.T = TMP / 'delay'; delay.T.mkdir(); delay.PROC = delay.T; delay.changes(HOST, 0, 1); b.go('data:text/html;base64,' + base64.b64encode((delay.T / 'page.html').read_bytes()).decode()); time.sleep(.6); ok('check-delay finds in the page what it uses there', b.js('[see, list, first, canvas, ctx, say, send, sheet, row, rule, bar, measure, drawn].every(x => x !== undefined)')); said('check-delay')
+    sh.stop(); eye.stop(); print(f'The page is all right in {kind.__name__}, {time.time() - a:.0f} s'); t.close()
+BREAKS = [('sends the whole field', 'while (same < now.length && now[same] === sent[same]) same++', ''), ('offers working without the right', "!hand && !may.includes('work')", 'false'), ('begins at the first of two taps', 'starts = setTimeout(begin, 320)', 'begin()'), ('clicks beside the finger', 'const spot = (px, py, any) => { const r = stage.getBoundingClientRect(), s = fit() * zoom', 'const spot = (px, py, any) => { const r = stage.getBoundingClientRect(), s = fit()'), ('has no right button', "way === 'tap' ? 1 : 3", '1'),
+          ('clicks beside the picture', 'if (!p || busy()) return; with_', 'if (busy()) return; with_'), ('scrolls with one finger', "clearTimeout(held); way = 'pan'", "clearTimeout(held); way = 'scroll'; aim = spot(...from)"), ('cannot scroll', "way = go > apart ? 'scroll' : 'zoom'", "way = 'zoom'"), ('loses the first step of two fingers', '[ax, ay] = from', ''), ('scrolls less far in a large picture', 'dy / canvas.height / s', 'dy / canvas.height / fit()'), ('does not say that it still holds', 'send({held: true})', '0'), ('holds Ctrl for ever', "f(); if (n) press('key', n, false)", 'f()'), ('forgets Backspace in an empty field', 'Array(back ? 1 : gone)', 'Array(gone)'),
+          ('corrects behind a tap', "press('button', n, false) }); tapped = p; fresh() }", "press('button', n, false) }); tapped = p }"), ('corrects what never arrived', 'stick(false); fresh() }', 'stick(false) }'), ('says nothing of a letter that is missing', 'if (new_.length) say(', 'if (false) say('), ('pastes all at once', 'l.splice(0, 500)', 'l.splice(0, 9999)'), ('clicks into a long text', 'if (!p || busy()) return; with_', 'if (!p) return; with_'), ('pastes without an end', 'more.length > MOST', 'false'), ('leaves out a letter with something on it', 'if (bare.every(has)) now.push(...bare)', ''), ('hides what is typed with very large letters', '#only,#back,#leave{display:none}', ''), ('says the same twice', ' && m.says !== doing', ''), ('leaves curly marks', 'for (const [a, b] of PLAIN) v = v.replace(a, b)', ''),
+          ('loses the tap under the keyboard', 'if (tapped) {', 'if (false) {'), ('has small letters above the keyboard', 'zoom = Math.min(12, Math.max(1, wide / canvas.width / fit())); const s', 'const s'), ('closes the keyboard with its buttons', "$('#hand').onmousedown = e => e.preventDefault()", ''), ('holds a key when it is not in front', "addEventListener('blur', lift)", ''), ('repeats a key by itself', 'if (e.repeat || queue.length) return', 'if (queue.length) return'), ('holds C on a Mac', 'if (e.metaKey && !/^', 'if (false && !/^'),
+          ('goes on saying that the laptop does not answer', 'door(...why || [', 'door(...why ||= ['),
+          ('forgets that it locks', "$('#says').textContent = stays ? MINUTE : ''", "$('#says').textContent = ''"), ('goes on about the lock', 'if (m.open) { why = null; if (closed) target = null }', ''), ('offers everything where one window was left open', '...can && every ?', '...can ?'), ('says ten minutes after a sign-out', "why = s === 'left' ?", "why = s === 'locked' ? [says, 'It locks 10 minutes after the last key typed there, and shows nothing until somebody unlocks it.'] : s === 'left' ?")]
+def broken():
+    """Each in a program of its own, some at a time: whether the check finds it."""
+    from concurrent.futures import ThreadPoolExecutor as Pool
+    def one(i): return sp.run([sys.executable, '-B', __file__, f'broken={i}'], capture_output=True, text=True).stdout.strip().splitlines()[-1:]
+    with Pool(int(os.environ.get('AT_ONCE', 4))) as p:
+        bad = 0
+        for (what, *_), r in zip(BREAKS, p.map(one, range(len(BREAKS)))): found = r and r[0].startswith('found'); bad += not found; print(f'A page that {what}: {r[0][:150] if found else "NOT FOUND"}', flush=True)
+    sys.exit(bool(bad))
+if __name__ == '__main__' and sys.argv[1:] == ['broken']: broken()
+elif __name__ == '__main__' and sys.argv[1:] and sys.argv[1].startswith('broken='):
+    what, was, now = BREAKS[int(sys.argv[1][7:])]; page = (HERE / 'page.html').read_text(); assert page.count(was) == 1, was
+    try: work(Chrome, None, page.replace(was, now)); print('all right')
+    except Exception as e: print('found:', f'{type(e).__name__} ' * (type(e) is not d.Wrong) + str(e)[:140].replace('\n', ' '))
+elif __name__ == '__main__':
+    more = [a for a in sys.argv[1:] if a != '--fox']
+    kind, out = Fox if '--fox' in sys.argv else Chrome, pathlib.Path(more[0]) if more else None
+    try: [f(kind, out) for name, f in (('look', main), ('work', work)) if os.environ.get('ONLY', name) == name]
+    except d.Wrong as e: sys.exit(f'WRONG: {e}')

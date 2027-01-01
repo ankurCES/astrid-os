@@ -1,0 +1,10 @@
+#!/bin/bash
+# Puts together what os/install needs, in the empty folder given: the desktop, its window engine, its fonts, the installer for laptop/test.sh and, with CORE=folder of the assistant, the assistant. Needs uv for that
+set -euo pipefail; T=$(cd "${1:?A folder, please}" && pwd); cd "$(dirname "$0")"
+[ -s out/niri.pkg.tar.zst ] || { echo "The desktop's window engine is missing: $PWD/out/niri.pkg.tar.zst
+sudo laptop/field/build.sh makes it in about 3 minutes, on a Linux computer with Docker or Podman. A Mac cannot: build it on the laptop, then bring the file here" >&2; exit 1; }
+cp -r os out/niri.pkg.tar.zst "$T/"; if [ -s out/ggml-base.en-q5_1.bin ]; then cp out/ggml-base.en-q5_1.bin "$T/"; else echo "Without speech: ggml-base.en-q5_1.bin from huggingface.co/ggerganov/whisper.cpp belongs into $PWD/out" >&2; fi
+mkdir "$T/fonts"; cp ../deck/fonts/{SchibstedGrotesk,JetBrainsMono-Regular}.ttf "$T/fonts/"; cp iso/airootfs/usr/local/bin/astrid-install "$T/"; find "$T" \( -name .DS_Store -o -name __pycache__ \) -prune -exec rm -rf {} +
+[ -n "${CORE:-}" ] || exit 0
+mkdir "$T/src" "$T/core"; (cd "$CORE"; { git ls-files -z; git ls-files -zo --exclude-standard src; } | COPYFILE_DISABLE=1 tar --null -T - -cf -) | tar -x -C "$T/src"  # as it stands in the folder, also what is not committed yet
+(cd "$T/src" && uv build -q --wheel -o "$T/core" && uv export -q --frozen --no-emit-project --no-dev --prune pyqt6 --prune pyqt6-webengine -o "$T/core/requirements.txt" >/dev/null); rm -rf "$T/src" "$T/core/.gitignore"

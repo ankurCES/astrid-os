@@ -1,0 +1,44 @@
+# Made by pieces/teach from pieces/table.txt: what a local model may write into a piece
+root ::= "root = " (Card | Box) "\n" (name " = " (part | source | keep | do | value) "\n")* ("--- " name "\n" [^\x00]*)?
+part ::= Row | Text | Stat | State | Progress | Trend | Chart | Table | Lines | Picture | Map | Camera | Time | Link | Button | Field | Choice | Slider | List | Timer | Hours | Alert
+Card ::= "Card(" text ", " names ")"
+Row ::= "Row(" names ")"
+Text ::= "Text(" text ")"
+Stat ::= "Stat(" text ", " value (", " value)? ")"
+State ::= "State(" text ", " value (", " text (", " text)?)? ")"
+Progress ::= "Progress(" text ", " value ", " value ")"
+Trend ::= "Trend(" text ", " value (", " value)? ")"
+Chart ::= "Chart(" value ", " text ", " text (", " ("\"bars\"" | "\"columns\"" | "\"line\"") (", " ("\"thin\"" | "\"normal\"" | "\"thick\""))?)? ")"
+Table ::= "Table(" value ", " texts (", " do)? ")"
+Lines ::= "Lines(" value ")"
+Picture ::= "Picture(" value ")"
+Map ::= "Map(" value (", " text)? ")"
+Camera ::= "Camera(" text (", " value)? ")"
+Time ::= "Time(" text ", " value (", " ("\"left\"" | "\"gone\"" | "\"clock\"" | "\"date\""))? ")"
+Link ::= "Link(" text ", " value ")"
+Button ::= "Button(" text ", " do ")"
+Field ::= "Field(" text ", " ("\"text\"" | "\"number\"" | "\"money\"" | "\"date\"" | "\"time\"" | "\"minutes\"" | "\"file\"" | "\"folder\"" | "\"place\"" | "\"site\"") (", " value)? ")"
+Choice ::= "Choice(" text ", " texts (", " value (", " do)?)? ")"
+Slider ::= "Slider(" text ", " value ", " value ", " value (", " do)? ")"
+List ::= "List(" text (", " texts)? ")"
+Timer ::= "Timer(" text ", " value ")"
+Hours ::= "Hours(" text ")"
+Alert ::= "Alert(" text ", " value ", " ("\"below\"" | "\"above\"" | "\"equal\"") ", " value ")"
+Box ::= "Box(" text (", " object (", " does)?)? ")"
+source ::= "Source(\"time\"" (", " ("{" ("zone: " value) (", " ("zone: " value))* "}" | "{}") (", " number)?)? ")" | "Source(\"battery\"" (", " "{}" (", " number)?)? ")" | "Source(\"cpu\"" (", " "{}" (", " number)?)? ")" | "Source(\"memory\"" (", " "{}" (", " number)?)? ")" | "Source(\"graphics\"" (", " "{}" (", " number)?)? ")" | "Source(\"disk\"" (", " ("{" ("folder: " value) (", " ("folder: " value))* "}" | "{}") (", " number)?)? ")" | "Source(\"net\"" (", " ("{" ("device: " value) (", " ("device: " value))* "}" | "{}") (", " number)?)? ")" | "Source(\"programs\"" ", " "{" ("by: " ("\"cpu\"" | "\"memory\"" | "\"net\"" | name) | "top: " value) (", " ("by: " ("\"cpu\"" | "\"memory\"" | "\"net\"" | name) | "top: " value))* "}" (", " number)? ")" | "Source(\"reach\"" ", " "{" ("host: " value) (", " ("host: " value))* "}" (", " number)? ")" | "Source(\"wifi\"" (", " "{}" (", " number)?)? ")" | "Source(\"bluetooth\"" (", " "{}" (", " number)?)? ")" | "Source(\"sound\"" (", " "{}" (", " number)?)? ")" | "Source(\"media\"" (", " "{}" (", " number)?)? ")" | "Source(\"files\"" ", " "{" ("in: " value | "kind: " ("\"any\"" | "\"picture\"" | "\"video\"" | "\"sound\"" | "\"text\"" | "\"unfinished\"" | name) | "sort: " ("\"new\"" | "\"large\"" | "\"name\"" | name) | "top: " value) (", " ("in: " value | "kind: " ("\"any\"" | "\"picture\"" | "\"video\"" | "\"sound\"" | "\"text\"" | "\"unfinished\"" | name) | "sort: " ("\"new\"" | "\"large\"" | "\"name\"" | name) | "top: " value))* "}" (", " number)? ")" | "Source(\"file\"" ", " "{" ("file: " value) (", " ("file: " value))* "}" (", " number)? ")" | "Source(\"table\"" ", " "{" ("file: " value) (", " ("file: " value))* "}" (", " number)? ")" | "Source(\"git\"" ", " "{" ("folder: " value) (", " ("folder: " value))* "}" (", " number)? ")" | "Source(\"service\"" ", " "{" ("name: " value) (", " ("name: " value))* "}" (", " number)? ")" | "Source(\"log\"" ", " "{" ("service: " value | "lines: " value) (", " ("service: " value | "lines: " value))* "}" (", " number)? ")" | "Source(\"job\"" ", " "{" ("program: " value) (", " ("program: " value))* "}" (", " number)? ")" | "Source(\"weather\"" (", " ("{" ("place: " value | "at: " value) (", " ("place: " value | "at: " value))* "}" | "{}") (", " number)?)? ")" | "Source(\"mail\"" (", " ("{" ("top: " value) (", " ("top: " value))* "}" | "{}") (", " number)?)? ")" | "Source(\"dates\"" (", " "{}" (", " number)?)? ")" | "Source(\"web\"" ", " "{" ("address: " value | "pick: " value) (", " ("address: " value | "pick: " value))* "}" (", " number)? ")" | "Source(\"serial\"" ", " "{" ("device: " value | "speed: " value) (", " ("device: " value | "speed: " value))* "}" (", " number)? ")" | "Source(\"devices\"" (", " "{}" (", " number)?)? ")" | "Source(\"here\"" (", " "{}" (", " number)?)? ")" | "Source(\"heard\"" ", " "{" ("what: " ("\"drives\"" | "\"photos\"" | "\"loud\"" | "\"networks\"" | name) | "since: " value | "top: " value) (", " ("what: " ("\"drives\"" | "\"photos\"" | "\"loud\"" | "\"networks\"" | name) | "since: " value | "top: " value))* "}" (", " number)? ")" | "Source(\"own\"" ", " "{" ("name: " value) (", " ("name: " value))* "}" (", " number)? ")"
+do ::= "Do(\"piece.open\"" ", " "{" ("name: " value) (", " ("name: " value))* "}"  ")" | "Do(\"web.open\"" ", " "{" ("link: " value) (", " ("link: " value))* "}"  ")" | "Do(\"file.open\"" ", " "{" ("file: " value) (", " ("file: " value))* "}"  ")" | "Do(\"program.open\"" ", " "{" ("name: " value) (", " ("name: " value))* "}"  ")" | "Do(\"copy\"" ", " "{" ("value: " value) (", " ("value: " value))* "}"  ")" | "Do(\"ask\"" ", " "{" ("words: " value) (", " ("words: " value))* "}"  ")" | "Do(\"media.play\"" (", " "{}" )? ")" | "Do(\"media.next\"" (", " "{}" )? ")" | "Do(\"media.back\"" (", " "{}" )? ")" | "Do(\"sound.volume\"" ", " "{" ("to: " value) (", " ("to: " value))* "}"  ")" | "Do(\"screen.light\"" ", " "{" ("to: " value) (", " ("to: " value))* "}"  ")" | "Do(\"power.mode\"" ", " "{" ("to: " value) (", " ("to: " value))* "}"  ")" | "Do(\"timer.start\"" ", " "{" ("timer: " value) (", " ("timer: " value))* "}"  ")" | "Do(\"timer.stop\"" ", " "{" ("timer: " value) (", " ("timer: " value))* "}"  ")" | "Do(\"list.add\"" ", " "{" ("list: " value | "words: " value) (", " ("list: " value | "words: " value))* "}"  ")" | "Do(\"keep.add\"" ", " "{" ("keep: " value | "row: " value) (", " ("keep: " value | "row: " value))* "}"  ")" | "Do(\"world.show\"" ", " "{" ("at: " value) (", " ("at: " value))* "}"  ")" | "Do(\"file.copy\"" ", " "{" ("files: " value | "to: " value) (", " ("files: " value | "to: " value))* "}"  ")" | "Do(\"file.trash\"" ", " "{" ("file: " value) (", " ("file: " value))* "}"  ")" | "Do(\"pictures.copy\"" ", " "{" ("files: " value | "side: " value | "name: " ("\"date\"" | "\"same\"" | name)) (", " ("files: " value | "side: " value | "name: " ("\"date\"" | "\"same\"" | name)))* "}"  ")" | "Do(\"picture.save\"" ", " "{" ("name: " value) (", " ("name: " value))* "}"  ")" | "Do(\"table.save\"" ", " "{" ("rows: " value | "name: " value) (", " ("rows: " value | "name: " value))* "}"  ")" | "Do(\"list.clear\"" ", " "{" ("list: " value) (", " ("list: " value))* "}"  ")" | "Do(\"keep.remove\"" ", " "{" ("keep: " value | "row: " value) (", " ("keep: " value | "row: " value))* "}"  ")" | "Do(\"program.end\"" ", " "{" ("process: " value) (", " ("process: " value))* "}"  ")" | "Do(\"service.restart\"" ", " "{" ("name: " value) (", " ("name: " value))* "}"  ")" | "Do(\"system.install\"" ", " "{" ("names: " value) (", " ("names: " value))* "}"  ")" | "Do(\"system.remove\"" ", " "{" ("names: " value) (", " ("names: " value))* "}"  ")" | "Do(\"system.update\"" (", " "{}" )? ")" | "Do(\"system.service\"" ", " "{" ("name: " value | "verb: " value) (", " ("name: " value | "verb: " value))* "}"  ")"
+does ::= "{" name ": " do (", " name ": " do)* "}"
+keep ::= "Keep({" name ": " kind (", " name ": " kind)* "})"
+kind ::= ("\"text\"" | "\"number\"" | "\"money\"" | "\"time\"")
+names ::= "[" (item (", " item)*)? "]"
+item ::= name | part
+texts ::= "[" (text (", " text)*)? "]"
+value ::= test (" ? " value " : " value)?
+test ::= atom ((" + " | " - " | " * " | " / " | " > " | " < " | " >= " | " <= " | " == " | " != " | " and " | " or ") atom)*
+atom ::= number | text | "true" | "false" | "null" | "-" atom | "not " atom | "(" value ")" | sum | list | object | name ("." name)*
+sum ::= ("@Sum(" | "@Avg(" | "@Min(" | "@Max(" | "@First(" | "@Last(" | "@Today(") value ", " text ")" | "@Count(" value ")" | "@Round(" value (", " number)? ")"
+list ::= "[" (value (", " value)*)? "]"
+object ::= "{" (name ": " value (", " name ": " value)*)? "}"
+name ::= [A-Za-z_] [A-Za-z0-9_]*
+number ::= [0-9]+ ("." [0-9]+)?
+text ::= "\"" ([^"\\\n] | "\\" ["\\n])* "\""

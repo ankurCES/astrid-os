@@ -1,0 +1,5 @@
+# piece 1
+# says n: by has to be one of "cpu", "memory", "net"
+root = Card("x", [a])
+n = Source("programs", {by: "disk"})
+a = Table(n.rows, ["name"])

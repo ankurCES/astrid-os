@@ -1,0 +1,5 @@
+# piece 1
+# says a: to has to name its host in full
+root = Card("x", [q, a])
+q = Field("H", "text")
+a = Link("t", "https://example.org{q}/x")

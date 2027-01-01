@@ -1,0 +1,5 @@
+# piece 1
+# says a: only root is a Card
+root = Card("x", [a])
+a = Card("y", [b])
+b = Text("x")

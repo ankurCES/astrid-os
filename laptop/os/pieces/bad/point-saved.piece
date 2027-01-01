@@ -1,0 +1,5 @@
+# piece 1
+# says a: rows holds a point, which can only be drawn or opened in the world
+root = Card("x", [a])
+d = Source("devices")
+a = Button("Save", Do("table.save", {rows: d.rows, name: "Mine"}))

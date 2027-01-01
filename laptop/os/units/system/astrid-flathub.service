@@ -1,0 +1,13 @@
+[Unit]
+Description=Flathub, the second source for programs
+# Once on each computer, and without a network: only its address and its key are put down
+ConditionPathExists=!/var/lib/flatpak/repo/config
+ConditionPathExists=/usr/share/flatpak/remotes.d/flathub.flatpakrepo
+RequiresMountsFor=/var/lib/flatpak
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flatpak remote-add --system --if-not-exists flathub /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+# piece 1
+root = Card("Ride home at five", [fine, now, rain])
+w = Source("weather", {at: "17:00"}, 1800)
+fine = State("At five", w.rain < 40 and w.wind < 20, "Fine to ride", "Better not")
+now = Row([a, b, c])
+a = Stat("Temperature", w.temperature)
+b = Stat("Rain", w.rain)
+c = Stat("Wind", w.wind)
+rain = Chart(w.rows, "when", "rain", "columns")

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sheet
+Comment=Mail, files, notes and code
+Exec=/usr/bin/sheet back %U
+Icon=text-x-generic
+StartupWMClass=astrid-sheet
+NoDisplay=true
+MimeType=inode/directory;text/plain;text/markdown;text/csv;text/x-log;text/x-patch;text/x-python;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/rust;text/x-go;text/x-java;text/x-lua;text/x-qml;text/x-makefile;text/x-cmake;text/x-tex;text/css;text/javascript;application/json;application/toml;application/yaml;application/xml;application/sql;text/x-shellscript;application/x-ruby;application/x-perl;application/x-php;x-scheme-handler/mailto;

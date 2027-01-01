@@ -1,0 +1,5 @@
+# piece 1
+# says a: it is cut off in the middle
+root = Card("x", [a])
+w = Source("weather")
+a = State("x", w.rain < 4

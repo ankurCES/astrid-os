@@ -1,0 +1,4 @@
+# piece 1
+# says constructor: choose another name than constructor
+root = Card("x", [constructor])
+constructor = Text("x")

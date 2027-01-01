@@ -1,0 +1,39 @@
+[Unit]
+Description=Keeps the mail and lets letters go out
+Requires=astrid-mail.socket
+
+[Service]
+# A user of its own: no program of the person can read the password, the mails or the letters. The folder lies below /home, as going back to an older state of the system turns /var back
+User=astrid-mail
+ExecStart=/usr/bin/python3 -I /usr/share/astrid/mail/maild.py
+Environment=LC_ALL=C.UTF-8
+UMask=0077
+Restart=on-failure
+RestartSec=5
+# A letter with 25 MB of files needs room for a moment
+MemoryMax=400M
+# What was in its memory never becomes a file
+LimitCORE=0
+ProtectHome=tmpfs
+BindPaths=/home/.astrid-mail
+# Not ProtectProc or PrivateUsers: it tells by /proc and the user's number who asks
+ProtectSystem=strict
+PrivateTmp=disconnected
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SocketBindDeny=any
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

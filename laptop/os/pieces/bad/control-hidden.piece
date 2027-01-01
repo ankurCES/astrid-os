@@ -1,0 +1,5 @@
+# piece 1
+# says s: it is used but does not stand in the card, so nobody sees it
+root = Card("x", [a])
+s = Field("Speed", "number", 84)
+a = Stat("Down", s)

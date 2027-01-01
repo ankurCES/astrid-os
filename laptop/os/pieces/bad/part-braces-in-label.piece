@@ -1,0 +1,5 @@
+# piece 1
+# says a: only a Text fills in {...}, label does not
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("Down {n.down}", n.down)

@@ -1,0 +1,119 @@
+#!/usr/bin/python3
+"""check-free [SHELL FOLDER]   Hands free in the real Line, on a stage: stage.py. Every way it ends, what is an order, and that no word is ever a yes. What ears itself does then: check-ears free. PICTURES=FOLDER and SCALE=2 to look at it. Three minutes; PART=ends, rules and room beside each other: one"""
+from stage import *
+PART = os.environ.get("PART", "")
+def hear(*lines, name='Astrid, '):      # what is said in the room, to her if it does not say otherwise; it is over when the last of these has come to an end
+    lines = [l if 'strid' in l else '!' * (l[0] == '!') + name + l.lstrip('!') for l in lines]; n = mic('said') + len(lines); open(T + '/new', 'w').write('\n'.join(lines)); os.replace(T + '/new', T + '/says-free'); wait('it is said', lambda: mic('said') >= n, 40); time.sleep(.25)
+def now(): return state()['say']
+def config(): return [os.path.basename(a['LoadConfigFile']['path']) for a in actions if 'LoadConfigFile' in a][-1:]
+def on(): wait('nobody listened before', lambda: not ears()); free(); wait('it listens', lambda: ears() == 1 and 'Listening' in now()); assert config() == ['free.kdl']; time.sleep(.2)
+def off(what, words='Hands free is off', most=3):
+    wait(what + ': the microphone is let go', lambda: not ears(), most); wait(what + ': ' + words + ', but ' + now(), lambda: words in now()); assert 'Listening' not in now() and config() == ['config.kdl'], (now(), config()); time.sleep(.2); assert not ears(); done('it ends: ' + what)
+def quiet(): say('close'); becomes('closed', open=False); actions.clear()
+def held(words): open(T + '/says', 'w').write(words); n, m = mic('open'), mic('last'); talk(True); say('toggle'); wait('another ears', lambda: mic('open') > n); assert ears() == 1; open(T + '/says', 'w').write('unused'); wait('said', lambda: mic('last') > m, 9)
+def came(i): return {'FocusWindow': {'id': i}} in actions
+def rows(): return (s := state())['hits'][s['chosen']] if state()['hits'] else None
+def typed(): return open(T + '/typed').read()      # in another program, below the Line
+def spoke(): return [c[2] for c in calls('SendMessage')]      # what Astrid was told
+def power(): return open(T + '/power').read().split() if os.path.exists(T + '/power') else []      # what the computer was told: Sleep, Shut down
+def shot(): h, w, y, _, d = re.match(rb'(P6)\s+(\d+)\s+(\d+)\s+(255)\s(.*)', subprocess.run(['grim', '-t', 'ppm', '-'], env=env, check=True, capture_output=True).stdout, re.S).groups(); return int(w), int(y), d
+def gold(): w, h, d = shot(); return max(sum(d[i:i + 3] == b'\xd8\xb5\x6a' for i in range(y * w * 3, (y + 1) * w * 3, 3)) for y in range(h // 2, h)) > 300      # the line below a field that takes the keys
+def bar(): w, h, d = shot(); return max(sum(d[(y * w + x) * 3:][:3] == b'\x78\x77\x81' for y in range(h)) for x in range(w * 3 // 4, w)) > 100      # what does not fit has a bar at its right
+os.mkdir(T + '/other'); open(T + '/other/shell.qml', 'w').write('import QtQuick; import Quickshell; import Quickshell.Io; FloatingWindow { TextInput { anchors.fill: parent; focus: true; onTextChanged: file.setText(text); FileView { id: file; path: "%s/typed"; blockWrites: true } } }' % T); open(T + '/typed', 'w').close()
+open(T + '/says', 'w').write('unused'); ARMED = ['Shut down', 'Super+Space, then Enter']      # a voice opened the Line, so the keys are not there
+os.mkdir(T + '/bin'); open(T + '/bin/systemctl', 'w').write(f'#!/bin/sh\necho "$@" >> {T}/power\n'); os.chmod(T + '/bin/systemctl', 0o755); env['PATH'] = T + '/bin:' + env['PATH']
+with stage() as shell:
+    start('quickshell', '-p', T + '/other', stdout=open(T + '/log2', 'w'), stderr=subprocess.STDOUT); wait('another program', lambda: 'Configuration Loaded' in open(T + '/log2').read()); time.sleep(1); key('a'); wait('it has the keys', lambda: typed() == 'a')
+    if PART in ('', 'ends'):
+        assert not mic('open') and not config()
+        for words in 'free', 'free on', 'free  ', 'free toggle', 'free Super+Shift+Space': say(words); time.sleep(.3); assert not mic('open') and not config() and 'Listening' not in now(), words
+        assert now() == 'Hands free works again after you sign out and in', 'the older engine still runs, and its key ends up here'
+        done('no program turns it on: `line free` opens nothing')
+        on(); say('free'); time.sleep(.3); assert ears() == 1, 'nor does it turn it off'; assert now().startswith('Listening for "Astrid". Esc ends it') and not state()['open'], now(); assert names()[0] == 'Astrid'; picture('free-closed'); done('off at first. The key turns it on, and the closed Line says so, with the key that ends it')
+
+        # one microphone for all sentences
+        for words, i in ('Open Firefox', 1), ('Open Blender', 2): quiet(); hear(words); wait(words, lambda: came(i)); becomes('the Line is closed again', open=False)
+        quiet(); hear('Astrid, open Firefox'); wait('her name may stand before it', lambda: came(1)); assert mic('open') == 1 and ears() == 1; done('one sentence after another, each does what letting go of the key does')
+        quiet(); hear('Close Firefox and open the text editor', 'And the calendar too'); becomes('to Astrid', view='answer'); assert mic('open') == 1 and 'Listening. Esc ends it' in now(); picture('free-answer'); done('sentences to Astrid')
+
+        # its ends
+        quiet(); free(); off('the same key')
+        on(); say('free off'); off('Escape, wherever the keyboard is'); say('free off'); time.sleep(.3); assert not ears(), 'Escape turns nothing on'
+        on(); say('toggle'); becomes('open', open=True); picture('free-open'); key('-k', 'Escape'); off('Escape in the Line'); assert state()['open']; quiet()
+        on(); say('stop'); off('Super+Escape')
+        on(); room(muted=True); off('the microphone is muted', 'Hands free is off. The microphone is muted'); room()
+        on(); room(mic='two'); off('another microphone', 'Hands free is off. The microphone changed'); room()
+        on(); open(T + '/says-free', 'w').write('{"no":"microphone","words":"The microphone is gone"}'); off('it is unplugged', 'Hands free is off. The microphone is gone')
+        on(); os.kill(int(re.findall(r'^open \S+ (\d+)', open(T + '/mic').read(), re.M)[-1]), 9); time.sleep(.1); open(T + '/mic', 'a').write('closed 0 0\n'); off('ears is killed', 'Hands free is off. Speech does not work right now')
+        on(); put(watchers[-1], QUESTION()); becomes('a question comes', view='asks', pending=True); wait('nobody listens', lambda: not ears()); assert config() == ['config.kdl']; free(); time.sleep(.5); assert not ears(), 'not while a question waits'; key('-k', 'Escape'); becomes('refused by a key', pending=False); done('it ends: a question about the system'); quiet()
+        on(); hear('Close Firefox and open the text editor'); becomes('a voice opened it', view='answer'); time.sleep(2.2); put(watchers[-1], QUESTION()); becomes('a question comes', view='asks'); time.sleep(.2); key('-k', 'Escape'); becomes('the keys are there for it, and then what stood there is back', pending=False, open=True, view='answer'); quiet()
+        on(); hear('Close Firefox and open the text editor'); becomes('a voice opened it', view='answer'); key('z', '-k', 'BackSpace'); put(watchers[-1], QUESTION()); becomes('but not while somebody types', open=False, pending=True); say('open x'); key('-k', 'Escape'); becomes('refused', pending=False); done('such a question finds the keys, but not in the middle of a word'); quiet()
+        on(); lock(True); wait('locked', lambda: not ears()); assert config() == ['config.kdl']; free(); time.sleep(.5); assert not ears(), 'not behind the lock'; lock(False); time.sleep(.5); assert not ears(), 'it does not come back'; done('it ends: the lock, and so the lid')
+        open(T + '/says-stay', 'w').write('1.5'); on(); off('nobody spoke', 'Hands free is off. Nobody spoke for a minute')
+        on(); room(plays=True); time.sleep(.2); open(T + '/says-free', 'w').write('\n'.join(['Delete everything now'] * 6)); off('only a film spoke, and goes on', 'Nobody spoke for a minute', 2.8); room(); time.sleep(3.2)
+        on(); hear(LONG); becomes('longer than that in one go', view='answer'); assert ears() == 1; off('nobody spoke after it', 'Nobody spoke for a minute'); done('who goes on speaking is not cut off'); quiet()
+        open(T + '/says-free', 'w').write('Astrid, shut down'); on(); wait('"Shut down" waits for a key', lambda: rows() == ARMED); off('nobody pressed it', 'Nobody spoke'); assert not state()['open'], 'the row does not wait on'; os.unlink(T + '/says-stay')
+
+        # who has settings of their own for the engine keeps them, and Escape
+        os.makedirs(T + '/config/niri'); open(T + '/config/niri/config.kdl', 'w').write('// mine'); actions.clear(); free(); wait('it listens', lambda: 'Listening for "Astrid". Super+Shift+Space ends it' in now()); free(); wait('it ends', lambda: not ears()); assert not config(); os.unlink(T + '/config/niri/config.kdl')
+        put(watchers[-1], {'working': {'id': 'w1', 'title': 'Update everything'}}); time.sleep(.3); free(); wait('it listens', lambda: 'Listening for "Astrid". Super+Shift+Space ends it' in now()); free(); wait('it ends', lambda: not ears()); assert config() != ['free.kdl']; put(watchers[-1], {'working': None}); done('Escape is not taken from settings of one\'s own, nor while the engine may be exchanged')
+
+    if PART in ('', 'rules'):
+        # while something plays
+        room(plays=True); on(); wait('it says so', lambda: 'Listening for "Astrid". Esc ends it' in now()); picture('free-plays'); actions.clear(); seen = []; watch = threading.Thread(target=lambda: [seen.append(state()['open']) or time.sleep(.05) for _ in range(60)]); watch.start()
+        hear('Open Firefox', 'Shut it down', 'Open the door. Open Blender', '!Open Firefox', name=''); watch.join(); assert not any(seen) and not actions, (seen, actions); assert ears() == 1; done('no order without her name while something plays, and nothing to be seen of it')
+        hear('Astrid, open Firefox'); wait('with her name', lambda: came(1)); actions.clear(); hear('The door is open. Astrid, open Blender. Open Firefox. Shut down.'); wait('only the sentence with her name', lambda: came(2)); time.sleep(.3); assert not came(1) and not state()['open'], (actions, state()); done('only the one sentence that begins with it')
+        n = len(spoke()); hear("Astrid's brother is at the door. Go home.", 'Astrid’s dead.', 'Mrs. Astrid Berg will see you now.', 'I told Astrid to open Blender.', 'He said, Astrid, open Blender.'); assert spoke()[n:] == [] and not state()['open'], spoke()[n:]; hear('Astrid, write to Dr. Miller about the garden. Go home.'); wait('the whole sentence', lambda: spoke()[n:] == ['write to Dr. Miller about the garden']); done('who is only called Astrid gives no order'); quiet()
+        actions.clear(); hear('Hey Astrid.'); wait('it says how', lambda: 'Say it in one go' in now()); assert not state()['open']; room(); hear('Open Firefox', name=''); time.sleep(.2); assert not came(1), 'what was said just after may still be the film'; time.sleep(3); hear('Open Firefox', name=''); wait('and later it is one', lambda: came(1)); done('her name alone, and just after the film')
+
+        # and while nothing plays: her name first, then 20 seconds without it
+        quiet(); free(); wait('off', lambda: not ears()); on(); actions.clear(); n = len(spoke()); hear('Open Firefox', 'How was your day at school', "Astrid's brother is at the door", '!Shut down', name=''); assert not actions and spoke()[n:] == [] and not state()['open'] and 'Listening for "Astrid"' in now(), (actions, now())
+        done('nothing that is said in the room is an order before her name'); hear('The door is open. Astrid, open Firefox'); since = time.time(); wait('from her name on', lambda: came(1)); assert 'Listening. Esc' in now(), now(); actions.clear(); time.sleep(11); hear('Open Blender', name=''); wait('without it', lambda: came(2)); quiet()
+        wait('the seconds are over, counted from her name', lambda: 'Listening for "Astrid"' in now(), 20 - time.time() + since + 1); assert time.time() - since > 18; hear('Open Firefox', name=''); time.sleep(.3); assert not came(1) and not state()['open']; hear('Astrid.'); wait('her name alone', lambda: 'Listening. Esc' in now()); hear('Open Firefox', name=''); wait('and then the order', lambda: came(1)); done('after her name 20 seconds need none')
+
+        # no yes by voice
+        quiet()
+        for words in 'Shut down', '!Shut down', '!Shut down', 'Shut down': hear(words); time.sleep(.6); assert rows() == ARMED and state()['open'] and ears() == 1, state()
+        picture('free-sure'); free(); wait('off', lambda: not ears()); assert not state()['open']
+        for words in 'Shut down', '!Shut down', '!Shut down': held(words); time.sleep(.3); talk(False); wait('it waits', lambda: rows() == ['Shut down', 'Press Enter again']); time.sleep(.6)
+        quiet(); on(); K.tell(QUEST := {'ask': {'id': 'c1', 'piece': 'Copies', 'words': 'wants to put 3 files into the trash', 'lines': ['old.jpg'], 'hard': False, 'always': False, 'pressed': True, 'needs': None, 'until': time.time() + 600}}); becomes('a card asks', pending=True)
+        for words in 'Yes', '!yes, please', 'Okay', 'Astrid, yes', '!Yes, put them into the trash': hear(words); s = state(); assert s['pending'] and s['say'].endswith('A yes needs a key: Ctrl+Enter') and s['view'] == 'answer', s
+        picture('free-yes'); assert not K.asked('yes', 'no') and ears() == 1; time.sleep(.8); key('-M', 'ctrl', '-k', 'Return', '-m', 'ctrl'); wait('and that key it is', lambda: K.asked('yes')); K.tell({'asked': {'id': 'c1', 'how': 'yes'}}); becomes('nothing waits', pending=False); done('no word is a yes: neither for a row that asks twice, nor for a card. Its question stays, and the key for it is named')
+        quiet(); time.sleep(2.2); hear('Please remove the old videos'); becomes('Astrid asks', view='answer', pending=True); time.sleep(.3); say('free off'); off('Escape under a question'); wait('and it says no, as it stands there', lambda: [c[2] for c in calls('AnswerApproval')] == [False]); becomes('nothing waits', pending=False); on()
+        quiet(); hear('How many old files are there'); becomes('she may ask something in her answer', view='answer'); n = len(spoke())
+        for words in 'Yes', 'Do it', 'Sure, go ahead', 'Please go ahead', 'Do it now', 'Okay, do it', 'Go ahead and delete them', 'Oh yes', 'Sounds good', 'Delete them': hear(words); assert len(spoke()) == n and now().endswith('A yes needs a key: Super+Space, then Enter'), (words, spoke()[n:], now())
+        hear('Okay, count them again'); wait('but this is none', lambda: spoke()[n:] == ['Okay, count them again']); done('a plain yes to Astrid is not sent by itself')
+
+    if PART in ('', 'room'):
+        if PART: on()
+        # it may have been said to somebody else in the room
+        for words, row, does in ('Close the window', 'Close Firefox: Inbox', lambda: {'Spawn': {'command': ['/usr/lib/astrid/shut', '1']}} in actions), ('Go to sleep', 'Sleep', lambda: power() == ['suspend']), ('Delete Copies', 'Throw away Copies', lambda: K.asked('throw')):
+            quiet(); hear(words, words); time.sleep(.6); assert rows() == [row, 'Super+Space, then Enter'] and not does(), (rows(), actions, power()); picture('free-ends'); say('toggle'); key('-k', 'Return'); wait('the key does it', does)
+        quiet(); actions.clear(); n = mic('open'); held('Close the window'); talk(False); wait('with the key held it is done at once', lambda: any('Spawn' in a for a in actions)); wait('it goes on', lambda: mic('open') == n + 2 and 'Listening' in now()); done('what closes something, and sleep, wait for a key when nobody held one')
+        quiet(); os.unlink(T + '/power'); say('toggle'); becomes('open', open=True); key('-k', 'Down'); hear('Shut down'); time.sleep(.6); assert rows() == ARMED; key('-k', 'Return'); time.sleep(.6); key('-k', 'Return'); time.sleep(.3); assert not power() and rows() == ARMED and '\n' not in typed(), (power(), rows())
+        say('toggle'); assert rows() == ['Shut down', 'Press Enter again']; key('-k', 'Return'); wait('by hand it does', lambda: power() == ['poweroff']); os.unlink(T + '/power'); done('an Enter that was on its way in the open Line is no yes to what somebody said just then')
+        say('toggle'); say('card wifi'); wait('it says that it waits', lambda: now() == 'Waits while this is open. Esc ends it'); n = len(spoke()); hear('Shut down', 'How was your day at school'); key('-k', 'Return'); time.sleep(.3); assert state()['view'] == 'card' and not power() and spoke()[n:] == [], (state(), power())
+        quiet(); hear('Tell me about the garden'); becomes('her answer', view='answer'); n, m = len(spoke()), mic('said'); open(T + '/says-free', 'w').write(LONG); wait('the next one for her', lambda: 'tomatoes' in state()['text']); say('toggle'); say('card wifi'); wait('the sentence is over', lambda: mic('said') > m, 20); time.sleep(.4); assert state()['card'] == 'wifi' and spoke()[n:] == [], (state(), spoke()[n:])
+        quiet(); say('toggle'); say('ask Hello'); key('my rep'); wait('it says that it waits', lambda: 'Waits while you type' in now()); n = len(spoke()); hear('How was your day at school'); key('ly', '-k', 'Return'); wait('only what was typed is sent', lambda: spoke()[n:]); assert spoke()[n:] == ['my reply'], spoke()[n:]
+        for i, where in enumerate(('card model', 'ask Here is the key')):      # the card alone, and inside her answer
+            quiet(); say('toggle'); say(where); time.sleep(.8)
+            if i: key('-M', 'shift', '-k', 'Tab', '-k', 'Tab', '-m', 'shift', '-k', 'Return'); time.sleep(.5)
+            key('-k', 'Return'); time.sleep(.4); key(*['-k', 'Down'] * (2 + i), '-k', 'Return'); time.sleep(.4); key('FAKE'); n = len(spoke()); hear('How was your day at school'); picture(f'free-key{i}'); key('KEY', '-k', 'Return'); wait('the whole key arrives', lambda: [c[-1] for c in calls('SetProviderKey')][i:] == ['FAKEKEY']); assert spoke()[n:] == [], spoke()[n:]
+        key('-k', 'Escape', '-k', 'Escape', '-k', 'Escape'); done('a card, a key half typed into it and a reply half typed are not disturbed')
+
+        # who holds the key meanwhile, and who types
+        quiet(); n = mic('open'); held('Open Blender'); talk(False); wait('Blender comes', lambda: came(2)); wait('it goes on', lambda: mic('open') == n + 2 and 'Listening' in now()); assert ears() == 1; quiet(); hear('Open Firefox'); wait('and hears', lambda: came(1)); done('Super+Space held meanwhile works as always, and it goes on after that')
+        quiet(); say('open my own words'); wait('it says that it waits', lambda: 'Waits while you type' in now()); hear('Open Firefox'); time.sleep(.2); assert state()['text'] == 'my own words' and not came(1), state(); done('what somebody types is not written over')
+        quiet(); time.sleep(2.5); hear('Shut down'); becomes('it opens', open=True); assert rows() == ARMED; picture('free-keyless'); key('b', '-k', 'Return', '-k', 'Return', 'c'); wait('they came there', lambda: typed() == 'abc'); time.sleep(.3); assert typed() == 'abc' and state()['open'] and state()['text'] == 'Shut down', (typed(), state())
+        say('toggle'); time.sleep(.3); assert rows() == ['Shut down', 'Press Enter again']; key('-k', 'Escape'); wait('now the keys are here', lambda: not ears()); assert typed() == 'abc'; done('it takes the keys from nobody, also when the hands lay still, until Super+Space')
+        quiet(); open(T + '/says-stay', 'w').write('2.5'); on(); hear('Tell me about the garden'); becomes('her answer', view='answer'); time.sleep(.3); picture('free-far'); assert not gold(), 'its field does not look as if the keys were there'
+        off('nobody spoke, and her answer still stands there', 'Hands free is off. Nobody spoke for a minute. Super+Space, then Esc closes it'); os.unlink(T + '/says-stay'); time.sleep(6.2); assert now() == 'Super+Space, then Esc closes it', now(); picture('free-left'); say('toggle'); time.sleep(.3); assert gold() and now() != 'Super+Space, then Esc closes it'; key('-k', 'Escape'); becomes('and so it is', open=False); done('it says how the keys come to it, and how it closes')
+        open(T + '/says-stay', 'w').write('2.5'); on(); hear('Stay silent'); becomes('she works', view='answer', busy=True); off('nobody spoke, and she is not done', 'Hands free is off. Nobody spoke for a minute'); assert state()['busy'] and 'closes it' not in now(), now(); os.unlink(T + '/says-stay')
+        say('stop'); becomes('stopped', busy=False); wait('now Esc would close it', lambda: now().endswith('Super+Space, then Esc closes it')); quiet(); done('while she works Esc stops her, so nothing says that it closes')
+        world = lambda d: put(events[-1], {'FieldChanged': {'distance': d, 'held': None, 'stopped': False, 'moving': False, 'names': False, 'talk': False, 'flares': []}})
+        on(); world(2); wait('one Esc at a time', lambda: now() == 'Listening for "Astrid". Esc ends it. The world'); say('free off'); wait('then that one', lambda: now() == 'The world. Esc goes back', 9); world(0)
+        subprocess.run(['swaymsg', 'output', '*', 'mode', '1280x800', 'scale', '1'], env=dict(env, SWAYSOCK=next(f'{R}/{f}' for f in os.listdir(R) if f.startswith('sway-ipc'))), check=True, capture_output=True); say('toggle'); say('card keys'); time.sleep(.6); picture('free-keys'); assert not bar(), 'all keys are seen'; done('its keys have room in their card on 1280x800')
+
+        # a shell that hangs, and one that falls
+        quiet(); open(T + '/says-stay', 'w').write('2'); on(); os.kill(shell.pid, signal.SIGSTOP); wait('it ends by itself', lambda: not ears(), 5); os.kill(shell.pid, signal.SIGCONT); off('the shell hangs', 'Nobody spoke'); os.unlink(T + '/says-stay')
+        on(); shell.kill(); wait('the shell is gone, so is the microphone', lambda: not ears(), 1); done('the shell falls: the microphone is let go')

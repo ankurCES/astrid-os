@@ -1,0 +1,5 @@
+# piece 1
+# says a: row has no glasses, k has cups
+root = Card("x", [a])
+k = Keep({cups: "number"})
+a = Button("One", Do("keep.add", {keep: k, row: {glasses: 1}}))

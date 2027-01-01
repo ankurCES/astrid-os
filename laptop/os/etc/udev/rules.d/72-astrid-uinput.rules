@@ -1,0 +1,3 @@
+# Making keyboards out of nothing is for root only, also when other packages say something else before (antimicrox) or after (ydotool). Before 73-seat-late.rules, which hands out what is tagged.
+# This holds once the module uinput is loaded. Before that, the empty /dev/uinput follows the rules of the packages alone
+KERNEL=="uinput|uhid", SUBSYSTEM=="misc", TAG-="uaccess", OWNER:="root", GROUP:="root", MODE:="0600"

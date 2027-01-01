@@ -1,0 +1,11 @@
+#!/bin/sh
+# shut [ID]   Super+W: closes what has the keyboard, and the Line that window. While something still runs in a terminal the first time only says so, as an editor there would lose its text without a question
+w=$(niri msg --json windows | jq -r --arg id "$1" '.[] | select(if $id == "" then .is_focused else "\(.id)" == $id end) | "\(.id) \(.pid)"') && [ "$w" ] || exit 1
+# In a terminal: what has it now, unless that is the shell that waits for a command, or the greeting. Its children that lead a session are the terminal's; Firefox and others have none with one
+b=$(ps -o pid= -o sid= -o tpgid= -o comm= --ppid "${w#* }" 2>/dev/null | awk '$1 == $2 && $3 > 0 && ($3 != $1 || $4 !~ /^((ba|z|fi|da|k)?sh|nu|astrid-first)$/) { print $3; exit }')
+f=$XDG_RUNTIME_DIR/astrid-shut
+if [ "$b" ] && ! { [ "$(cat "$f" 2>/dev/null)" = "$w $b" ] && [ "$(find "$f" -mmin -.1)" ]; }; then
+    echo "$w $b" > "$f"; exec /usr/lib/astrid/line say "$(ps -o comm= -p "$b") is still running. $([ "$1" ] && echo Once more || echo Super+W again) closes it"
+fi
+[ -z "$b" ] || /usr/lib/astrid/line say >/dev/null    # the question is answered
+rm -f "$f"; exec niri msg action close-window --id "${w% *}"

@@ -1,0 +1,5 @@
+# piece 1
+# says q: it is used but does not stand in the card, so nobody sees it
+root = Card("x", [a])
+q = Field("H", "text")
+a = Link("Go", "https://a.example.org/{q}")

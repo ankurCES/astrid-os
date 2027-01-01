@@ -1,0 +1,4 @@
+# piece 1
+# says root: root has to be a Card or a Box
+root = Row([a])
+a = Text("x")

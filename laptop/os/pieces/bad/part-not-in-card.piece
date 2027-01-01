@@ -1,0 +1,5 @@
+# piece 1
+# says b: it does not stand in the card, add it to a list
+root = Card("x", [a])
+a = Text("x")
+b = Text("y")

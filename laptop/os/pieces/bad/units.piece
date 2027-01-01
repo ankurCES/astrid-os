@@ -1,0 +1,6 @@
+# piece 1
+# says a: bit/s and byte do not go together
+root = Card("x", [a])
+n = Source("net", {}, 1)
+a = Stat("S", n.down + d.free)
+d = Source("disk")

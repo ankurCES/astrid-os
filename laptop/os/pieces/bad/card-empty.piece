@@ -1,0 +1,4 @@
+# piece 1
+# says root: the card has nothing in it, name its parts in the list
+root = Card("Download", [])
+f = Source("files", {in: "~/Downloads", kind: "unfinished"})

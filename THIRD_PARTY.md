@@ -11,6 +11,8 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 | pil-squasher | `os/src/pil-squasher.c` | Linaro | BSD-3-Clause |
 | Root certificate of the mobile industry for eSIM servers | `vela-rs/vela-cell/gsma-ci.crt` | GSM Association | Public certificate |
 | stb_image | `os/src/stb_image.h` | Sean Barrett and others | Public domain or MIT |
+| The laptop's window engine: our changes to [niri](https://github.com/niri-wm/niri) 26.12 | `laptop/field/` | Ivan Molodetskikh and the other authors of niri, Astrid contributors | GPL-3.0-or-later, `laptop/field/LICENSE` |
+| The way the piece language is parsed and changed | `laptop/os/shell/language.js` | From [FreeHand](https://github.com/microsoft/FreeHand), `canvas.js`, rewritten. MIT License, Copyright (c) Microsoft Corporation. The language is a small part of [OpenUI Lang](https://github.com/thesysdev/openui), MIT | MIT, the text stands below |
 | Kinesis | `deck/band/kinesis/` | [callbacked](https://github.com/callbacked/kinesis) and contributors | MIT, `deck/band/kinesis/LICENSE` |
 | Schibsted Grotesk | `deck/fonts`, `vela-rs/vela-gfx/fontsrc`, `cardputer/assets` | Schibsted | SIL Open Font License 1.1 |
 | JetBrains Mono | `deck/fonts`, `vela-rs/vela-gfx` | JetBrains | SIL Open Font License 1.1 |
@@ -19,6 +21,32 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 | Outlines of the continents | `vela-rs/vela-gfx` | [Natural Earth](https://www.naturalearthdata.com) | Public domain |
 
 The hand control was built after reading [air-gestures](https://github.com/896kb/air-gestures). How a phone and a car talk was learned from [aasdk](https://github.com/f1xpl/aasdk) and other public descriptions of the protocol. No code, keys or certificates were taken from them.
+
+The notice of FreeHand, for `laptop/os/shell/language.js`:
+
+```
+MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Fetched when you build
 
@@ -86,6 +114,37 @@ The uConsole's image is built by `uconsole/build.sh` from the same program, from
 | [Tailscale](https://tailscale.com), from its makers' own package source | BSD-3-Clause |
 | From Debian, run as programs of their own: [Firefox](https://www.mozilla.org/firefox/) (MPL-2.0; a trademark of Mozilla, only its looks are set here), [mpv](https://mpv.io) (GPL-2.0-or-later), [Remmina](https://remmina.org) (GPL-2.0-or-later), [Wireshark's tools](https://www.wireshark.org) (GPL-2.0-or-later), [GitHub CLI](https://cli.github.com) (MIT) and the others in `uconsole/stage/00-astrid/00-packages-nr` | Each its own, under `/usr/share/doc` on the card |
 
+Astrid OS for laptops is put together by `laptop/iso` from [Arch Linux](https://archlinux.org) packages, each under its own licence, and from our window engine and piece language named above. For speech:
+
+| Part | Licence |
+| --- | --- |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [ggml](https://github.com/ggml-org/ggml), from Arch | MIT |
+| Whisper "base.en" speech model (OpenAI), as `ggml-base.en-q5_1.bin` from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | MIT, Copyright (c) 2022 OpenAI |
+
+For the sheets of the laptop (mail, files, notes, code) and what stands beside them, from Arch:
+
+| Part | Licence |
+| --- | --- |
+| [KSyntaxHighlighting](https://invent.kde.org/frameworks/syntax-highlighting), the colors of code | MIT |
+| [mpv-mpris](https://github.com/hoyon/mpv-mpris), the keys for films and music | MIT |
+| [picocom](https://github.com/npat-efault/picocom), the line to a board | GPL-2.0-or-later |
+
+For the picture of the laptop's screen on the person's own phone (`laptop/os/door/out`), also from Arch:
+
+| Part | Licence |
+| --- | --- |
+| [gst-plugin-pipewire](https://pipewire.org), the picture of the screen | MIT |
+| [gst-plugin-va](https://gstreamer.freedesktop.org), makes the film of it on the Intel chip | LGPL-2.1-or-later |
+
+For the boxes, Astrid's pieces that bring a page of their own (`laptop/os/box/host.py`), also from Arch:
+
+| Part | Licence |
+| --- | --- |
+| [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) and PyQt6-WebEngine | GPL-3.0 or commercial. Our file stays under MIT, but whoever passes on a finished image of the laptop with both in it has to follow the GPL for this program: its text, and the source of both parts |
+| [Qt WebEngine](https://doc.qt.io/qt-6/qtwebengine-licensing.html) with Chromium | LGPL-3.0 or commercial; Chromium BSD-3-Clause, its parts each their own |
+
+Only this one process imports PyQt6. The desktop, the keeper of the pieces and Astrid's core speak with it in lines of JSON.
+
 How mesh packets are built was learned from the public documentation and source code of [Meshtastic](https://meshtastic.org). None of its code is used. Meshtastic is a trademark of Meshtastic LLC, which has no part in this project.
 
 ## Data from the network
@@ -93,12 +152,14 @@ How mesh packets are built was learned from the public documentation and source 
 | Data | From | Terms |
 | --- | --- | --- |
 | Streets, water, parks | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through the Overpass API, or from files you fetch at [Geofabrik](https://download.geofabrik.de) | ODbL 1.0 |
+| Streets in the laptop's world, as the devices saved them: `laptop/os/world` fetches none itself | © OpenStreetMap contributors, through the person's own collection | ODbL 1.0 |
 | Buildings | [Overture Maps Foundation](https://overturemaps.org), © OpenStreetMap contributors and others | ODbL 1.0 |
 | Aircraft | [adsb.lol](https://www.adsb.lol) | ODbL 1.0 |
 | Ships | [Fintraffic / Digitraffic](https://www.digitraffic.fi/en/) | CC BY 4.0 |
 | Earthquakes, weather, space weather, natural events, buoys | USGS, NOAA, NASA | Public domain |
 | Internet outages | [IODA](https://ioda.inetintel.cc.gatech.edu), Georgia Tech | See their page |
 | Headlines | BBC, Al Jazeera (RSS) | Theirs; shown as headline and link only |
+| Towns of the United States and where they are, in `laptop/os/pieces/places.txt`, made by `laptop/os/pieces/make-places` | [US Census Bureau](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html), the file `2025_Gaz_place_national` | Public domain |
 | Position from the networks around, only on the uConsole and only when switched on | [beaconDB](https://beacondb.net) | See their page. Its makers write that they do not keep what is asked |
 | Rough position from the internet address, position of the space station | [ipwho.is](https://ipwho.is), [wheretheiss.at](https://wheretheiss.at) | See their pages |
 

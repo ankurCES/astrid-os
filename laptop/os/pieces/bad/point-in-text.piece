@@ -1,0 +1,5 @@
+# piece 1
+# says a: a point can not stand in a text
+root = Card("x", [a])
+h = Source("here")
+a = Text("You are at {h.at}")

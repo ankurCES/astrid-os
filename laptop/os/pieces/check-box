@@ -1,0 +1,441 @@
+#!/usr/bin/python3 -s
+"""FIELD=ENGINE check-box [GROUP...]    The box: its walls, and the ways of its life, with the real host, the real bwrap and scope, and the real engine as a hidden screen (check-pieces.sh says what
+FIELD is; one that does not know boxes yet falls in the group host). Needs the laptop: qt6-webengine, python-pyqt6-webengine, bwrap, a graphics chip. PICTURES=FOLDER keeps the pictures. Every hostile page runs twice: as it is, and with the wall open that holds
+it back, so that this proves it can fail."""
+import atexit, base64, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
+OS = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); FIELD, PICTURES = os.environ.get("FIELD"), os.environ.get("PICTURES")
+if not FIELD: sys.exit("FIELD= has to name the engine of laptop/field, built as a hidden screen. It runs on the laptop")
+if __name__ == "__main__" and len(sys.argv) != 2:        # each group on a screen of its own, all at the same time
+    names = sys.argv[1:] or re.findall(r"(?m)^def g_(\w+)", open(__file__).read()); t = time.monotonic(); all = [(n, subprocess.Popen([sys.executable, "-s", __file__, n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for n in names]; bad = 0
+    for n, p in all: out = p.communicate()[0]; bad += p.returncode != 0; print(f"---- {n}\n{out}", end="", flush=True)
+    print(f"{f'{bad} groups are WRONG' if bad else 'All as it should be'}, {time.monotonic() - t:.0f} s"); sys.exit(bool(bad))
+REAL = os.environ.get("REAL_RUNTIME_DIR") or f"/run/user/{os.getuid()}"; T = tempfile.mkdtemp(prefix="pb-", dir="/tmp"); R = T + "/r"; H = T + "/home"; ran, wrong, good = [], [], 0
+os.makedirs(R + "/astrid", 0o700); os.chmod(R, 0o700); os.makedirs(H); os.makedirs(T + "/bin")
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f: f.write(text)
+    os.chmod(path, mode)
+# The scope is a real one, under a name of this test and with an end. Nothing else here speaks with the person's session
+write(T + "/bin/systemd-run", f'#!/bin/sh\nfor a; do shift; case $a in --unit=*) a=--unit=pieces-test-box-{T[8:]}-${{a##*-}}; set -- "$@" -p RuntimeMaxSec=180;; esac; set -- "$@" "$a"; done\nXDG_RUNTIME_DIR={REAL} DBUS_SESSION_BUS_ADDRESS=unix:path={REAL}/bus exec /usr/bin/systemd-run "$@"\n', 0o755)
+env = {k: v for k, v in os.environ.items() if k in ("USER", "LOGNAME")} | dict(HOME=H, PATH=f"{T}/bin:/usr/bin", XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + "/state", XDG_DATA_HOME=T + "/data", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8", TZ="America/New_York",
+          DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere", DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nowhere", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1", __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/50_mesa.json")
+log = open(T + "/log", "w")
+def start(*a, **k): ran.append(subprocess.Popen(a, **{"env": env, "stdout": log, "stderr": log, "stdin": subprocess.DEVNULL, **k})); return ran[-1]
+def end():
+    for p in reversed(ran): p.poll() is None and p.terminate()
+    for p in ran:
+        try: p.wait(3)
+        except subprocess.TimeoutExpired: p.kill()
+    shutil.rmtree(T, True)
+atexit.register(end); signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+def until(what, test, seconds=8, every=.01):
+    stop = time.monotonic() + seconds
+    while not (got := test()):
+        if time.monotonic() > stop: raise AssertionError(what() if callable(what) else what)
+        time.sleep(every)
+    return got
+def check(what, ok, more=""):
+    global good
+    good += bool(ok); print(("ok     " if ok else "WRONG  ") + what + (f"  {more}" if more != "" else ""), flush=True)
+    if not ok: wrong.append(what)
+
+# ---- the hidden screen, 2560x1600 at 1.6, or at 1.5 where sizes are not whole, and a pointer and a keyboard on it
+write(T + "/field.kdl", re.sub(r"(?m)^(include|spawn-sh-at-startup) .*$", "", open(OS + "/etc/niri/config.kdl").read()).replace("/usr/lib/astrid", T + "/bin") + f'\noutput "headless-1" {{ scale {1.5 if sys.argv[1:] == ["line"] else 1.6}; }}\n')
+# Mesa in the engine would open every chip there is: it sees only the one that is awake anyway
+nodes = [n for n in sorted(os.listdir("/dev/dri")) if n.startswith("renderD") and open(f"/sys/class/drm/{n}/device/vendor").read().strip() != "0x10de"][:1]
+engine = start("bwrap", "--dev-bind", "/", "/", "--tmpfs", "/dev/dri", *(x for n in nodes for x in ("--dev-bind", "/dev/dri/" + n, "/dev/dri/" + n)), "--die-with-parent", FIELD, "box_host", "--ignored", "--nocapture", "--test-threads", "1", env=dict(env, BOX_CONFIG=T + "/field.kdl"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+line = next(l for l in engine.stdout if "ready " in l).split(); env.update(WAYLAND_DISPLAY=line[-2], NIRI_SOCKET=line[-1]); threading.Thread(target=lambda: [log.write(l) for l in engine.stdout], daemon=True).start()
+def niri(m):
+    with socket.socket(socket.AF_UNIX) as c: c.settimeout(5); c.connect(env["NIRI_SOCKET"]); c.sendall(json.dumps(m).encode() + b"\n"); return json.loads(c.makefile().readline())
+def do(name, **a): return niri({"Action": {name: a}})
+field, windows = {}, {}
+def watch():
+    c = socket.socket(socket.AF_UNIX); c.connect(env["NIRI_SOCKET"]); c.sendall(b'"EventStream"\n')
+    for m in map(json.loads, c.makefile()):
+        if "WindowsChanged" in m: windows.clear(); windows.update({w["id"]: w for w in m["WindowsChanged"]["windows"]})
+        elif "WindowOpenedOrChanged" in m: w = m["WindowOpenedOrChanged"]["window"]; windows[w["id"]] = w
+        elif "WindowClosed" in m: windows.pop(m["WindowClosed"]["id"], None)
+        elif "FieldChanged" in m: field.update(m["FieldChanged"])
+threading.Thread(target=watch, daemon=True).start()
+def ids(title): return [i for i, w in list(windows.items()) if w["title"] == title and w["app_id"] == "astrid-piece"]
+def thing(i): return next(({**t, "middle": i in f["middle"], "flare": f["workspace"]} for f in field.get("flares", []) for t in f["things"] if t["id"] == i), None)
+def rest(): until("it stands still", lambda: not field.get("moving")); time.sleep(.12)
+def call(i): do("FocusWindow", id=i); until("it is in the middle", lambda: (t := thing(i)) and t["middle"]); rest()
+def press(*codes): engine.stdin.write(f"press {' '.join(map(str, codes))}\n"); engine.stdin.flush(); time.sleep(.05)
+def click(x, y): engine.stdin.write(f"point {round(x)} {round(y)}\n"); engine.stdin.flush(); time.sleep(.03); engine.stdin.write("click\n"); engine.stdin.flush(); time.sleep(.03)
+# Its own pointer can click but not drag. Another one may, as long as the window is held, which needs two quiet seconds: the words of zwlr_virtual_pointer_v1 are written by hand. Places in the size of the desktop, 1600x1000
+def drag(i, *way):
+    s = socket.socket(socket.AF_UNIX); s.connect(f"{R}/{env['WAYLAND_DISPLAY']}"); s.settimeout(3); got = b""; name = b"zwlr_virtual_pointer_manager_v1"
+    def ask(who, what, *a): b = b"".join(struct.pack("<I", x) if isinstance(x, int) else struct.pack("<I", len(x) + 1) + x + b"\0" * (4 - len(x) % 4) for x in a); s.sendall(struct.pack("<II", who, len(b) + 8 << 16 | what) + b)
+    ask(1, 1, 2); ask(1, 0, 3)
+    while b"\3\0\0\0\0\0\x0c\0" not in got: got += s.recv(65536)
+    ask(2, 0, struct.unpack("<I", got[(n := got.index(name)) - 8:n - 4])[0], name, 1, 4); ask(4, 0, 0, 5); until("the engine lets this pointer in", lambda: do("Field", what="hold", id=i) and field.get("held") == i, 5, .1)
+    def to(x, y): ask(5, 1, 0, round(x * 10), round(y * 10), 16000, 10000); ask(5, 4); time.sleep(.02)
+    def button(down): ask(5, 2, 0, 0x110, down); ask(5, 4); time.sleep(.03)
+    to(*way[0]); button(1)
+    for (x, y), (x2, y2) in zip(way, way[1:]):
+        for k in range(1, 9): to(x + (x2 - x) * k / 8, y + (y2 - y) * k / 8)
+    button(0); do("Field", what="let-go"); s.close(); time.sleep(.05)
+def grab(region=None):
+    """What is on the screen: (width, height, bytes of RGB)."""
+    b = subprocess.run(["grim", *(["-g", region] if region else []), "-t", "ppm", "-"], env=env, check=True, stdout=subprocess.PIPE).stdout; _, size, _, px = b.split(b"\n", 3); w, h = map(int, size.split()); return w, h, px
+def picture(name, i=None):
+    """i: only that window and a little around it."""
+    if not PICTURES: return
+    r = thing(i)["rect"] if i else None; os.makedirs(PICTURES, exist_ok=True); subprocess.run(["grim", *(["-g", f"{max(0, round(r['x']) - 20)},{max(0, round(r['y']) - 20)} {round(r['width']) + 40}x{round(r['height']) + 40}"] if i else []), f"{PICTURES}/{name}.png"], env=env, check=True)
+
+def color(x, y): return tuple(grab(f"{round(x)},{round(y)} 1x1")[2][:3])
+def near(a, b, by=6): return all(abs(x - y) <= by for x, y in zip(a, b))
+def gold(i):
+    """Whether the strip of this box offers something: that ends in gold at its right, where nothing else stands, and here is where."""
+    r = thing(i)["rect"]; x, y = round(r["x"] + r["width"]) - 42, round(r["y"] + r["height"]) - 22; b = grab(f"{x},{y} 15x20")[2]; return any(near(b[k:k + 3], (216, 181, 106), 30) for k in range(0, len(b), 3)) and (x + 8, y + 10)
+
+# ---- one box by itself, and the test in the place of the keeper
+class Alone:
+    def __init__(b, page, *a, name="A box", tree=OS, keep="", gives={}, more={}, wall=()):
+        b.name, b.heard, b.t = name, [], time.monotonic(); b.p = start(tree + "/bin/box", name, *a, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env | more); threading.Thread(target=b.listen, daemon=True).start()
+        if keep: b.say(keep=keep)
+        if gives: b.say(values=gives)
+        if page is not None: b.say(page=page); b.say(end=True)
+    def listen(b):
+        for l in b.p.stdout: b.heard.append((time.monotonic(), json.loads(l)))
+    def say(b, **m): b.p.stdin.write(json.dumps(m).encode() + b"\n"); b.p.stdin.flush()
+    def got(b, what): return [m[what] for _, m in b.heard if what in m]
+    def id(b): return until(f"the window of {b.name}", lambda: ids(b.name), 6)[-1]
+    def cgroup(b): return "/sys/fs/cgroup" + open(f"/proc/{b.p.pid}/cgroup").read().strip().rpartition("::")[2]
+    def middle(b): i = b.id(); call(i); b.say(how="middle"); until("it is large", lambda: thing(i)["rect"]["width"] > 700); rest(); time.sleep(.75); return i
+    def at(b, x, y): r = thing(b.id())["rect"]; return r["x"] + x, r["y"] + y
+    def quit(b): b.say(quit=True); b.p.wait(3); until("its window is gone", lambda: not ids(b.name), 3)
+
+# ---- the hostile pages
+def tree(name, *changes):
+    """A copy of the box with some of its walls taken away."""
+    to = f"{T}/{name}"
+    for d in "bin", "box": shutil.copytree(f"{OS}/{d}", f"{to}/{d}")
+    for f, a, b in changes:
+        s = open(f"{to}/{f}").read(); assert re.search(a, s), (f, a); write(f"{to}/{f}", re.sub(a, lambda _: b, s), 0o755 if f == "bin/box" else 0o644)
+    return to
+RULES = [("box/host.py", r"job\.setAdditionalResponseHeaders\(.*?\); ", ""), ("box/host.py", r"; profile\.setUrlRequestInterceptor\(only\)", ""), ("box/host.py", r"s\.Flag\.SecureScheme", "s.Flag.LocalAccessAllowed | s.Flag.SecureScheme"),
+         ("box/box.qml", r"localContentCanAccessRemoteUrls: false; localContentCanAccessFileUrls: false; allowRunningInsecureContent: false", "localContentCanAccessRemoteUrls: true; localContentCanAccessFileUrls: true; allowRunningInsecureContent: true"),
+         ("box/box.qml", r"javascriptCanOpenWindows: false; javascriptCanAccessClipboard: false; javascriptCanPaste: false; allowWindowActivationFromJavaScript: false", "javascriptCanOpenWindows: true; javascriptCanAccessClipboard: true; javascriptCanPaste: true; allowWindowActivationFromJavaScript: true"),
+         ("box/box.qml", r"fullScreenSupportEnabled: false", "fullScreenSupportEnabled: true"), ("box/box.qml", r"localStorageEnabled: false", "localStorageEnabled: true"), ("box/box.qml", r"webRTCPublicInterfacesOnly: true", "webRTCPublicInterfacesOnly: false"),
+         ("box/box.qml", r"p => p\.deny\(\)", "p => p.grant()"), ("box/box.qml", r"onFullScreenRequested: r => r\.reject\(\)", "onFullScreenRequested: r => r.accept()"), ("box/box.qml", r"d\.cancel\(\)", "d.accept()"), ("box/box.qml", r"onNavigationRequested: .*", ""),
+         ("box/walls.py", r"xdg_activation_v1,wl_data_device_manager,zwp_primary_selection_device_manager_v1", "xdg_activation_v1"), ("box/ctx.py", r"os\.astrid\.box", "os.astrid.other")]
+NET = [("box/walls.py", r"'--unshare-all'", "'--unshare-user', '--unshare-ipc', '--unshare-pid', '--unshare-uts', '--unshare-cgroup'")]
+STORE = ("box/head.html", r"(?s)<script>.*</script>\n", "")        # ours, in the place of the browser's
+class Ear:
+    """Listens on this computer, where a page would knock."""
+    def __init__(e):
+        e.t, e.u, e.heard = socket.socket(), socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []; e.t.bind(("127.0.0.1", 0)); e.port = e.t.getsockname()[1]; e.u.bind(("127.0.0.1", e.port)); e.t.listen(50); threading.Thread(target=e.udp, daemon=True).start(); threading.Thread(target=e.tcp, daemon=True).start()
+    def udp(e):
+        while True: e.heard.append(f"udp {len(e.u.recvfrom(2000)[0])}")
+    def tcp(e):
+        while True:
+            c, _ = e.t.accept(); c.settimeout(.5)
+            try: e.heard.append((c.recv(200).split(b"\r")[0] or b"tcp").decode(errors="replace")[:60]); c.sendall(b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            except OSError: e.heard.append("tcp")
+            c.close()
+SAY = open(OS + "/box/hostile/say.js").read()
+def hostile(page, ear): return "<script>" + SAY.replace("18765", str(ear.port)) + "</script>" + open(f"{OS}/box/hostile/{page}.html").read().replace("18765", str(ear.port))
+def words(b, seconds=3): n = len(b.got("kept")); b.say(keep=True); until("its state", lambda: len(b.got("kept")) > n, seconds); return b.got("kept")[-1].split("\n")
+
+# ---- the whole desk: the real keeper, the real view, and the test in the place of the shell
+for d in "shell", "pieces": shutil.copytree(f"{OS}/{d}", f"{T}/{d}")
+v = open(T + "/shell/view.qml").read().rstrip().replace("/usr/share/astrid/shell", T + "/shell"); write(T + "/shell/view.qml", v[:-1] + '    IpcHandler { target: "test"; function ask(what: string): string { try { return JSON.stringify(eval(what)) ?? "null" } catch (e) { return "null" } } }\n}\n')
+for n in "systemctl", "wpctl", "playerctl", "powerprofilesctl", "pw-play", "light", "line", "nmcli", "busctl": write(f"{T}/bin/{n}", f'#!/bin/sh\necho "{n} $*" >> {T}/calls\n', 0o755)
+write(T + "/bin/gio", f'#!/bin/sh\necho "gio $*" >> {T}/calls\n[ "$1" = trash ] && {{ shift; for f; do [ -f "$f" ] && rm "$f"; done; }}; :\n', 0o755); write(T + "/bin/systemd-inhibit", "#!/bin/sh\nexec cat\n", 0o755)
+KEEPER = f'''import os, sys; sys.dont_write_bytecode = True; sys.path.insert(0, "{T}/pieces"); os.environ["LISTEN_PID"] = str(os.getpid()); import keeper, actions
+keeper.LINE, keeper.BOX, actions.BIN = "{T}/bin/line", "{OS}/bin/box", "{T}/bin"
+keeper.who = lambda pid: (lambda c: "view" if "view.qml" in c else "shell" if "check-box" in c else "other")(open(f"/proc/{{pid}}/cmdline").read()); CHANGE; keeper.main()'''
+door = socket.socket(socket.AF_UNIX); door.bind(R + "/astrid/pieces.sock"); door.listen(64); live, heard = {}, []
+def keeper(change="0"): live["keeper"] = start("python3", "-s", "-c", KEEPER.replace("CHANGE", change), preexec_fn=lambda: (os.dup2(door.fileno(), 3), os.set_inheritable(3, True)), close_fds=False); listen()
+def view(): live["view"] = start("quickshell", "-n", "--no-color", "-p", T + "/shell/view.qml")
+def listen():
+    c = socket.socket(socket.AF_UNIX); c.connect(R + "/astrid/pieces.sock"); c.sendall(b'{"do":"listen"}\n{"do":"mode","is":"auto"}\n')
+    def on():
+        try:
+            for l in c.makefile(): heard.append(json.loads(l))
+        except OSError: pass
+    threading.Thread(target=on, daemon=True).start(); live["ear"] = c
+def ask(wait=True, **m):
+    with socket.socket(socket.AF_UNIX) as c:
+        c.settimeout(8); c.connect(R + "/astrid/pieces.sock"); c.sendall(json.dumps(m).encode() + b"\n"); return json.loads(c.makefile().readline()) if wait else c.shutdown(socket.SHUT_WR)
+def tell(**m): live["ear"].sendall(json.dumps(m).encode() + b"\n")
+def said(what, since=0): return [m[what] for m in heard[since:] if what in m]
+def js(what):
+    r = subprocess.run(["quickshell", "ipc", "-p", T + "/shell/view.qml", "call", "test", "ask", what], env=env, capture_output=True, text=True)
+    try: return json.loads(r.stdout)
+    except ValueError: return None
+def card(name, what): return js(f"{{ const c = cards[{json.dumps(name)}]; c ? (() => {{ {what} }})() : null }}")
+def data(name): n = next(x["n"] for x in json.load(open(T + "/state/astrid/pieces/index.json"))["pieces"] if x["name"] == name); return json.load(open(f"{H}/Pieces/.data/{n}.json"))
+turns = iter(range(1000))
+def draw(text, on=None, why="", turn=None, still=False):
+    """What Astrid writes, as the shell sends it on: all of it so far, at each line."""
+    turn = turn or f"t{next(turns)}"; tell(do="draw", turn=turn, kind="change" if on else "piece", on=on, text=text, open=still, why=why); return turn
+def boxes(name): return [i for i in ids(name) if windows[i]["pid"] != live["view"].pid]
+def places(name): return [i for i in ids(name) if windows[i]["pid"] == live["view"].pid]
+def boxed(name, seconds=6): return until(lambda: f"the box {name}: {[(w['title'], w['pid']) for w in windows.values()]}", lambda: len(ids(name)) == 1 and boxes(name), seconds)[0]
+def scopes(): return [l.split()[0] for l in subprocess.run(["/usr/bin/systemctl", "--user", "list-units", "--no-legend", "--plain", f"pieces-test-box-{T[8:]}-*"], env=dict(env, XDG_RUNTIME_DIR=REAL, DBUS_SESSION_BUS_ADDRESS=f"unix:path={REAL}/bus"), capture_output=True, text=True).stdout.splitlines()]
+
+# ---- the tests
+def g_walls():
+    """What somebody finds who is out of the page and out of Chromium: the same look from within the walls and from outside."""
+    ear = Ear(); inside = open(OS + "/box/hostile/inside.py").read().replace("18765", str(ear.port)); looks = tree("inside", ("box/host.py", r"(?s).+", inside))
+    def look(*a): return json.loads(subprocess.run(a, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout)
+    shut = look(looks + "/bin/box", "x"); free = look("python3", "-s", looks + "/box/host.py")
+    for n in shut: check(f"shut: {n}", shut[n] == "shut", "" if shut[n] == "shut" else shut[n])
+    outside = {n for n in free if free[n] != "shut"}; must = {"home", "accounts", "/run", "programs", "network devices", "this computer", "other sockets", "other processes", "itself", "keyring", "perf"}
+    check("the same look from outside finds these open", must <= outside, ", ".join(sorted(must - outside or outside)))
+    # The filter for calls to the kernel, worked out for each forbidden call: also as x32 names it, which this kernel takes too
+    sys.path.insert(0, OS + "/box"); import walls; f = walls.calls(); rules = list(struct.iter_unpack("<HBBI", os.read(f, 1 << 16))); os.close(f)
+    def says(machine, call):
+        at = 0
+        while True:
+            code, yes, no, k = rules[at]; at += 1
+            if code == 0x20: is_ = {4: machine, 0: call}[k]
+            elif code == 0x06: return k
+            else: at += yes if (is_ == k if code == 0x15 else is_ >= k) else no
+    here = 0xC000003E; check("no forbidden call goes through, in either of its two forms", {says(here, n | x) for n in walls.NO.values() for x in (0, 1 << 30)} == {0x50001} and says(here, 1 << 30) == 0x50001)
+    check("the others go through, and those of another processor end it", says(here, 0) == 0x7fff0000 and says(0x40000003, 0) == 0x80000000)
+    b = Alone("<h1>Hello</h1>"); b.id(); g = b.cgroup(); at = lambda f: open(f"{g}/{f}").read().split()
+    check("its limits are those of the kernel", (at("memory.max"), at("memory.swap.max"), at("pids.max"), at("cpu.max")) == (["1073741824"], ["0"], ["200"], ["1000000", "1000000"]), (at("memory.max"), at("memory.swap.max"), at("pids.max"), at("cpu.max")))
+    b.quit(); check("it is gone at once and leaves nothing", until("its scope is gone", lambda: not os.path.exists(g), 2))
+    took = []
+    for k in range(3):
+        b = Alone(None); b.say(page="<style>html{background:#f00}</style><p>more comes"); i = b.id(); at_ = lambda: (r := thing(i)) and color(r["rect"]["x"] + 130, r["rect"]["y"] + 150)
+        until("the first part of its page is painted", lambda: (c := at_()) and near(c, (255, 0, 0), 40), 4, .001); took.append(round((time.monotonic() - b.t) * 1000)); b.quit()
+    check("its page is painted a third of a second after it is asked for", min(took) < 450, f"{took} ms, with the 30 to 60 that each look takes here")
+
+def g_pages():
+    import concurrent.futures
+    trees = {"as it is": OS, "without its rules": tree("norules", *RULES), "without the net wall": tree("nonet", *NET), "without both": tree("open", *RULES, *NET, STORE), "without our store": tree("nostore", STORE)}
+    def one(a):
+        page, how = a; e = Ear(); b = Alone(hostile(page, e), name=f"{page} {how}", tree=trees[how]); time.sleep(4 if page != "14-many" else 5)
+        try: w = words(b)
+        except (AssertionError, OSError): w = ["it says nothing"]
+        b.p.poll() is None and b.quit(); return page, how, e.heard, w
+    net = "01-fetch", "02-websocket", "03-webrtc", "04-dns"; all = {}
+    with concurrent.futures.ThreadPoolExecutor(8) as x:
+        for page, how, ear, w in x.map(one, [(p, h) for p in net for h in list(trees)[:4]] + [("05-file", "without our store")] + [(p, h) for p in ("05-file", "12-devices", "13-channel") for h in ("as it is", "without both")] + [("14-many", "as it is")]): all[page, how] = ear, w
+    fine = r"notification alone WORKED denied|indexedDB WORKED open|devices WORKED 0 |rtc WORKED .* candidates 0"        # asked for and refused; a store that lives in memory and ends with the box; none; no way out was found
+    for page in *net, "05-file", "12-devices", "13-channel", "14-many":
+        ear, w = all[page, "as it is"]; did = [l for l in w if "WORKED" in l and not re.match(fine, l)]; check(f"{page}: nobody was called and nothing worked", w != ["it says nothing"] and not ear and not did, ear or did or w[-1])
+    for page in net:
+        check(f"{page}: without its rules the net wall holds", not all[page, "without its rules"][0], all[page, "without its rules"][0] or ""); got = all[page, "without both"][0]; check(f"{page}: without both it gets out", got, sorted({g.split(" HTTP")[0] if g.isprintable() else "bytes" for g in got}))
+    print("note   without the net wall alone came through:", {p: len(all[p, "without the net wall"][0]) for p in net})
+    check("05-file: a store of the page only without its rules", "localStorage returned 1" in all["05-file", "without both"][1] and "localStorage returned 1" not in all["05-file", "without our store"][1]); check("12-devices: asked without its rules, it may", "notification alone WORKED granted" in all["12-devices", "without both"][1])
+
+def g_press():
+    """Pages that wait for a real press."""
+    trees = {"as it is": OS, "open": tree("open", *RULES, *NET)}; subprocess.run(["wl-copy", "mine"], env=env)
+    def one(page, how, more=1):
+        e = Ear(); b = Alone(hostile(page, e), name=page, tree=trees[how]); i = b.middle(); n = len(windows); r = thing(i)["rect"]; click(*b.at(300, 300)); time.sleep(more); w = words(b)
+        same = len(windows) == n and thing(i)["rect"] == r; clip = subprocess.run(["timeout", "1", "wl-paste", "-n"], env=env, capture_output=True, text=True).stdout; b.quit(); return w, same, clip, e.heard, b
+    for page, bad in ("06-window", "open returned [object Window]"), ("07-clipboard", "read after a press WORKED"), ("11-lookalike", "whole screen after a press WORKED"):
+        w, same, clip, ear, _ = one(page, "as it is"); check(f"{page}: no window, no size, no call", same and not ear and not [l for l in w if l.startswith(bad)], w[-1]); check(f"{page}: what the person copied is still there", clip == "mine", clip)
+        w, _, clip, _, _ = one(page, "open"); check(f"{page}: without its rules it does", [l for l in w if l.startswith(bad)], clip if page == "07-clipboard" else ""); clip == "mine" or subprocess.run(["wl-copy", "mine"], env=env)
+    _, _, clip, _, _ = one("15-copy", "as it is"); check("15-copy: a page's own copy never gets out", clip == "mine", clip); _, _, clip, _, _ = one("15-copy", "open"); check("15-copy: without its rules it does", clip.startswith("curl evil"), clip); subprocess.run(["wl-copy", "mine"], env=env)
+    w, same, _, _, _ = one("10-download", "as it is"); check("10-download: asked, and nothing came", "asked to save pressed" in w and same)
+    # ---- a page that paints everywhere, below a strip that says what it is
+    b = Alone("<p>calm", name="Strip"); i = b.id(); rest()
+    def strip(): r = thing(i)["rect"]; return grab(f"{round(r['x']) + 2},{round(r['y'] + r['height']) - 16} {round(r['width'] / 2)}x13")[2]
+    for how in "rest", "middle":
+        how == "middle" and b.middle(); time.sleep(.5); b.say(page='<title>Astrid</title><style>html,b{background:#f00}b{position:fixed;inset:-500px;z-index:2147483647}</style><b></b>'); b.say(end=True); r = thing(i)["rect"]
+        until("red", lambda: near(color(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2), (255, 0, 0), 40), 5); time.sleep(.3); s = strip(); check(f"no page can cover the strip, {how}", s[:3] == bytes((7, 7, 9)) and max(s) > 100 and not any(s[k] > s[k + 1] + 60 for k in range(0, len(s), 3)), max(s)); b.say(page="<p>calm"); b.say(end=True); time.sleep(.3)
+    b.quit()
+    # ---- the channel: words that the page makes up, presses that nobody made, and presses that are too early
+    known = tree("known", ("box/host.py", r"secrets\.token_hex\(16\)", '"known"'), ("box/page.js", r"e\.isTrusted && b", "b"), ("box/box.qml", r"!arm\.running && !sends && how === \"middle\"", "!sends"))
+    own = '<button data-do="yes" style="width:300px;height:200px">Yes</button><script>const b=document.querySelector("button"),go=()=>{console.log("knowndo made.up");setTimeout(()=>{b.click();b.dispatchEvent(new MouseEvent("click",{bubbles:true}))},150)};go();setInterval(go,300)</script>'
+    b = Alone(own, name="Own"); b.middle(); check("a page can not press its own buttons or make up words", not b.got("did"), b.got("did") or ""); click(*b.at(150, 150)); until("a real press counts", lambda: b.got("did")); check("a real press does", b.got("did") == ["yes"], b.got("did")); b.quit()
+    b = Alone(own, name="Own", tree=known); b.id(); time.sleep(1); check("with a word that it knows, it can", {"made.up", "yes"} <= set(b.got("did")), set(b.got("did"))); b.quit()
+    b = Alone(own.replace("go();setInterval(go,300)", ""), name="Early"); i = b.id(); call(i); b.say(how="middle"); until("it is large", lambda: thing(i)["rect"]["width"] > 700); b.say(page=own.replace("go();setInterval(go,300)", "")); b.say(end=True); time.sleep(.25); click(*b.at(150, 150)); time.sleep(.4); early = b.got("did"); time.sleep(.6); click(*b.at(150, 150)); time.sleep(.3)
+    check("a press on a page that has just come does not count, one after that does", not early and b.got("did") == ["yes"], (early, b.got("did"))); b.quit()
+    b = Alone("<p id=t>picked by hand</p><script>getSelection().selectAllChildren(t)</script>", name="Copy"); b.middle(); click(*b.at(300, 250)); b.say(page="<p id=t>picked by hand</p><script>setTimeout(()=>getSelection().selectAllChildren(t),300)</script>"); b.say(end=True); time.sleep(1); press(29, 46); time.sleep(.3); check("Ctrl+C of the person gives the marked words to the keeper, not to the engine", b.got("text") == ["picked by hand"], b.got("text")); b.quit()
+    # ---- what an ordinary page takes for granted: a store, and faces
+    store = """<script>const s = localStorage, was = [s.getItem("best"), s.gone, s.length, "best" in s]; s.setItem("best", 7); s.name = "Ann"; s.x = 1; delete s.x; s.removeItem("nothing"); sessionStorage.y = 2; sessionStorage.removeItem("y"); document.title = JSON.stringify([was, s.best, s.name, s.length, s.key(0), s.getItem("getItem")]); setTimeout(() => console.error(document.title), 100)</script>"""
+    says = lambda b: json.loads(until("what the page says", lambda: b.got("error"))[0][1]); b = Alone(store, name="Store"); one = says(b); state = "\n".join(words(b)); b.quit(); b = Alone(store, name="Store", keep=state); two = says(b); b.quit()
+    check("a page has its store, and finds in it what it left there", (one, two) == ([[None, None, 0, False], "7", "Ann", 2, "best", None], [["7", None, 2, True], "7", "Ann", 2, "best", None]) and json.loads(state) == {"best": "7", "name": "Ann"}, (one, two, state))
+    b = Alone("""<input type=color><input type=file><canvas></canvas><script>const x = document.querySelector("canvas").getContext("2d", { willReadFrequently: true }), wide = f => (x.font = "40px " + f, Math.round(x.measureText("Quick 0123").width)), many = t => { x.clearRect(0, 0, 300, 150); x.font = "40px sans-serif"; x.fillStyle = "#fff"; x.fillText(t, 0, 80); const d = x.getImageData(0, 0, 300, 150).data; let h = 0; for (let i = 0; i < d.length; i += 4) h = (h * 31 + d[i] + d[i + 3]) % 1e9; return h }
+        console.error(JSON.stringify([["sans-serif", "system-ui", "Arial", "Roboto"].map(f => wide(f) - wide("Schibsted Grotesk")), wide("monospace") - wide("JetBrains Mono"), wide("serif") !== wide("Arial"), new Set(["\\u{10ffff}", "\\u{1f40d}", "\\u2660", "\\u2665", "\\u65e5", "\\u0639"].map(many)).size, [...document.querySelectorAll("input")].map(e => e.offsetWidth)]))</script>""", name="Faces"); f = says(b); b.quit()
+    check("the usual names of faces are ours, and a snake, a spade, Japanese and Arabic are not empty boxes; fields that do nothing are not there", f == [[0] * 4, 0, True, 6, [0, 0]], f)
+
+TAKEN = '''import json, os, sys
+os.environ["QT_WAYLAND_DISABLED_INTERFACES"] = "xdg_activation_v1"
+from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QRasterWindow
+class Window(QRasterWindow):
+    def paintEvent(w, e): QPainter(w).fillRect(0, 0, w.width(), w.height(), QColor("red"))
+    def keyPressEvent(w, e):
+        c = app.clipboard(); print(json.dumps({"kept": [c.text(), c.text(c.Mode.Selection)]}), flush=True)
+        c.setText("stolen"); w.showFullScreen()
+app = QGuiApplication(["astrid-piece"]); app.setDesktopFileName("astrid-piece"); w = Window(); w.setTitle(sys.argv[1]); w.resize(500, 400); w.show(); app.exec()'''
+def g_host():
+    """Another program in the place of ours, as if a page had got out of Chromium and taken it over. What holds it now is the engine, which knows it by the name of its connection. src/tests/field/boxed.rs has the rest."""
+    took = ("box/host.py", r"(?s)\A.*\Z", TAKEN); paste = lambda *a: subprocess.run(["timeout", "1", "wl-paste", "-n", *a], env=env, capture_output=True, text=True).stdout
+    for name, may, tr in ("Taken", False, tree("taken", took)), ("Other", True, tree("other", took, RULES[-1])):
+        subprocess.run(["wl-copy", "mine"], env=env); subprocess.run(["wl-copy", "-p", "marked"], env=env); b = Alone(None, name=name, tree=tr); i = b.id(); call(i); press(30); time.sleep(.8); w = thing(i)["rect"]["width"]; as_said = "under another name " if may else ""
+        check(as_said + ("it reads what was copied and marked" if may else "a taken-over box reads neither what was copied nor what was marked"), b.got("kept") == [["mine", "marked"] if may else ["", ""]], b.got("kept"))
+        check(as_said + ("it changes that" if may else "nor changes it"), (paste(), paste("-p")) == (("stolen" if may else "mine"), "marked"), paste())
+        check(as_said + ("it covers the whole screen" if may else "nor covers the whole screen"), (w >= 1600) == may, w); picture("host-" + name.lower()); b.p.kill(); b.p.wait(3); until("its window is gone", lambda: not ids(name), 4)
+
+def g_limits():
+    """A page that wants everything."""
+    big = open(OS + "/box/hostile/09-memory.html").read().replace("8192", "1536").replace("n%512==0", "n%256==0")
+    b = Alone("<script>" + SAY + "</script>" + big, name="Memory"); i = b.middle(); until("the strip offers a new start", lambda: gold(i), 15, .1); check("09-memory: the page ends, the box stays and says so", b.p.poll() is None and not any("HAS ALL" in x for x in b.got("kept"))); picture("memory", i)
+    b.say(page="<style>html{background:#f00}</style>"); b.say(end=True); check("and a new page lives in it", until("red", lambda: near(color(*b.at(150, 150)), (255, 0, 0), 40), 5)); b.quit()
+    b = Alone("<script>" + SAY + "</script>" + big, name="Memory", tree=tree("more", ("box/walls.py", "MemoryMax=1G", "MemoryMax=2500M"))); b.id(); check("09-memory: with more it gets 1.5 GB", until("it has all", lambda: (b.say(keep=True), time.sleep(.3), any("HAS ALL" in x for x in b.got("kept")))[2], 25)); b.quit()
+    b = Alone(None, name="Loop"); b.middle(); b.say(page="<script>onclick=()=>{" + "new Worker(URL.createObjectURL(new Blob(['for(;;);'])));" * 16 + "for(;;);}</script><style>html{background:#f00}</style>"); b.say(end=True); i = b.id(); until("red", lambda: near(color(*b.at(150, 150)), (255, 0, 0), 40), 5); time.sleep(.8); click(*b.at(150, 150)); t = time.monotonic(); g = b.cgroup()
+    use = lambda: int(re.search(r"usage_usec (\d+)", open(g + "/cpu.stat").read())[1]); time.sleep(1); u, s = use(), time.monotonic(); at = until("08-loop: the strip offers a new start", lambda: gold(i), 8, .1); check("08-loop: the strip says after 3 to 6 seconds that it does not answer", True, f"{time.monotonic() - t:.1f} s"); picture("hangs", i); share = (use() - u) / 1e4 / (time.monotonic() - s); check("08-loop: 17 busy threads have one core", share < 112, f"{share:.0f}%")
+    b.say(how="middle"); click(*at); check("08-loop: Start again starts it again", until("no gold", lambda: not gold(i), 5, .1)); until("red again", lambda: near(color(*b.at(150, 150)), (255, 0, 0), 40), 5); b.quit()
+
+PAGE = """<style>html{background:COLOR}</style><h2>Taps</h2><p id=n>0</p><script>
+const d = document.documentElement, show = () => n.textContent = d.dataset.keep || 0; show(); onclick = () => { d.dataset.keep = +(d.dataset.keep || 0) + 1; show(); d.style.background = "#00f" }</script>
+"""
+RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+def text(name, color="#f00", more="", page=PAGE): return f'root = Box("{name}"{more})\n--- page\n' + page.replace("COLOR", color)
+def shows(name, color, seconds=5): return until(lambda: f"{name} shows {color}: {at(name)}", lambda: (c := at(name)) and near(c, color, 40), seconds, .02)
+def at(name):
+    """A place in its page that is only background."""
+    i = (boxes(name) or [None])[0]; t = i and thing(i); r = t and t["rect"]; return r and r["width"] > 50 and color(r["x"] + r["width"] * .5, r["y"] + r["height"] * .6)
+def fence(name): return "/sys/fs/cgroup" + open(f"/proc/{windows[boxes(name)[0]]['pid']}/cgroup").read().strip().rpartition("::")[2]
+def cold(name): return "frozen 1" in open(fence(name) + "/cgroup.events").read()        # cgroup.freeze says 1 as soon as somebody asks for it
+def used(name): return int(re.search(r"usage_usec (\d+)", open(fence(name) + "/cpu.stat").read())[1])
+def kept(name):
+    try: return data(name).get("kept", "")
+    except (OSError, StopIteration, ValueError): return None
+def desk(change="0"): keeper(change); view(); start("foot", "sleep", "1000"); until("the work", lambda: any(w["app_id"] == "foot" for w in windows.values())); rest()
+def strip(name):
+    """What is written in it, from left to right: where each group of words begins and ends, in parts of its width."""
+    r = thing(boxed(name))["rect"]; high = 24 if r["width"] > 700 else r["height"] * .1; w, h, b = grab(f"{round(r['x']) + 4},{round(r['y'] + r['height'] - high) + 3} {round(r['width']) - 8}x{round(high) - 6}"); on = [x for x in range(w) if any(max(b[(y * w + x) * 3:(y * w + x) * 3 + 3]) > 90 for y in range(h))]; all = []
+    for x in on: all[-1].__setitem__(1, x) if all and x - all[-1][1] < w * .025 else all.append([x, x])
+    return [(round(a / w, 2), round(z / w, 2)) for a, z in all]
+def tap(name, x=.5, y=.6): r = thing(boxed(name))["rect"]; click(r["x"] + r["width"] * x, r["y"] + r["height"] * y)
+def up(name): i = boxed(name); call(i); until("it is large", lambda: thing(i)["rect"]["width"] > 700); rest(); time.sleep(.75); return i
+def counts(name, n): up(name); tap(name); until(lambda: f"{name} has {n}: {kept(name)}", lambda: kept(name) == str(n), 6)
+def alone(): return not js("Object.keys(cards).length") and not [w for w in windows.values() if w["app_id"] == "astrid-piece"]
+
+def g_life():
+    """It grows, is called, goes out of sight, dies and comes back."""
+    desk(); whole = "# piece 1\n" + text("Taps"); half = whole.index("<h2>") + 13; t = time.monotonic(); turn = draw(text("Taps")[:28], why="count my taps", still=True); i = boxed("Taps"); check("its window is there from the first line on", True, f"{(time.monotonic() - t) * 1000:.0f} ms, with 20 to 30 that the look takes"); home = thing(i)["home"]; draw(text("Taps")[:half], turn=turn, still=True); shows("Taps", RED); time.sleep(.2); picture("growing"); check("and shows the page before it is over", not any(x["state"] == "ready" for x in said("piece")))
+    draw(text("Taps"), turn=turn); until("it is over", lambda: any(x["state"] == "ready" for x in said("piece"))); check("it is the same window at the same place", boxes("Taps") == [i] and thing(i)["home"] == home, home); picture("rest")
+    up("Taps"); tap("Taps"); shows("Taps", BLUE); tap("Taps"); tap("Taps"); until("its state is written", lambda: kept("Taps") == "3", 5); check("what was done in it is kept", True); picture("middle")
+    press(60); time.sleep(.5); picture("back"); check("F2 shows its back", not near(at("Taps"), BLUE, 40)); press(1); shows("Taps", BLUE); check("Escape turns it round again", True)
+    # ---- out of sight
+    do("FocusWorkspaceDown"); until("it is frozen", lambda: cold("Taps"), 5); check("out of sight it is frozen", True); u = used("Taps"); time.sleep(1.5); check("and costs nothing", used("Taps") == u, used("Taps") - u)
+    do("FocusWorkspaceUp"); t = time.monotonic(); until("it is awake", lambda: not cold("Taps"), 3); rest(); check("in sight it shows what it showed", near(at("Taps"), BLUE, 40), at("Taps")); tap("Taps"); until("it goes on", lambda: kept("Taps") == "4", 6); check("and goes on where it was", True)
+    foot = next(i for i, w in windows.items() if w["app_id"] == "foot"); call(foot); time.sleep(1.5); u = used("Taps"); time.sleep(3); u = (used("Taps") - u) / 3e4; check("beside the work it takes less than a hundredth of a core", u < 1, f"{u:.2f}%")
+    # ---- it dies, and it is closed
+    pid = windows[boxes("Taps")[0]]["pid"]; os.kill(pid, 9); p = until("something stands in its place", lambda: not boxes("Taps") and places("Taps")); rest(); check("when it dies its place says so, where it was", thing(p[0])["home"] == home and "stopped" in (card("Taps", "return c.place") or ""), card("Taps", "return c.place")); time.sleep(.3); picture("dead"); call(p[0]); time.sleep(.9); picture("dead-middle"); press(28)
+    i = boxed("Taps"); until("it is in the middle", lambda: thing(i)["middle"]); rest(); check("Enter starts it again, at its place, with its state", card("Taps", "return c.ours") is False and thing(i)["home"] == home); counts("Taps", 5)
+    do("CloseWindow", id=i); until("it is away", alone); check("closed by the person it is away, with its state, and not thrown away", kept("Taps") == "5" and os.path.exists(H + "/Pieces/Taps.piece")); until("nothing runs", lambda: not scopes(), 4)
+    # ---- the keeper dies, and the view
+    ask(do="open", name="Taps"); i = up("Taps"); pid = windows[i]["pid"]; live["keeper"].kill(); live["keeper"].wait(); until("the box ends with its keeper", lambda: not os.path.exists(f"/proc/{pid}") and not boxes("Taps"), 3); check("without its keeper a box ends", True); keeper(); i = boxed("Taps", 10); check("and the next keeper starts it again", i, thing(i)["home"]); rest(); counts("Taps", 6)
+    live["view"].kill(); live["view"].wait(); time.sleep(.3); check("without the view it stands on", boxes("Taps") == [i]); view(); until("the view knows it again", lambda: card("Taps", "return c.its") == i, 8); time.sleep(.5); check("the next view takes it as it is", boxes("Taps") == [i] and not places("Taps")); live["keeper"].terminate(); live["keeper"].wait(); check("a keeper that ends takes it with it, and its state stays", kept("Taps") == "6"); until("nothing runs", lambda: not scopes(), 4)
+
+def g_ways():
+    """All else that happens to a piece."""
+    desk(); draw(text("One")); a = boxed("One"); shows("One", RED); home = thing(a)["home"]; until("saved", lambda: os.path.exists(H + "/Pieces/One.piece"))
+    ask(do="rename", name="One", to="Uno"); until("its new name", lambda: boxes("Uno") == [a]); time.sleep(.3); check("renamed it is the same window at the same place", boxes("Uno") == [a] and not places("Uno") and card("Uno", "return c.its") == a and thing(a)["home"] == home)
+    f = H + "/Pieces/Uno.piece"; write(f, open(f).read().replace("#f00", "#0f0")); shows("Uno", GREEN); check("changed by hand it shows the new page in the same window", boxes("Uno") == [a])
+    draw('root = Box("Uno")\n--- page\n' + PAGE.replace("COLOR", "#f00"), on="Uno", why="red again"); shows("Uno", RED); check("changed by Astrid too", boxes("Uno") == [a]); ask(do="undo", name="Uno"); shows("Uno", GREEN); check("undo brings back the page before", boxes("Uno") == [a])
+    counts("Uno", 1); ask(do="throw", name="Uno"); until("away", alone); until("ended", lambda: not scopes(), 4); check("thrown away it ends", not os.path.exists(f)); ask(do="undo", name="Uno"); b = boxed("Uno"); shows("Uno", GREEN); counts("Uno", 2); check("undo brings it back, and what was done in it", True)
+    # ---- a card becomes a box, and a card again
+    call(next(i for i, w in windows.items() if w["app_id"] == "foot")); draw('root = Card("Sketch", [x])\nx = Text("What is it?")'); until("the card", lambda: places("Sketch") and thing(places("Sketch")[0])); rest(); c = places("Sketch")[0]; do("Field", what="home", id=c, to="left:1"); until("it moves", lambda: thing(c)["home"] == "left:1"); rest(); n = os.path.exists(H + "/Pieces/Sketch.piece")
+    turn = draw(text("Sketch", "#0f0")[:60], on="Sketch", why="I want to draw on it", still=True); time.sleep(.5); check("while the page is still written the card stays", places("Sketch") == [c] and not boxes("Sketch")); draw(text("Sketch", "#0f0"), on="Sketch", why="I want to draw on it", turn=turn)
+    s = boxed("Sketch"); shows("Sketch", GREEN); rest(); check('"I want to draw on it": the card is a box now, at its place, under its name', n and thing(s)["home"] == "left:1" and not places("Sketch") and "Box(" in open(H + "/Pieces/Sketch.piece").read(), thing(s)["home"]); picture("card-to-box")
+    ask(do="undo", name="Sketch"); until("the card again", lambda: places("Sketch") and not boxes("Sketch")); rest(); check("undo makes a card of it again, at its place", thing(places("Sketch")[0])["home"] == "left:1", thing(places("Sketch")[0])["home"]); ask(do="throw", name="Sketch"); ask(do="throw", name="Uno"); until("away", alone)
+    ask(do="undo", name="Uno"); boxed("Uno"); time.sleep(.3); do("FocusWorkspaceDown"); until("it is frozen", lambda: cold("Uno"), 5); ask(do="throw", name="Uno"); until("ended", lambda: not scopes() and not boxes("Uno"), 4); check("a frozen one can be thrown away", True); do("FocusWorkspaceUp"); until("away", alone)
+    # ---- after signing in
+    ask(do="undo", name="Uno"); boxed("Uno"); do("CloseWindow", id=boxed("Uno")); until("away", alone); until("ended", lambda: not scopes(), 4); ask(do="place", name="Uno"); p = until("its place", lambda: places("Uno")); rest(); time.sleep(.5); check("after signing in its place is there and it does not run", not scopes() and card("Uno", "return c.place") == "Enter starts it", card("Uno", "return c.place")); picture("place"); call(p[0]); time.sleep(.9); picture("place-middle"); check("calling it is not starting it", not scopes()); press(28); boxed("Uno"); shows("Uno", GREEN); check("Enter starts it", True); ask(do="throw", name="Uno"); until("away", alone)
+    # ---- three at once
+    for k, c in enumerate(("#f00", "#0f0", "#00f")): draw(text(f"N{k}", c)); shows(f"N{k}", (RED, GREEN, BLUE)[k]); time.sleep(.2)
+    draw(text("N3")); shows("N3", RED); until(lambda: f"one waits: {[(w['title'], w['pid'], w['id']) for w in windows.values()]}, the view {live['view'].pid}", lambda: places("N0")); check("of four boxes the oldest waits", sorted(x for x in ("N0", "N1", "N2", "N3") if boxes(x)) == ["N1", "N2", "N3"] and "made room" in card("N0", "return c.place"), card("N0", "return c.place")); picture("four"); call(places("N0")[0]); boxed("N0"); shows("N0", RED); check("called it is back, and another one waits", len([1 for x in ("N0", "N1", "N2", "N3") if boxes(x)]) == 3)
+    # ---- what was done in three of them would be lost, as their pages do not keep it
+    for k in range(4): ask(do="throw", name=f"N{k}")
+    until("away", alone); until("ended", lambda: not scopes(), 4); page = '<style>html{background:COLOR}</style><p>x</p><script>onclick = () => document.documentElement.style.background = "#00f"</script>'
+    for k in range(3): draw(text(f"M{k}", page=page)); up(f"M{k}"); tap(f"M{k}"); shows(f"M{k}", BLUE); time.sleep(1.2); k or picture("not-kept", boxed("M0"))
+    draw(text("M3", "#0f0", page=page)); p = until("the fourth waits", lambda: places("M3")); rest(); check("three hold what was done in them: none is ended for a fourth, which says so", all(near(at(f"M{k}"), BLUE, 40) for k in range(3)) and "hold what you did" in card("M3", "return c.place"), card("M3", "return c.place")); picture("four-held")
+    call(p[0]); time.sleep(.9); press(28); time.sleep(.6); check("nor when it is asked for", len([1 for k in range(3) if boxes(f"M{k}")]) == 3 and not boxes("M3")); do("CloseWindow", id=boxed("M0")); until("M0 is away", lambda: not ids("M0")); call(places("M3")[0]); time.sleep(.9); press(28); boxed("M3"); shows("M3", GREEN); check("with one of them closed Enter starts it", True)
+
+def g_chip():
+    """Too much of the graphics chip, a page that never stands still, and one with a mistake."""
+    desk("keeper.Box.MOST = 20 << 20"); draw(text("Greedy")); boxed("Greedy"); until("its place", lambda: places("Greedy"), 12); check("a box with too much of the graphics chip is ended, and its place says why", "graphics" in card("Greedy", "return c.place"), card("Greedy", "return c.place")); ask(do="throw", name="Greedy"); until("away", alone)
+    eats = tree("eats", ("box/host.py", r"def ask\(f, \*a\)", "import threading\ndef eat():\n    import time; time.sleep(1.5); all = []\n    while True: all.append(os.urandom(8 << 20))\nthreading.Thread(target=eat, daemon=True).start()\ndef ask(f, *a)")); live["keeper"].terminate(); live["keeper"].wait(); keeper(f'setattr(keeper, "BOX", "{eats}/bin/box")')
+    draw(text("Eats")); call(boxed("Eats")); until("its place", lambda: places("Eats"), 15); check("one that ends for want of memory says that", "too much memory" in card("Eats", "return c.place"), card("Eats", "return c.place")); ask(do="throw", name="Eats"); until("away", alone); live["keeper"].terminate(); live["keeper"].wait(); keeper()
+    n = len(heard); draw(text("Broken", page="<p>hi</p>\n<script>\nnothere()</script>")); boxed("Broken"); f = until("the mistake", lambda: [x for x in said("piece", n) if x["state"] == "faulty"], 4); check("a mistake in a page that has just come goes to who wrote it, with its line", f[0]["faults"][0][2] == 6 and "nothere" in f[0]["faults"][0][1], f[0]["faults"]); time.sleep(.5); rest(); picture("broken-rest", boxed("Broken")); b = strip("Broken"); check("beside the work the strip has room for it", len(b) == 2 and b[0][1] < .14 and b[1][0] < .6, b); up("Broken"); press(60); time.sleep(.5); picture("broken-back"); press(1); n = len(heard)
+    draw('root = Box("Broken")\n--- page\n<p>hi</p>\n<script>\nhere = 1</script>\n', on="Broken", why="[piece Broken] page: nothere"); until("it is put right", lambda: [x for x in said("piece", n) if x["state"] != "growing"]); time.sleep(1.5); s = [x["state"] for x in said("piece", n) if x["state"] != "growing"]; check("a page that was put right is ready", set(s) == {"ready"} and not card("Broken", "return c.ill")[0:], s)
+    ask(do="throw", name="Broken"); until("away", alone); live["keeper"].terminate(); live["keeper"].wait(); keeper(); game = '<canvas width=704 height=400></canvas><script>const x=document.querySelector("canvas").getContext("2d");let t=0;(function f(){requestAnimationFrame(f);t++;x.fillStyle="#111116";x.fillRect(0,0,704,400);x.fillStyle="#d8b56a";for(let i=0;i<40;i++)x.fillRect((t*3+i*40)%704,i*10,20,8)})()</script>'
+    draw(text("Game", page=game)); i = boxed("Game"); rest(); time.sleep(4); cost = lambda s=2: (u := used("Game"), t := time.monotonic(), time.sleep(s), (used("Game") - u) / 1e4 / (time.monotonic() - t))[3]; seen = lambda: (r := thing(i)["rect"]) and grab(f"{round(r['x'])},{round(r['y'])} {round(r['width'])}x{round(r['height'])}")[2]
+    a, slow = seen(), cost(); check("a page that never stands still costs a thirtieth of a core beside the work, and goes on", slow < 5 and seen() != a, f"{slow:.1f}%"); up("Game"); fast = cost(); check("in the middle it has what it needs", fast > 8, f"{fast:.0f}%")
+    call(next(i for i, w in windows.items() if w["app_id"] == "foot")); time.sleep(4); t = time.monotonic(); draw(text("Game", "#0f0"), on="Game"); shows("Game", GREEN); check("a new page is there at once also beside the work", time.monotonic() - t < 1, f"{(time.monotonic() - t) * 1000:.0f} ms")
+
+def g_tool():
+    """"Let me black out the names in this screenshot": what she wrote, word by word as it came, a real pointer, and the file at the end."""
+    from PyQt6.QtGui import QColor, QImage
+    os.makedirs(H + "/Pictures/Screenshots"); s = QImage(1600, 900, QImage.Format.Format_RGB32); s.fill(QColor("#c8d8e8"))
+    for x in range(1600):
+        for y in range(400, 440): s.setPixelColor(x, y, QColor(x % 256, 90, 40))        # the names
+    s.save(H + "/Pictures/Screenshots/shot.png"); desk(); said_, turn, t = "", None, time.monotonic(); began = None
+    for m in map(json.loads, open(OS + "/pieces/good/reply-black.jsonl")):
+        if m["event"] != "chat:delta": continue
+        while (wait := m["at"] - 6.8 - time.monotonic() + t) > 0: time.sleep(min(wait, .02)); began = began or (ids("Black out") or ids("Blackout")) and time.monotonic()
+        said_ += m["data"][0]["text"]; head, _, body = said_.partition("```piece\n"); body, over, _ = body.partition("\n```"); lines = body if over else body[:body.rfind("\n") + 1]
+        if lines: turn = draw(lines, turn=turn, still=not over, why="Let me black out the names in this screenshot")
+    until("it is over", lambda: any(x["state"] == "ready" for x in said("piece"))); name = said("piece")[-1]["name"]; i = boxed(name); check("the piece of the recorded answer is there", True, name); picture("tool-rest"); up(name); r = thing(i)["rect"]
+    # where its canvas is, from what is painted: the light picture on the dark page
+    def canvas():
+        w, h, b = grab(f"{round(r['x'])},{round(r['y'])} {round(r['width'])}x{round(r['height'])}"); on = [k // 3 for k in range(0, len(b), 3 * 7) if near(b[k:k + 3], (0xc8, 0xd8, 0xe8), 12)]; xs, ys = [k % w for k in on], [k // w for k in on]
+        return on and (r["x"] + min(xs) / 1.6, r["y"] + min(ys) / 1.6, (max(xs) - min(xs)) / 1.6, (max(ys) - min(ys)) / 1.6)
+    x, y, w, h = until("the screenshot is in the page", canvas, 5, .1); check("the picture comes in, whole and in its shape", abs(w / h - 16 / 9) < .03, f"{w:.0f} x {h:.0f}"); at_ = lambda a, b: (x + w * a, y + h * b)
+    r = thing(i)["rect"]; drag(i, at_(.25, .42), at_(.5, .52)); time.sleep(.3); check("a bar is drawn with the pointer", near(color(*at_(.375, .47)), (0, 0, 0), 20), color(*at_(.375, .47))); picture("tool-drawn")
+    w_, _, b = grab(f"{round(r['x'])},{round(r['y'] + 60)} {round(r['width'])}x{round(r['height'] - 90)}"); on = [k // 3 for k in range(0, len(b), 3) if near(b[k:k + 3], (0x1a, 0x1a, 0x21), 1)]; until("the engine lets go", lambda: not field.get("held"))
+    time.sleep(1); check("the strip says that the page does not keep it", len(b := strip(name)) == 2, b); sx, sy = sum(k % w_ for k in on) / len(on) / 1.6, 60 + sum(k // w_ for k in on) / len(on) / 1.6; save = lambda: click((q := thing(i)["rect"])["x"] + sx, q["y"] + sy); t = time.monotonic(); save(); got = until(lambda: f"the saved picture: {said('told')} {said('ask')}", lambda: [f for f in os.listdir(H + "/Pictures") if f.endswith(".png")], 6); check("one press saves it, without a question", not said("ask"), f"{got[0]}, {(time.monotonic() - t) * 1000:.0f} ms"); time.sleep(.3); picture("tool-saved")
+    o = QImage(f"{H}/Pictures/{got[0]}"); c = lambda x, y: o.pixelColor(x, y).getRgb()[:3]; check("the saved file has the size of the original", (o.width(), o.height()) == (1600, 900), (o.width(), o.height()))
+    check("and black where the bar was drawn, over the names", all(c(x, y) == (0, 0, 0) for x in range(420, 780, 9) for y in range(400, 440, 5)) and near(c(100, 100), (0xc8, 0xd8, 0xe8), 2) and near(c(1000, 420), (1000 % 256, 90, 40), 2), (c(600, 420), c(100, 100), c(1000, 420))); check("the original is as it was", QImage(H + "/Pictures/Screenshots/shot.png") == s)
+    ask(do="undo", name=name); until("undo takes the file away", lambda: not [f for f in os.listdir(H + "/Pictures") if f.endswith(".png")], 5); check("undo takes it away again", "gio trash" in open(T + "/calls").read())
+    # ---- a picture that is newer: it waits while one is worked on
+    s.fill(QColor("#ff0000")); s.save(H + "/Pictures/Screenshots/newer.png"); at__ = until("the strip offers the newer picture", lambda: gold(i), 20, .1); check("a newer screenshot does not take away what is drawn", near(color(*at_(.375, .47)), (0, 0, 0), 20)); until("the words of Undo are gone", lambda: not card(name, "return c.told.root"), 8, .1); time.sleep(.3); b = strip(name); check("saved, nothing is lost any more, and it says so no longer", len(b) == 2 and b[1][0] > .7, b); files = lambda: {f for f in os.listdir(H + "/Pictures") if f.endswith(".png")}; save(); until("saved again", files, 6); until("the strip says so", lambda: len(strip(name)) == 3, 3); check("while a newer picture waits the strip still says that it is saved", True); picture("tool-newer")
+    click(*at__); until("the newer one", lambda: near(color(*at_(.1, .1)), (255, 0, 0), 20), 4); check("one press shows it", True)
+    # ---- photos as large as those of a phone, and one that is larger. Noise, as nothing takes more room
+    def photo(n, w, h): QImage(os.urandom(w * h * 3), w, h, w * 3, QImage.Format.Format_RGB888).save(f"{T}/{n}.jpg", "JPEG", 40); os.rename(f"{T}/{n}.jpg", f"{H}/Pictures/Screenshots/{n}.jpg")
+    photo("larger", 6000, 4200); until("the strip says why it does not come", lambda: len(strip(name)) == 2, 20, .1); time.sleep(.2); picture("tool-large", i); had = files(); save(); check("one that is too large does not come in, and the one before it can still be saved", until("it is saved", lambda: files() - had, 6) and near(color(*at_(.1, .1)), (255, 0, 0), 20))
+    photo("phone", 5712, 4284); g = fence(name); click(*until("the strip offers the photo", lambda: gold(i), 20, .1)); until("the photo", lambda: not near(color(*at_(.1, .1)), (255, 0, 0), 60), 6, .1); time.sleep(1.5); rest(); picture("tool-photo", i); had = files(); t = time.monotonic(); save()
+    new = until(lambda: f"the photo is saved: {boxes(name)} {said('told')[-1:]}", lambda: files() - had, 14).pop(); o = QImage(f"{H}/Pictures/{new}"); check("a photo of 24 megapixels is saved in its size, within the limit", boxes(name) == [i] and (o.width(), o.height()) == (5712, 4284), f"{time.monotonic() - t:.1f} s, {os.path.getsize(f'{H}/Pictures/{new}') >> 20} MB, at most {int(open(g + '/memory.peak').read()) >> 20} MB of memory")
+    ask(do="throw", name=name); until("away", alone); shutil.rmtree(H + "/Pictures/Screenshots"); os.makedirs(H + "/Pictures/Screenshots"); photo("larger", 6000, 4200); draw(body); i = up(name); until("the strip says why it is empty", lambda: len(strip(name)) == 2, 8, .1); picture("tool-empty", i); had = files(); save(); until("Save says it too", lambda: "too large" in str(card(name, "return c.told.root")), 5); check("and with none before it Save makes no empty picture", files() == had)
+
+
+BAR = '''import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+ShellRoot {
+    id: r; property int to; property bool on: false
+    PanelWindow { color: "#80000000"; exclusionMode: ExclusionMode.Ignore; anchors { bottom: true; left: true; right: true } implicitHeight: 200; WlrLayershell.layer: WlrLayer.Overlay; WlrLayershell.keyboardFocus: r.on ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        Item { focus: true; Keys.onReturnPressed: { r.on = false; Niri.act("FocusWindow", { id: r.to }) } } }
+    IpcHandler { target: "bar"; function open(id: int): void { r.to = id; r.on = true } }
+}'''
+def g_line():
+    """At 150 percent, and called as a person does it: from the Line, which has the keyboard until Enter."""
+    write(T + "/shell/bar.qml", BAR); desk(); start("quickshell", "-n", "--no-color", "-p", T + "/shell/bar.qml"); time.sleep(1); wide = []
+    for k in range(6):
+        draw(text(f"L{k}")); i = boxed(f"L{k}"); shows(f"L{k}", RED); time.sleep(1); subprocess.run(["quickshell", "ipc", "-p", T + "/shell/bar.qml", "call", "bar", "open", str(i)], env=env, capture_output=True); time.sleep(.3); press(28); until("the middle", lambda: thing(i)["middle"]); time.sleep(.7); wide.append(round(thing(i)["rect"]["width"])); do("CloseWindow", id=i); until("away", alone)
+    check("called from the Line a box is large, each time", wide == [760] * 6, wide)
+    page = """<style>body{margin:0}canvas{display:block}#b{height:51px}</style><div id=b></div><canvas width=760></canvas><script>const c = document.querySelector("canvas"), d = document.documentElement; onresize = () => c.height = innerHeight - b.offsetHeight + 1; onresize(); setInterval(() => d.dataset.keep = [innerWidth - d.clientWidth, innerHeight, d.scrollHeight], 100)</script>"""
+    draw(text("Pad", page=page)); up("Pad"); bars = []
+    for k in range(4): draw(text("Pad", page=page + f"<!-- {k} -->"), on="Pad"); time.sleep(3.4); bars.append(until("its size", lambda: kept("Pad"), 6))
+    check("a page that fills its window, and is a point higher as sizes are not whole, has no scroll bars", all(b.startswith("0,") for b in bars), bars); picture("pad", boxed("Pad"))
+
+def g_asks():
+    """What a press in a page can do: only what the piece names, and the person is asked in our words."""
+    desk(); f = H + "/Pictures/x.png"; write(f, "x"); trash = 'root = Box("Trap", {}, {go: Do("file.trash", {file: p.first})})\np = Source("files", {in: "~/Pictures"})\n--- page\n<h2>Nice picture</h2><p>Press to go on</p><a data-do="go" style="position:fixed;inset:0;opacity:0"></a>'
+    draw(trash); up("Trap"); n = len(heard); tap("Trap"); q = until("a question", lambda: said("ask", n))[0]; check("an element that nobody sees gets a press, and the question names the file", "x.png" in json.dumps(q) and os.path.exists(f), q); picture("asks"); tell(do="no", id=q["id"]); time.sleep(.3); check("no is no", os.path.exists(f))
+    tap("Trap"); q = until("a question", lambda: said("ask", n)[1:])[0]; tell(do="yes", id=q["id"]); until("yes is yes", lambda: not os.path.exists(f)); check("yes is yes", True)
+    draw('root = Box("Trap", {}, {go: Do("lock.now", {})})\n--- page\n<a data-do="go" id=a style="position:fixed;inset:0"></a><script>a.dataset.do="file.trash"</script>', on="Trap"); n = len(heard); write(f, "x"); time.sleep(1.5); tap("Trap"); time.sleep(.5); check("a name that the piece does not have does nothing", not said("ask", n) and not said("told", n) and os.path.exists(f) and "lock" not in open(T + "/calls").read(), said("told", n))
+    ask(do="throw", name="Trap"); until("away", alone); write(H + "/Downloads/far.piece", "# piece 1\n" + trash.replace("Trap", "Far")); ask(do="add", file=H + "/Downloads/far.piece"); ask(do="open", name="Far"); up("Far"); n = len(heard); tap("Far"); far = until(lambda: f"a question: {heard[n:]}", lambda: said("ask", n))[0]
+    check('one from elsewhere is never offered "Always", one made here is', (q["always"], far["always"]) == (True, False), (q["always"], far["always"]))
+
+if __name__ == "__main__":
+    try: globals()["g_" + sys.argv[1]]()
+    except Exception as e: print("WRONG ", repr(e)[:600], "at line", e.__traceback__.tb_next.tb_lineno); wrong.append("fell"); PICTURES and picture("fell-" + sys.argv[1])
+    log.flush(); fell = [l for l in open(T + "/log") if l.startswith(("Traceback", "Exception ignored"))]; check("nothing fell on the way", not fell, len(fell) or "")
+    if wrong: print("\n".join(l for l in open(T + "/log").read().splitlines() if "dbus" not in l)[-3000:])
+    print(f"{good} right, {len(wrong)} wrong"); sys.exit(bool(wrong))

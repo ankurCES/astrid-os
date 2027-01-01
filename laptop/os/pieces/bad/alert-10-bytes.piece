@@ -1,0 +1,6 @@
+# piece 1
+# says l: a size is counted in bytes: 50 GB is written 50000000000
+root = Card("x", [a])
+d = Source("disk", {})
+a = Stat("Free", d.free)
+l = Alert("The disk is full", d.free, "below", 10)

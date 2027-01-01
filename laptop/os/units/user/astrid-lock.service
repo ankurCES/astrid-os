@@ -1,0 +1,19 @@
+[Unit]
+Description=Lock screen
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Slice=session.slice
+Environment=QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 MALLOC_CONF=narenas:1
+ExecStart=/usr/bin/qs --no-color -p /usr/share/astrid/door/lock.qml
+# It locks again by itself after a crash, but not when the engine has gone: without it there is no screen to lock, and it would only crash.
+# Its socket tells that. Its unit counts as running for most of a second longer. Only a socket that refuses counts: if socat cannot run, it locks
+ExecCondition=/usr/bin/sh -c '! socat -u /dev/null UNIX-CONNECT:%t/${WAYLAND_DISPLAY} 2>&1 | grep -q "E connect"'
+Restart=always
+RestartSec=200ms
+
+[Install]
+WantedBy=graphical-session.target

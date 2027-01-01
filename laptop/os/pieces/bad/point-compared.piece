@@ -1,0 +1,5 @@
+# piece 1
+# says a: h.at is a point and h.at is a point: == does not go with them
+root = Card("x", [a])
+h = Source("here")
+a = State("x", h.at == h.at)

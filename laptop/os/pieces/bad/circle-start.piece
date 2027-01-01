@@ -1,0 +1,4 @@
+# piece 1
+# says a: a leads back to itself
+root = Card("x", [a])
+a = Slider("X", 0, 9, a)

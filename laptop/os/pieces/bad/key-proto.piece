@@ -1,0 +1,4 @@
+# piece 1
+# says a: choose another name than __proto__
+root = Card("x", [a])
+a = Button("x", Do("copy", {__proto__: 1}))

@@ -1,0 +1,12 @@
+# piece 1
+root = Card("Why the fan is loud", [now, say, who, chip])
+c = Source("cpu", {}, 2)
+now = Row([heat, use, fan])
+heat = Stat("Processor", c.temperature)
+use = Stat("In use", c.use)
+fan = Stat("Fan", c.fan)
+p = Source("programs", {by: "cpu", top: 5}, 5)
+say = Text("{@First(p.rows, \"name\")} works the most, {@First(p.rows, \"use\")} of the processor")
+who = Table(p.rows, ["name", "use"], Do("program.end", {process: row.process}))
+g = Source("graphics", {}, 10)
+chip = Text("NVIDIA chip: {g.state} {g.user}")

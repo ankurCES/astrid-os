@@ -1,0 +1,8 @@
+{
+  "policies": {
+    "NoDefaultBookmarks": true,
+    "Preferences": { "dom.fullscreen.keyboard_lock.enabled": { "Value": false, "Status": "default" } },
+    "SearchEngines": { "Default": "DuckDuckGo" },
+    "Handlers": { "schemes": { "mailto": { "action": "useSystemDefault", "ask": false } } }
+  }
+}

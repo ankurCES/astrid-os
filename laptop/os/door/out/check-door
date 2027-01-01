@@ -1,0 +1,549 @@
+#!/usr/bin/python3
+"""Checks the door without a phone, a tailnet or a laptop: check-door, on any Linux with openssl, best as root, half a minute. `check-door broken` breaks the door in many ways, one at a time, and each has to be found.
+Tailscale, `tailscale serve`, the shell, the lock screen, root, the eye, the window engine and the devices with their passkeys are made up here. ONLY=STEP runs one of them, or breaks only what that one has to find. The door runs as it is, started with sockets as systemd does it; only its folders and its waiting times
+are others. check-page uses the same stage with a real browser."""
+import atexit, base64, contextlib, hashlib, http.server, json, os, pathlib, queue, re, secrets, select, shutil, signal, socket, socketserver, struct, subprocess as sp, sys, tempfile, threading, time
+HERE = pathlib.Path(__file__).resolve().parent; HOST = 'laptop.made-up.ts.net'; b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip('=')
+OPENSSL = '/usr/bin/openssl' if sys.platform == 'linux' else shutil.which('openssl')
+
+# ---- a made-up tailnet, in the form of the real one: tailcfg.Node, tailcfg.UserProfile and ipnstate.Status, as ipn/localapi gives them
+
+def node(id, name, user, ip, tags=None): return {'ID': int(hashlib.sha256(id.encode()).hexdigest()[:8], 16), 'StableID': id, 'Name': f'{name}.made-up.ts.net.', 'User': user, 'Key': 'nodekey:' + '0' * 64, 'Addresses': [ip + '/32'], 'ComputedName': name, 'Hostinfo': {'OS': 'iOS', 'Hostname': name}, 'MachineAuthorized': True, **({'Tags': tags} if tags else {})}
+USERS = {11: {'ID': 11, 'LoginName': 'anna@made-up.example', 'DisplayName': 'Anna'}, 22: {'ID': 22, 'LoginName': 'bert@made-up.example', 'DisplayName': 'Bert'}, 33: {'ID': 33, 'LoginName': 'tagged-devices', 'DisplayName': 'Tagged Devices'}}
+def tailnet(): return {'100.64.0.1': node('nLaptop1CNTRL', 'laptop', 11, '100.64.0.1'), '100.64.0.2': node('nPhone22CNTRL', 'phone', 11, '100.64.0.2'), '100.64.0.3': node('nMac3333CNTRL', 'studio-mac', 11, '100.64.0.3'), '100.64.0.4': node('nBerts44CNTRL', 'phone', 22, '100.64.0.4'), '100.64.0.5': node('nServer5CNTRL', 'nas', 33, '100.64.0.5', ['tag:server']), '100.64.0.8': node('nPixel8CNTRL', 'pixel', 11, '100.64.0.8')}
+
+class Local(http.server.BaseHTTPRequestHandler):
+    """/run/tailscale/tailscaled.sock"""
+    def log_message(s, *a): pass
+    def address_string(s): return ''
+    def say(s, code, d): d = json.dumps(d, indent='\t').encode() if isinstance(d, dict) else d.encode() + b'\n'; s.send_response(code); s.send_header('Content-Type', 'application/json' if code == 200 else 'text/plain'); s.end_headers(); s.wfile.write(d)
+    def do_GET(s):
+        t = s.server.stage; path, _, q = s.path.partition('?'); q = dict(x.split('=', 1) for x in q.split('&') if '=' in x); t.asked.append(s.path)
+        if s.headers.get('Host') not in (None, '', 'local-tailscaled.sock') or s.headers.get('Origin') or s.headers.get('Referer'): return s.say(403, 'invalid localapi request')
+        if t.mute: time.sleep(5); return
+        if path == '/localapi/v0/status': me = t.nodes['100.64.0.1']; return s.say(200, {'Version': '1.106.6', 'BackendState': 'Running', 'Self': {'ID': me['StableID'], 'HostName': 'laptop', 'DNSName': me['Name'], 'UserID': me['User'], 'Online': True}, 'MagicDNSSuffix': 'made-up.ts.net', 'CertDomains': [HOST], 'Peer': None if q.get('peers') == 'false' else {}, 'User': {}})
+        if path != '/localapi/v0/whois': return s.say(404, 'not found')
+        n = t.nodes.get(q.get('addr', '')); s.say(200, {'Node': n, 'UserProfile': USERS[n['User']], 'CapMap': None}) if n else s.say(404, f'no match for {q.get("addr")}:0')
+class Unix(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): daemon_threads = True
+class Rootd(socketserver.StreamRequestHandler):
+    """/run/astrid/root.sock, as far as the door may ask there. t.root: None, "mute" or "full", what is wrong with it"""
+    def handle(s):
+        t = s.server.stage; m = json.loads(s.rfile.readline()); t.rooted.append(m)
+        if t.root == 'mute': return time.sleep(4)
+        if not t.root:
+            with t.one: l = json.loads((t.dir / 'guests.json').read_text()); (t.dir / 'g').write_text(json.dumps([k for k in l if k['id'] != m['args']['id']])); os.rename(t.dir / 'g', t.dir / 'guests.json')
+        with contextlib.suppress(OSError): s.wfile.write(json.dumps({'done': True, 'code': int(t.root == 'full'), 'note': 'x'}).encode() + b'\n')
+
+class Stage:
+    """Everything around the door, in a folder of its own."""
+    def __init__(t, source=None, sockets=('page', 'door', 'hand'), page=None, **other):
+        t.dir = d = pathlib.Path(tempfile.mkdtemp(prefix='door-', dir='/tmp')); atexit.register(t.close); os.chmod(d, 0o755); t.nodes, t.asked, t.mute, t.out, t.p, t.root, t.rooted, t.one = tailnet(), [], False, [], None, None, [], threading.Lock()
+        for n in 'run', 'out', 'proc', 'code', 'kept': (d / n).mkdir()
+        (d / 'code/door.py').write_text(source or (HERE / 'door.py').read_text()); (d / 'code/page.html').write_text(page or (HERE / 'page.html').read_text()); (d / 'slept').write_text('0'); s = Unix(str(d / 'ts'), Local); s.stage = t; threading.Thread(target=s.serve_forever, daemon=True).start()
+        fonts = next((p for p in ('/usr/share/fonts/astrid', *(q / 'deck/fonts' for q in HERE.parents)) if (pathlib.Path(p) / 'SchibstedGrotesk.ttf').exists()), '')
+        t.set = {'RUN': f'{d}/run', 'OUT': f'{d}/out', 'SHUT': f'{d}/nobody', 'GUESTS': f'{d}/guests.json', 'KEPT': f'{d}/kept/kept.json', 'HELPER': f'{d}/root.sock', 'LEFT': f'{d}/left.json', 'TAILSCALE': f'{d}/ts', 'PROC': f'{d}/proc', 'FONTS': str(fonts), 'ROOT': os.getuid(), 'OPENSSL': OPENSSL, **other}
+        t.sockets = []
+        for n in sockets: s = socket.socket(socket.AF_UNIX); s.bind(f'{d}/run/{n}.sock'); os.chmod(f'{d}/run/{n}.sock', 0o777); s.listen(64); t.sockets.append(s)        # open to all here, to see that the door looks for itself
+        t.unit(os.getpid(), 'astrid-other'); threading.Thread(target=t.starts, daemon=True).start()
+    def helps(t): s = Unix(str(t.dir / 'root.sock'), Rootd); s.stage = t; threading.Thread(target=s.serve_forever, daemon=True).start()
+    def starts(t):
+        """As systemd does it: the door is started when somebody calls, and again after it has ended."""
+        while l := t.sockets:
+            try: there = select.select(l, [], [], .2)[0]; files = [s.fileno() for s in l]
+            except (OSError, ValueError): return        # closed
+            if there and t.sockets:
+                load = f'''import asyncio, importlib.util, json, os, socket, sys, time
+sys.dont_write_bytecode = True; spec = importlib.util.spec_from_file_location('door', sys.argv[1]); door = importlib.util.module_from_spec(spec); spec.loader.exec_module(door); door.__dict__.update(json.loads(sys.argv[2]))
+zone = os.path.dirname(sys.argv[3]) + '/zone'; door.sleeps = lambda: (os.path.exists(zone) and os.environ.update(TZ=open(zone).read()), float(open(sys.argv[3]).read() or 0))[1]; {MAC if sys.platform == 'darwin' else ''}
+run = door.subprocess.run; door.subprocess.run = lambda c, **k: ([os.lseek(f, 0, 0) for f in k['pass_fds']], run([door.OPENSSL] + c[1:], **k))[1]
+asyncio.run(door.main([socket.socket(fileno=int(f)) for f in sys.argv[4:]]))'''
+                t.p = sp.Popen([sys.executable, '-I', '-c', load, str(t.dir / 'code/door.py'), json.dumps(t.set), str(t.dir / 'slept'), *map(str, files)], pass_fds=files, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, bufsize=1)
+                for l in t.p.stdout: t.out.append(l.rstrip()); l.startswith('{') or print('   the door:', l.rstrip(), flush=True)
+                t.p.wait()
+    def unit(t, pid, name, uid=None): u = os.getuid() if uid is None else uid; p = t.dir / 'proc' / str(pid); p.mkdir(exist_ok=True); (p / 'cgroup').write_text(f'0::/user.slice/user-{u}.slice/user@{u}.service/session.slice/{name}.service\n')
+    def guests(t, *l): (t.dir / 'g').write_text(json.dumps([dict(d.entry(), **k) for d, k in l])); os.rename(t.dir / 'g', t.dir / 'guests.json')
+    def who(t):
+        try: return json.loads((t.dir / 'run/who.json').read_text())
+        except OSError: return {'who': [], 'asks': None}
+    def visits(t): return [json.loads(l) for l in list(t.out) if l.startswith('{')]
+    def ask(t, o, as_='astrid-other', uid=None): return Inside(t, as_, uid).ask(o)
+    def close(t):
+        s, t.sockets = t.sockets, []; t.p and t.p.poll() is None and t.p.kill(); [x.close() for x in s]; shutil.rmtree(t.dir, ignore_errors=True)
+MAC = '''import os as O, tempfile as T, subprocess
+door.peer = lambda w: (lambda s: (int.from_bytes(s.getsockopt(0, 2, 4), 'little'), O.getuid()))(w.get_extra_info('socket')); door.os.memfd_create = lambda n: (lambda p: (O.open(p[1], O.O_RDWR), O.unlink(p[1]))[0])(T.mkstemp()); door.time.CLOCK_BOOTTIME = 6
+start = door.asyncio.start_unix_server; door.asyncio.start_unix_server = lambda f, cleanup_socket, **k: start(f, **k)'''        # Chrome is on the Mac, and it has neither SO_PEERCRED nor files in memory
+
+class Inside:
+    """A program of this laptop at door.sock, or at another one, in the unit that is asked for."""
+    def __init__(c, t, unit='astrid-other', uid=None, sock='door'):
+        a, b = socket.socketpair(); c.dir = t.dir; code = '''import os, select, socket, sys
+sys.excepthook = lambda *a: None
+c = socket.fromfd(int(sys.argv[2]), socket.AF_UNIX, socket.SOCK_STREAM); len(sys.argv) > 3 and os.setuid(int(sys.argv[3])); c.recv(1); s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])
+while True:
+    for f in select.select([c, s], [], [])[0]:
+        d = f.recv(1 << 18)
+        if not d: sys.exit()
+        (s if f is c else c).sendall(d)'''
+        c.p = sp.Popen([sys.executable, '-I', '-c', code, f'{t.dir}/run/{sock}.sock', str(b.fileno())] + ([str(uid)] if uid else []), pass_fds=(b.fileno(),)); b.close(); t.unit(c.p.pid, unit, uid); c.s = a; c.s.settimeout(8); c.s.sendall(b'.'); c.f = c.s.makefile('rb')
+    one = threading.Lock()
+    def say(c, o, data=b''):
+        with c.one: c.s.sendall(json.dumps(o).encode() + b'\n' + data)
+    def line(c, secs=4, word=None):
+        end = time.time() + secs
+        while (left := end - time.time()) > 0:
+            c.s.settimeout(left)
+            try: m = json.loads(c.f.readline() or '{}')
+            except OSError: c.f = c.s.makefile('rb'); return {}
+            if not m or word is None or word in m: return m
+        return {}
+    def ask(c, o): c.say(o); return c.line()
+    def close(c): c.s.close(); c.p.terminate(); c.p.wait()
+
+class Shell:
+    """The shell, or the lock screen while it is locked: says every now and then that a guest is seen."""
+    def __init__(s, t, unit='astrid-shell'): s.t, s.on, s.unit, s.c = t, True, unit, Inside(t, unit); threading.Thread(target=s.go, daemon=True).start()
+    def go(s):
+        while s.on:
+            for g in s.t.who()['who']:
+                try: there = s.c.ask({'do': 'seen', 'id': g['id']})
+                except (OSError, ValueError): there = None
+                if not there and s.on: s.c.close(); s.c = Inside(s.t, s.unit)        # the door had ended, and is another one now
+            time.sleep(.4)
+    def stop(s): s.on = False
+
+class Engine:
+    """The window engine at hand.sock: says what its keyboard has, takes every guest, and writes down each line. answers: False, and it says nothing"""
+    LETTERS = ''.join(map(chr, range(32, 127))) + 'äöüß'
+    def __init__(e, t, unit='niri', letters=LETTERS, answers=True): e.answers, e.all, e.t, e.c = answers, [], 0, Inside(t, unit, sock='hand'); letters is None or e.c.say({'letters': letters}); threading.Thread(target=e.go, daemon=True).start()
+    def go(e):
+        e.c.s.settimeout(None)
+        with contextlib.suppress(OSError, ValueError):
+            for l in e.c.f:
+                m = json.loads(l); e.all.append(m); assert len(l) <= 8192 and type(m.get('t')) is int
+                if m.get('guest'): e.t = m['t']; e.answers and e.says('works')
+        e.gone = True
+    gone = False
+    def says(e, state, t=None, **k): e.c.say({'state': state, 't': e.t if t is None else t, **k})
+    def got(e): return [{k: v for k, v in m.items() if k != 't'} for m in e.all]        # without the time
+    def works(e): return e.all and next((m['guest'] for m in reversed(e.all) if 'guest' in m), None)
+    def freeze(e, on=True): e.c.p.send_signal(signal.SIGSTOP if on else signal.SIGCONT)
+    def close(e):
+        with contextlib.suppress(OSError): e.c.p.kill(); e.c.s.close()
+
+class Eyes:
+    """The eye: a picture for each wish, a word each second, and it calls the engine. makes: what comes then. still: it says nothing"""
+    LIST = [{'id': 7, 'name': 'Firefox', 'flare': 'Reading'}, {'id': 9, 'name': 'Terminal', 'flare': 'Writing'}]
+    def __init__(e, t, makes=Engine, list=LIST): e.t, e.makes, e.engine, e.all, e.on, e.mute, e.still = t, makes, None, [], True, False, False; e.c = Inside(t, 'astrid-guest'); e.c.say({'do': 'eye'}); e.lists(list); [threading.Thread(target=f, daemon=True).start() for f in (e.go, e.here)]
+    def here(e):
+        with contextlib.suppress(OSError):
+            while e.on: e.still or e.c.say({'here': True}); time.sleep(.5)
+    def lists(e, l, says='Never shown here', **k): e.c.say({'list': l, 'says': says, **k})
+    def go(e):
+        e.c.s.settimeout(None)
+        with contextlib.suppress(OSError, ValueError):
+            for l in e.c.f:
+                m = json.loads(l); e.all.append(m)
+                if 'hand' in m and e.makes: e.engine = e.makes(e.t)
+                if m.get('look') is not None and not e.mute: e.shows(m['guest'])
+    def shows(e, g, whole=1): d = picture(whole, time.monotonic_ns() // 1000, b'x' * 3000); e.c.say({'guest': g, 'picture': len(d)}, d)
+    def close(e): e.on = False; e.engine and e.engine.close(); e.c.close()
+
+class Left:
+    """What the person left open behind the lock: root writes left.json and touches it again and again."""
+    def __init__(l, t, d, window='all', thing='the whole screen', work=False, **more): l.p, l.t, l.on = t.dir / 'left.json', t, True; n = int(time.time()); l.d = {'id': d.id, 'name': d.name, 'window': window, 'thing': thing, 'work': work, 'since': n, 'until': n + 7200, **more}; l.write(); threading.Thread(target=l.go, daemon=True).start()
+    def write(l, **more): l.d |= more; (l.t.dir / 'l').write_text(json.dumps(l.d)); os.rename(l.t.dir / 'l', l.p)
+    def go(l):
+        while l.on:
+            with contextlib.suppress(OSError): os.utime(l.p)
+            time.sleep(.3)
+    def ends(l): l.on = False; l.p.unlink(missing_ok=True)
+
+
+# ---- a device with a passkey, and its browser
+
+class Device:
+    def __init__(d, name, ip, id, rsa=False):
+        d.name, d.ip, d.id, d.pem = name, ip, id, f'{tempfile.gettempdir()}/key-{secrets.token_hex(4)}'; atexit.register(lambda: pathlib.Path(d.pem).unlink(missing_ok=True)); d.passkey = b64(secrets.token_bytes(20))
+        sp.run([OPENSSL, 'genpkey', '-out', d.pem, '-algorithm'] + (['RSA', '-pkeyopt', 'rsa_keygen_bits:2048'] if rsa else ['EC', '-pkeyopt', 'ec_paramgen_curve:P-256']), check=True, capture_output=True); d.key = b64(sp.run([OPENSSL, 'pkey', '-in', d.pem, '-pubout', '-outform', 'DER'], check=True, capture_output=True).stdout)
+    def entry(d): return {'id': d.id, 'name': d.name, 'passkey': d.passkey, 'key': d.key, 'work': False, 'ask': False, 'since': int(time.time()) - 5, 'counts': True}
+    def proof(d, n, flags=5, origin='https://' + HOST, rp=HOST, kind='webauthn.get', spoil=False, passkey=None, more={}):
+        data = hashlib.sha256(rp.encode()).digest() + bytes([flags]) + struct.pack('>I', 1); client = json.dumps({'type': kind, 'challenge': n, 'origin': origin, 'crossOrigin': False, **more}).encode()
+        s = sp.run([OPENSSL, 'dgst', '-sha256', '-sign', d.pem], input=data + hashlib.sha256(client).digest(), capture_output=True).stdout; return {'id': passkey or d.passkey, 'data': b64(data[:-1] + b'\2' if spoil else data), 'client': b64(client), 'sign': b64(s)}
+
+def calls(t, ip, path='/', headers=None, uid=None, raw=None):
+    """What `tailscale serve` hands over: it takes away what the caller says about itself and puts there what it knows (ipn/ipnlocal/serve.go)."""
+    s = socket.socket(socket.AF_UNIX); s.settimeout(8); s.connect(f'{t.dir}/run/page.sock'); h = {'Host': 'localhost', 'X-Forwarded-Host': HOST, 'X-Forwarded-Proto': 'https', **({'X-Forwarded-For': ip} if ip else {}), **(headers or {})}
+    s.sendall(raw or (f'GET {path} HTTP/1.1\r\n' + ''.join(f'{k}: {v}\r\n' for k, v in h.items()) + '\r\n').encode()); return s
+def page(t, ip, path='/', **h):
+    with calls(t, ip, path, h) as s: d = s.makefile('rb').read()
+    head, _, body = d.partition(b'\r\n\r\n'); l = head.decode().split('\r\n'); return int((l[0].split() + ['', '0'])[1]) if d else 0, {k.lower(): v for k, v in (x.split(': ', 1) for x in l[1:])}, body
+
+class Visit:
+    """The page of a device, without a browser."""
+    def __init__(v, t, ip, origin='https://' + HOST, got=True, **more):
+        v.t, v.ip, v.got = t, ip, got; v.s = calls(t, ip, '/ws', {'Upgrade': 'websocket', 'Connection': 'Upgrade', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': base64.b64encode(os.urandom(16)).decode(), **({'Origin': origin} if origin else {}), **more})
+        v.lock, v.heard, v.all, v.pictures, v.over, v.why, v.pings, v.first = threading.Lock(), [], [], [], False, None, True, {}; v.f = v.s.makefile('rb'); v.code = int((v.f.readline().split() + [0, 0])[1]); more = []
+        while (l := v.f.readline()) not in (b'\r\n', b''): more.append(l)
+        if v.code != 101: v.says = v.f.read().decode(errors='replace'); return
+        v.new = threading.Condition(); threading.Thread(target=v.read, daemon=True).start(); threading.Thread(target=v.ping, daemon=True).start(); v.hello = v.until(lambda m: 'hello' in m)
+    def raw(v, b):
+        with contextlib.suppress(OSError), v.lock: v.s.sendall(b)
+    def send(v, *l, **k): v.raw(b''.join(v.frame(o, **k) for o in l))        # several arrive in one piece, and the door hears them one right after the other
+    def frame(v, o, kind=0x81, masked=True): d = o if isinstance(o, bytes) else json.dumps(o).encode(); k = os.urandom(4); n = len(d); return bytes([kind]) + (bytes([128 * masked | n]) if n < 126 else bytes([128 * masked | 126]) + struct.pack('>H', n) if n < 65536 else bytes([128 * masked | 127]) + struct.pack('>Q', n)) + (k + bytes(c ^ k[i % 4] for i, c in enumerate(d)) if masked else d)
+    def ping(v):
+        while not v.over: v.pings and v.send({'ping': int(time.monotonic() * 1000)}); time.sleep(.3)
+    def read(v):
+        try:
+            while True:
+                a, b = v.f.read(2); n = b & 127; n = struct.unpack('>H' if n == 126 else '>Q', v.f.read(2 if n == 126 else 8))[0] if n > 125 else n; d = v.f.read(n)
+                if a & 15 == 8: v.why = struct.unpack('>H', d[:2])[0] if d else None; break
+                with v.new:
+                    if a & 15 == 2: v.pictures.append(d); v.got and v.send({'got': struct.unpack('>Q', d[1:9])[0]})
+                    else:
+                        m = json.loads(d); 'pong' in m or (v.heard.append(m), v.all.append(m))
+                        if 'n' in m: v.n = m['n']
+                    v.new.notify_all()
+        except (OSError, ValueError): pass
+        with v.new: v.over = True; v.new.notify_all()
+    def until(v, ok, secs=4):
+        with v.new:
+            v.new.wait_for(lambda: any(map(ok, v.heard)) or v.over, secs); m = next(filter(ok, v.heard), None)
+            if m is not None: del v.heard[:v.heard.index(m) + 1]
+            return m or {}
+    def says(v, words, secs=4): return bool(v.until(lambda m: words in (m.get('says') or '') or words in m.get('hello', ''), secs))
+    def state(v, s, secs=4): return v.until(lambda m: m.get('state') == s, secs)
+    def ends(v, secs=4):
+        with v.new: v.new.wait_for(lambda: v.over, secs); return v.over
+    def hears(v, secs): a = len(v.pictures); time.sleep(secs); return len(v.pictures) - a
+    def proves(v, d, word='proof', **k): n = v.n; v.send({word: d.proof(n, **k)}); return v.until(lambda m: m.get('says') or m.get('state') in ('waits', 'away'))
+    def close(v):
+        v.pings, v.over = False, True
+        with contextlib.suppress(OSError): v.s.shutdown(2)
+        v.s.close()
+
+class Wrong(Exception): pass
+def ok(what, good, more=''):
+    if not good: raise Wrong(f'{what} {more}')
+def soon(f, secs=3):
+    end = time.time() + secs
+    while time.time() < end:
+        if f(): return True
+        time.sleep(.03)
+    return False
+
+
+# ---- the steps
+
+def new(source, **other): return Stage(source, **{'SEEN': 1.2, 'LINE': 2, 'EMPTY': 1.5, 'TOLD': 1.5, **other})
+def picture(whole, t, more=b''): return bytes([whole]) + struct.pack('>Q', t) + b'\0\0\1' + more
+
+def who_calls(src):
+    t = new(src); code, h, body = page(t, '100.64.0.2'); text = body.decode()
+    ok('the page comes', code == 200 and 'never asks for a password' in text and h['cache-control'] == 'no-store'); ok('nothing from outside', not re.search(r'(src|href)="(?!data:)', text) and 'LETTERS' not in text and "default-src 'none'" in h['content-security-policy'] and f'wss://{HOST}' in h['content-security-policy'])
+    ok('it is small on its way', len(page(t, '100.64.0.2', **{'Accept-Encoding': 'gzip'})[2]) < 200_000)
+    code, h, _ = page(t, '100.64.0.2', '/left'); ok('leaving clears it', code == 200 and h['clear-site-data'] == '"cache", "storage"')
+    for what, ip, more, want, words in (('another account', '100.64.0.4', {}, 403, 'This laptop belongs to another Tailscale account. If it is yours, sign in'), ('tagged', '100.64.0.5', {}, 404, 'This machine belongs to no account'), ('the laptop itself', '100.64.0.1', {}, 403, 'This is the laptop itself'), ('an address nobody knows', '203.0.113.7', {}, 404, None),
+                                    ('from the open internet', '203.0.113.7', {'Tailscale-Funnel-Request': '?1'}, 404, None), ('from the open internet with a known address', '100.64.0.2', {'Tailscale-Funnel-Request': '?1'}, 404, None), ('a name in a header and no address', None, {'Tailscale-User-Login': 'anna@made-up.example', 'Tailscale-User-Name': 'Anna'}, 404, None), ('two addresses', '100.64.0.2, 100.64.0.4', {}, 404, None)):
+        for path in '/', '/ws', '/left': code, _, b = page(t, ip, path, **more, **({'Origin': 'https://' + HOST, 'Sec-WebSocket-Key': 'x'} if path == '/ws' else {})); ok(f'refused: {what}, {path}', code == want and (words.encode() in b if words else not b), (code, b[:60]))
+    for path in '/x', '/guests.json', '/ws', '/../door.py': ok('there is only the page ' + path, page(t, '100.64.0.2', path)[0] == 404)
+    t.mute = True; code, _, b = page(t, '100.64.0.2'); ok('Tailscale does not answer: nobody', code == 503 and b'cannot tell who you are' in b); t.mute = False
+    for o in 'https://elsewhere.example', 'http://' + HOST, f'https://{HOST}.elsewhere.example', 'null', None: v = Visit(t, '100.64.0.2', origin=o); ok(f'refused: another Origin, {o}', v.code == 403 and v.says == 'Another page may not call here')
+    if os.getuid() == 0: r = sp.run([sys.executable, '-c', f'import os, socket; os.setuid(65534); s = socket.socket(socket.AF_UNIX); s.connect("{t.dir}/run/page.sock"); s.sendall(b"GET / HTTP/1.1\\r\\nX-Forwarded-For: 100.64.0.2\\r\\n\\r\\n"); print(s.recv(99))'], capture_output=True, text=True); ok('a program of this laptop that is not root', r.stdout == "b''\n" or 'ConnectionReset' in r.stderr, r)
+    t.close()
+
+def asks(src):
+    t = new(src); phone, mac = Device('phone', '100.64.0.2', 'nPhone22CNTRL'), Device('studio-mac', '100.64.0.3', 'nMac3333CNTRL', rsa=True); v = Visit(t, phone.ip); ok('not let in yet', v.hello['step'] == 'ask' and v.hello['name'] == 'phone')
+    ok('refused: not let in', v.proves(phone).get('says') == 'This device is not let in yet'); v.send({'pair': {'key': b64(b'x' * 91), 'id': 'x'}}); ok('a key that is none', v.says('does not know'))
+    def begs(v, d): v.send({'pair': {'key': d.key, 'id': d.passkey}}); return v.until(lambda m: m.get('step') == 'asks')
+    m = begs(v, phone); a = t.who()['asks']; ok('the same four figures there and here', m and re.fullmatch(r'\d{4}', m['digits']) and a['digits'] == m['digits'] and a['name'] == 'phone' and 'key' not in a, (m, a)); r = t.ask({'do': 'asks'}); ok('root reads the request from the door', r.get('key') == phone.key and r['passkey'] == phone.passkey and r['id'] == phone.id and r['account'] == 'anna@made-up.example', r)
+    if os.getuid() == 0: ok('nobody but root reads or refuses it', all(t.ask(o, uid=1000) == {'error': 'Only root asks that'} for o in ({'do': 'asks'}, {'do': 'no', 'id': phone.id})) and t.who()['asks'])
+    w = Visit(t, mac.ip); w.send({'pair': {'key': mac.key, 'id': mac.passkey}}); ok('one at a time', w.says('Another device is asking right now')); v.close(); ok('the question stands while the phone is dark', t.who()['asks']); v = Visit(t, phone.ip); ok('and is there again', v.hello['digits'] == m['digits'] and v.hello['left'] > 200)
+    v.send({'leave': True}); ok('taken back', v.until(lambda m: m.get('step') == 'ask') and not t.who()['asks'])
+    for i in range(3): ok('asks again', begs(v, phone)); t.ask({'do': 'no', 'id': phone.id}); m = v.until(lambda m: m.get('step') in ('ask', 'rest')); ok('refused at the laptop', v.says('The laptop said no'))
+    ok('three times no: not heard for a while', m.get('step') == 'rest' and not begs(v, phone) and not t.who()['asks']); ok('another one is heard', begs(w, mac))
+    v.close(); w.send({'leave': True}); w.close(); time.sleep(2.5); v = Visit(t, phone.ip); ok('gone for a while and back: still not heard', v.hello['step'] == 'rest', v.hello); w = Visit(t, mac.ip); ok('another one still is', begs(w, mac)); v.close()
+    t.guests((mac, {'counts': False, 'since': int(time.time()) + 1})); ok('let in, not unlocked yet', w.until(lambda m: m.get('step') == 'unlock') and t.who()['asks'] is None); ok('refused: Super+Y without the password after it', w.proves(mac).get('says') == 'Unlock the laptop with the password first. Then this device counts')
+    t.guests((mac, {'counts': False, 'since': int(time.time()) - 298})); m = w.until(lambda m: m.get('step') == 'ask'); ok('not unlocked in time, and it says so', m and m['hello'].startswith('The laptop was not unlocked in 5 minutes. Ask again'), m); t.guests((mac, {'counts': False, 'since': int(time.time()) - 298})); ok('once more', w.until(lambda m: m.get('step') == 'unlock')); t.guests(); m = w.until(lambda m: m.get('step') == 'ask'); ok('put out before that is something else, and stays so', m and m['hello'] == 'This device is not let in yet' and not w.says('was not unlocked', 2.5), m); ok('asks again', begs(w, mac)); t.guests((mac, {'since': int(time.time()) + 1})); ok('it counts', w.until(lambda m: m.get('step') == 'come' and m['passkey'] == mac.passkey)); ok('in, with the other kind of key', w.proves(mac).get('state') == 'waits')
+    (t.dir / 'guests.json').write_text(json.dumps([dict(mac.entry(), counts='yes')])); ok('a file that is not in order lets nobody in', w.state('out')); t.close()
+
+def proofs(src):
+    t = new(src); phone, mac, bert = Device('phone', '100.64.0.2', 'nPhone22CNTRL'), Device('studio-mac', '100.64.0.3', 'nMac3333CNTRL'), Device('phone', '100.64.0.6', 'nPhone66CNTRL'); t.guests((phone, {}), (mac, {})); v = Visit(t, phone.ip); t.nodes['100.64.0.6'] = node('nPhone66CNTRL', 'phone', 11, '100.64.0.6')
+    v.send({'got': 5}); ok('an answer to a picture that was on its way when the visit ended is no word to answer', not v.says('First show', .4)); v.send({'look': 'all'}); ok('nothing before the proof', v.says('First show that it is you') and not t.who()['who'] and not (t.dir / 'run/look').exists())
+    for what, d, k, words in (('without finger or face', phone, {'flags': 1}, 'Without finger or face'), ('nobody was there', phone, {'flags': 4}, 'Without finger or face'), ('for another page', phone, {'origin': 'https://elsewhere.example'}, 'another page'), ('for another name', phone, {'rp': 'elsewhere.example'}, 'another page'), ('from a frame', phone, {'more': {'crossOrigin': True}}, 'another page'), ('made for something else', phone, {'kind': 'webauthn.create'}, 'another visit'),
+                              ('changed', phone, {'spoil': True}, 'The proof is wrong'), ('with a strange key', mac, {'passkey': phone.passkey}, 'The proof is wrong'), ('with the passkey of another device', mac, {}, 'This passkey belongs to another device')): r = v.proves(d, **k); ok('refused: ' + what, words in r.get('says', ''), r)
+    time.sleep(.5); v.send({'proof': {'id': phone.passkey, 'data': 'AAAA', 'client': 'AAAA', 'sign': 'AAAA'}}); ok('refused: nonsense', v.says('The proof is wrong')); w = Visit(t, phone.ip); old = phone.proof(v.n); w.send({'proof': old}); ok('refused: a proof of another visit', w.says('another visit')); w.close(); used = v.n
+    s = Visit(t, bert.ip); ok('refused: the same name on another machine', s.hello['step'] == 'ask' and s.proves(phone).get('says') == 'This device is not let in yet'); s.close(); ok('the right proof', v.proves(phone).get('state') == 'waits' and t.who()['who'][0]['name'] == 'phone')
+    v.send({'proof': phone.proof(used)}); ok('refused: the same proof twice', v.says('another visit')); ok('and the visit goes on', t.who()['who']); v.close(); ok('the line breaks: nobody is in', soon(lambda: not t.who()['who'])); v = Visit(t, phone.ip); v.send({'look': 'all'}); ok('back without a proof: nothing', v.says('First show')); v.close()
+    t.nodes[phone.ip]['Name'] = 'pixel.made-up.ts.net.'; v = Visit(t, phone.ip); ok('renamed: still the same machine, under the name it was let in with', v.proves(phone).get('state') == 'waits' and t.who()['who'][0]['name'] == 'phone'); w = Visit(t, phone.ip); w.proves(phone); ok('one visit for each device', v.says('came in again') and soon(lambda: len(t.who()['who']) == 1)); v.close(); w.close()
+    t.guests((phone, {'since': int(time.time()) - 91 * 86400}), (mac, {'since': int(time.time()) - 91 * 86400})); v = Visit(t, phone.ip); ok('it was here today, so 90 days begin today', v.hello['step'] == 'come'); w = Visit(t, mac.ip); ok('refused: not here for 90 days', w.hello['step'] == 'ask' and '90 days' in w.hello['hello']); t.close()
+
+def shows(src):
+    t = new(src); phone, mac = Device('Phone', '100.64.0.2', 'nPhone22CNTRL'), Device('Mac', '100.64.0.3', 'nMac3333CNTRL'); t.guests((phone, {}), (mac, {})); look = t.dir / 'run/look'; v = Visit(t, phone.ip); v.proves(phone); g = t.who()['who'][0]; ok('who.json says who', g['does'] == 'looks' and g['thing'] == '' and g['device'] == phone.id and g['id'])
+    ok('the shell does not show it: no picture', v.says('The laptop cannot show that you are here') and not look.exists()); ok('refused: a program that is not the shell says "seen"', 'error' in t.ask({'do': 'seen', 'id': g['id']}) and not look.exists() and not v.state('looks', .5)); ok('refused: a program that is not the eye', 'error' in t.ask({'do': 'eye'}))
+    ok('a shell of another user', 'error' in t.ask({'do': 'seen', 'id': g['id']}, 'astrid-shell.service/x')); sh = Shell(t); ok('with "seen" it begins', v.state('looks') and soon(look.exists)); eye = Inside(t, 'astrid-guest'); eye.say({'do': 'eye'}); m = eye.line(); ok('the eye hears who is there', m == {'guest': g['id'], 'look': None, 'size': None}, m)
+    L = [{'id': 7, 'name': 'Firefox', 'flare': 'Reading'}, {'id': 9, 'name': 'Terminal', 'flare': 'Writing'}]; eye.say({'list': [dict(x, title='Harbor news') for x in L], 'says': 'Nobody is at the laptop'}); ok('the list goes through', v.until(lambda m: 'list' in m) == {'list': L, 'says': 'Nobody is at the laptop'}); v.send({'look': 8}); ok('a window that is not there', v.says('That window is not there any more')); eye.line()
+    v.send({'size': [1179, 1400]}); v.send({'look': 7}); m = eye.line(); ok('the wish goes to the eye', m == {'guest': g['id'], 'look': 7, 'size': [1179, 1400]}, m); ok('and the laptop says it', soon(lambda: [(x['does'], x['thing']) for x in t.who()['who']] == [('looks', 'Firefox')])); T = time.monotonic_ns()
+    for p in picture(0, T), picture(1, T + 1, os.urandom(300_000)), picture(0, T + 2): eye.say({'guest': g['id'], 'picture': len(p)}, p)
+    m = eye.line(word='got'); ok('pictures go through unchanged, the first is a whole one, and the answer goes back', soon(lambda: len(v.pictures) == 2) and v.pictures[1] == p and v.pictures[0][0] == 1 and len(v.pictures[0]) > 300_000 and m == {'guest': g['id'], 'got': T + 1}, (len(v.pictures), m)); eye.say({'guest': 'nobody', 'picture': len(p)}, p); eye.say({'guest': g['id'], 'state': 'waits', 'says': 'x'}); ok('those for somebody else do not, and why there is none is said', v.until(lambda m: 'none' in m) == {'none': 'x'} and len(v.pictures) == 2); v.send({'size': [500, 500]}); ok('and it does not begin again by itself', not eye.line(.4, 'look') and t.who()['who'][0]['thing'] == ''); v.send({'size': [1179, 1400]}); v.send({'look': 7}); eye.line(word='look')
+    w = Visit(t, mac.ip); w.proves(mac); ok('two at once', w.state('looks') and len(t.who()['who']) == 2); w.send({'look': 'all'}); eye.line(word='look'); m = eye.line(word='look'); ok('each has its own', m['look'] == 'all' and m['guest'] != g['id'], m); eye.say({'guest': m['guest'], 'picture': len(picture(1, 5))}, picture(1, 5)); ok('nobody gets the other one\'s picture', soon(lambda: len(w.pictures) == 1) and len(v.pictures) == 2); w.close()
+    eye.say({'list': L[1:]}); ok('a window that closes', v.says('not there any more')); v.send({'look': 'all'}); ok('everything', soon(lambda: t.who()['who'][0]['thing'] == 'the whole screen')); eye.say({'guest': g['id'], 'picture': 5 << 20}); ok('a picture that is far too large ends the eye, not the door', v.says('The picture has stopped')); eye = Inside(t, 'astrid-guest'); eye.say({'do': 'eye'}); ok('the next eye hears it at once', eye.line() == {'guest': g['id'], 'look': 'all', 'size': [1179, 1400]})
+    sh.stop(); a = time.time(); ok('the shell is gone: the picture ends', v.state('waits', 3) and time.time() - a < 2 and soon(lambda: not look.exists())); eye.say({'guest': g['id'], 'picture': len(p)}, picture(1, 9)); n = len(v.pictures); ok('really', v.hears(.4) == 0 and len(v.pictures) == n); sh = Shell(t); ok('it is back: it goes on', v.state('looks') and soon(look.exists))
+    v.send({'leave': True}); ok('left', v.state('left')); soon(lambda: sum(x['name'] == 'Phone' for x in t.visits()) > 2); l = t.visits(); ok('one line for each thing it saw, for the journal', [(x['name'], x['does'], x['thing']) for x in l if x['name'] == 'Phone'] == [('Phone', 'looks', 'Firefox')] * 2 + [('Phone', 'looks', 'the whole screen')] and all(set(x) == {'name', 'does', 'thing', 'since', 'until'} for x in l), l); ok('a title goes nowhere, not even when the eye sends one', not any(b'Harbor' in f.read_bytes() for d in ('run', 'kept', 'out') for f in (t.dir / d).iterdir() if f.is_file()) and 'Harbor' not in ''.join(t.out))
+    ok('nobody is there: it ends by itself', soon(lambda: eye.line(.1, 'end') or True) and (eye.close(), v.close(), sh.stop(), sh.c.close()) and soon(lambda: t.p.poll() is not None, 6) and t.p.returncode == 0 and not look.exists()); ok('and the next call starts it again', page(t, phone.ip)[0] == 200); t.close()
+
+def ends(src):
+    t = new(src, REST=2.5, WARN=1.2); phone, mac = Device('Phone', '100.64.0.2', 'nPhone22CNTRL'), Device('Mac', '100.64.0.3', 'nMac3333CNTRL'); t.guests((phone, {}), (mac, {})); sh = Shell(t); v = [None]
+    def comes(d=phone): v[0] = Visit(t, d.ip); v[0].proves(d); ok('in', v[0].state('looks'), (sys._getframe(1).f_lineno, v[0].heard, v[0].why, v[0].hello)); v[0].send({'look': 'all'}); return v[0], t.who()['who'][-1]['id']
+    def over(what, words, state='out'): ok(what, words in (v[0].state(state).get('says') or '') and soon(lambda: not t.who()['who'] and not (t.dir / 'run/look').exists()) and v[0].until(lambda m: 'hello' in m), (t.who(), v[0].heard)); v[0].close()
+    comes(); t.ask({'do': 'end', 'id': 'nobody'}); ok('somebody else is meant', not v[0].state('out', .3)); v[0].send({'touch': True}); ok('put out: ', t.ask({'do': 'end', 'id': t.who()['who'][0]['id']}) == {'ok': True}); over('put out', 'Somebody at the laptop put you out'); comes(); t.ask({'do': 'end', 'id': 'all'}); over('all put out', 'Somebody at the laptop put you out')
+    comes(); l = Shell(t, 'astrid-lock'); over('the lock', 'The laptop is locked. It locks 10 minutes after the last key typed there, and shows nothing until somebody unlocks it', 'locked'); x = Visit(t, phone.ip); x.proves(phone); ok('still locked', x.state('locked')); l.stop(); x.close(); time.sleep(.5); comes(); e = Inside(t, 'astrid-guest'); e.say({'do': 'eye'}); e.line(); e.say({'locked': True}); over('the engine says that it is locked', 'The laptop is locked. It locks 10 minutes after the last key typed there, and shows nothing until somebody unlocks it', 'locked'); e.close()
+    comes(); (t.dir / 'slept').write_text('60'); over('sleep', 'The laptop was asleep'); comes(); v[0].until(lambda m: 0, 1.6); v[0].heard.clear(); comes(); ok('told before', v[0].says('Touch the page')); v[0].send({'touch': True}); ok('a touch counts', not v[0].state('out', 1.1)); over('nobody touched it', 'Nobody touched this page')
+    comes(); a = time.time(); v[0].pings = False; ok('no word for a while', v[0].ends(4) and time.time() - a > 1.5 and soon(lambda: not t.who()['who'])); comes(); t.guests((mac, {})); over('put out for good at the laptop', 'put out for good'); ok('and not let in', Visit(t, phone.ip).hello['step'] == 'ask'); t.guests((phone, {}), (mac, {}))
+    comes(); p = v[0]; comes(mac); v[0].send({'out': 'nPhone22CNTRL'}); ok('another device is lost', p.says('put out for good') and v[0].says('Phone does not come in any more')); p.close(); ok('it stays out', Visit(t, phone.ip).hello['step'] == 'ask'); e = Inside(t, 'astrid-guest'); e.say({'do': 'eye'}); ok('nobody was signed in then, who tells root: the next eye hears it', e.line(word='lost') == {'lost': 'nPhone22CNTRL'}); e.close(); v[0].close(); t.p.kill(); time.sleep(.3); ok('it stays out after a new start', Visit(t, phone.ip).hello['step'] == 'ask'); t.guests((phone, {'since': int(time.time()) + 1}), (mac, {})); ok('until it is let in anew', soon(lambda: Visit(t, phone.ip).hello['step'] == 'come'))
+    def step(want): x = Visit(t, phone.ip); r = x.hello['step'] == want or x.until(lambda m: m.get('step') == want); x.close(); return r
+    for ago in 7200, -7200:
+        comes(mac); t.guests((phone, {'since': int(time.time()) + ago}), (mac, {})); ok('it may come in', step('come')); v[0].send({'out': 'nPhone22CNTRL'}); ok('lost, whatever the clock said when it was let in', step('ask')); t.guests((phone, {'since': int(time.time()) - ago // 2}), (mac, {})); ok('and in anew', step('come')); v[0].close()
+    t.guests((phone, {}), (mac, {})); shutil.rmtree(t.dir / 'kept'); comes(); ok('a full disk: only when it was last here is lost', t.who()['who']); v[0].close(); (t.dir / 'kept').mkdir()
+    time.sleep(1.2); comes(); v[0].send({'out': 'all'}); ok('everybody is put out: root hears it', soon(lambda: len(list((t.dir / 'out').iterdir())) == 1)); (t.dir / 'nobody').write_text('x'); over('nobody', 'Nobody gets in until'); code, _, b = page(t, phone.ip); ok('refused: while nobody gets in', code == 403 and b'Nobody gets in until' in b); (t.dir / 'nobody').unlink(); comes(); t.p.send_signal(signal.SIGTERM); a = time.time(); ok('stopped: it says so and is gone within a second', v[0].says('closed this page') and v[0].ends(1) and soon(lambda: t.p.poll() is not None, 1)); t.close(); sh.stop()
+    t = new(src, GONE=2.5); t.guests((phone, {})); sh = Shell(t); comes(); ok('nobody touches it, and it stands on the screen: it goes on', not v[0].state('locked', 3.2)); sh.stop(); a = time.time(); ok('the person signs out: the picture goes at once', v[0].state('waits', 2)); over('and then the visit', 'Nobody is signed in at the laptop. It shows nothing until somebody signs in there', 'locked'); ok('not when only the shell starts anew', time.time() - a > 2); t.close()
+
+def limits(src):
+    t = new(src, LINE=20); phone = Device('Phone', '100.64.0.2', 'nPhone22CNTRL'); t.guests((phone, {})); sh = Shell(t); mem = lambda: int(re.search(r'VmRSS:\s+(\d+)', open(f'/proc/{t.p.pid}/status').read())[1]) // 1000 if os.path.exists('/proc/self/status') else 0
+    def comes(**k): v = Visit(t, phone.ip, **k); v.proves(phone); ok('in', v.state('looks')); return v
+    v = comes()
+    for m in {'rm': 1}, [1], {'look': 'all', 'work': 1}, {'work': 1}, {'look': -1}: v.send(m); ok(f'not understood: {m}', v.says('Not understood'), m)
+    v.send({'look': [1]}); ok('after a few of those the page is closed', v.ends() and v.why == 1008)
+    for what, send in (('too long', lambda v: v.send({'ask': 'x' * 17000})), ('far too long', lambda v: v.send(b'x' * 70000)), ('in pieces', lambda v: v.send(b'{"ping"', kind=1)), ('not masked', lambda v: v.send({'touch': True}, masked=False)), ('binary nonsense', lambda v: [v.send(b'\0' * 9, 0x82) for _ in range(9)]), ('too fast', lambda v: [v.send({'touch': True}) for _ in range(800)]), ('too many proofs', lambda v: [v.send({'proof': {'id': 'x', 'data': 'x', 'client': 'x', 'sign': 'x'}}) for _ in range(60)])): v = comes(); send(v); ok(what + ': closed', v.ends() and soon(lambda: not t.who()['who'])); v.close()
+    v = [Visit(t, phone.ip) for _ in range(4)]; x = Visit(t, phone.ip); ok('too many pages of one device', x.code == 429); [w.close() for w in v]; time.sleep(.2); s = [calls(t, None, raw=b'GET / HT') for _ in range(40)]; time.sleep(.3); ok('forty that say nothing: some are not even heard', any(select.select([x], [], [], 0)[0] for x in s)); [x.close() for x in s]; time.sleep(.2); s = calls(t, None, raw=b'GET / HTTP/1.1\r\nX: ')
+    with contextlib.suppress(BrokenPipeError, ConnectionResetError): s.sendall(b'y' * (4 << 20)); ok('a head without end', s.recv(9) == b'')
+    s.close()
+    v = comes(got=False); v.pings = False; eye = Inside(t, 'astrid-guest'); eye.say({'do': 'eye'}); eye.line(); v.send({'look': 'all'}); eye.line(word='look'); g = t.who()['who'][0]['id']; v.lock.acquire(); v.new.acquire(); before = mem(); d = picture(1, 1, b'x' * 1_000_000)
+    with contextlib.suppress(OSError): [eye.say({'guest': g, 'picture': len(d)}, d) for _ in range(25)]
+    ok('a page that takes nothing: the visit ends and nothing piles up', soon(lambda: not t.who()['who'], 6) and mem() - before < 30, (before, mem())); v.new.release(); v.lock.release(); ok('the door is well', page(t, phone.ip)[0] == 200 and t.p.poll() is None); t.close()
+
+def talks(src):
+    t = new(src); phone, mac, pad = Device('Phone', '100.64.0.2', 'nPhone22CNTRL'), Device('Mac', '100.64.0.3', 'nMac3333CNTRL'), Device('Pad', '100.64.0.6', 'nPad6666CNTRL'); t.nodes[pad.ip] = node(pad.id, 'pad', 11, pad.ip); t.guests((phone, {}), (mac, {'ask': True}), (pad, {'ask': True, 'work': True})); sh = Shell(t)
+    def comes(d): v = Visit(t, d.ip); v.proves(d); m = v.until(lambda m: 'may' in m); ok('in', v.state('looks')); return v, m
+    v, m = comes(phone); ok('it knows what it may', m['may'] == [] and {d['name'] for d in m['devices']} == {'Mac', 'Pad'}); eye = Inside(t, 'astrid-guest'); eye.say({'do': 'eye'}); eye.line(); eye.say({'list': [], 'says': 'No window is open'}); v.until(lambda m: 'list' in m); v.send({'ask': 'What is new?'}); ok('refused: may not ask Astrid', v.says('This device may not ask Astrid')); v.close(); eye.line(word='gone')
+    v, m = comes(mac); m2 = v.until(lambda m: 'list' in m); ok('a list with nothing in it is said too', m2 == {'list': [], 'says': 'No window is open'}, m2); id = t.who()['who'][0]['id']; ok('may ask', m['may'] == ['ask']); v.send({'ask': 'What is new?'}); m = eye.line(word='ask'); ok('the question goes to the eye', m == {'guest': id, 'ask': 'What is new?', 'work': False}, m); ok('the laptop says so', soon(lambda: t.who()['who'][0]['does'] == 'asks')); eye.say({'guest': id, 'answer': 'Two mails', 'more': False}); ok('the answer comes back', v.until(lambda m: 'answer' in m) == {'answer': 'Two mails', 'more': False})
+    eye.say({'guest': id, 'question': {'id': 'q1', 'words': 'May I put it away?'}}); ok('her question comes', v.until(lambda m: 'question' in m)['question']['id'] == 'q1'); v.send({'yes': {'id': 'q1', 'proof': mac.proof(v.n)}}); ok('refused: who may only ask cannot say yes', v.says('This waits at the laptop')); v.send({'no': 'q1'}); ok('but no', eye.line(word='no') == {'guest': id, 'no': 'q1'}); v.close(); eye.line(word='gone')
+    v, _ = comes(pad); id = t.who()['who'][0]['id']; v.heard.clear(); v.send({'touch': True}); ok('a touch is no word to answer', not v.until(lambda m: 'says' in m, .4) and t.who()['who']); v.send({'yes': {'id': 'q2', 'proof': pad.proof(v.n, flags=1)}}); ok('refused: a yes without finger or face', v.says('Without finger or face')); v.until(lambda m: m.get('n')); old = pad.proof(v.n); v.send({'yes': {'id': 'q2', 'proof': old}}); ok('a yes with it', eye.line(word='yes') == {'guest': id, 'yes': 'q2'}); v.send({'yes': {'id': 'q3', 'proof': old}}); ok('each yes needs its own', v.says('another visit') and not eye.line(.3, 'yes')); t.close()
+
+def takes(src):
+    """A visit that can only put out, for a device that got lost while the laptop is locked."""
+    t = new(src, TAKES=7, HELPS=1.5); t.helps(); phone, mac, old = Device('Phone', '100.64.0.2', 'nPhone22CNTRL'), Device('Mac', '100.64.0.3', 'nMac3333CNTRL'), Device('Old', '100.64.0.6', 'nOld6666CNTRL'); t.nodes[old.ip] = node(old.id, 'old', 11, old.ip); three = (phone, {'ask': True, 'work': True}), (mac, {}), (old, {}); t.guests(*three)
+    lock = Shell(t, 'astrid-lock'); v = Visit(t, phone.ip); v.proves(phone); ok('the laptop is locked', v.state('locked') and v.until(lambda m: m.get('step') == 'come')); v.all.clear(); does = lambda: [(g['name'], g['does'], g['thing']) for g in t.who()['who'] if g['name'] == 'Phone']
+    def comes(): m = v.proves(phone, 'away'); ok('in, and only to put out', m.get('state') == 'away' and m['may'] == [] and {d['name'] for d in m['devices']} >= {'Mac'} and ('Phone', 'lists', '') in does(), (m, does())); return m
+    def over(what, words): ok(what, words in (v.state('out', 4).get('says') or '') and soon(lambda: not t.who()['who']) and v.until(lambda m: m.get('step')), (v.heard, does()))
+    # each time finger or face for this connection, and no name before that
+    for what, d, k, words in ('without finger or face', phone, {'flags': 1}, 'Without finger or face'), ('with a strange key', mac, {'passkey': phone.passkey}, 'The proof is wrong'), ('for another page', phone, {'origin': 'https://elsewhere.example'}, 'another page'): r = v.proves(d, 'away', **k); ok('refused: ' + what, words in r.get('says', ''), r)
+    v.send({'out': old.id}); ok('refused: no proof at all', v.says('First show that it is you') and len(json.loads((t.dir / 'guests.json').read_text())) == 3); x = Visit(t, phone.ip); x.send({'away': phone.proof(v.n)}); ok('refused: a proof of another visit', x.says('another visit')); x.close(); ok('and no name of another device was said', not any(n in json.dumps([v.all, x.all]) for n in ('Mac', 'Old')), v.all); a = time.time(); m = comes(); ok('then the others are there', {d['name'] for d in m['devices']} == {'Mac', 'Old'}, m)
+    # whatever the page says, and whether the laptop is unlocked or locked again: nothing to see, and nobody to ask
+    eye = Inside(t, 'astrid-guest'); eye.say({'do': 'eye'}); id = t.who()['who'][0]['id']; ok('the eye has nothing to do', eye.line() == {'end': True}); eye.say({'list': [{'id': 7, 'name': 'Firefox', 'flare': 'Reading'}], 'says': 'x'}); eye.say({'guest': id, 'picture': len(picture(1, 5))}, picture(1, 5)); eye.say({'guest': id, 'answer': 'Two mails', 'more': False})
+    WAYS = {'look': 'all'}, {'look': 7}, {'size': [500, 500]}, {'ask': 'What is new?'}, {'no': 'q1'}, {'yes': {'id': 'q1', 'proof': phone.proof(v.n)}}, {'proof': phone.proof(v.n)}, {'away': phone.proof(v.n)}, {'pair': {'key': phone.key, 'id': phone.passkey}}, {'work': True}, {'rm': 1}
+    def sees_nothing(when):
+        for m in WAYS: time.sleep(.1); v.send(m); ok(f'refused {when}: {m}', v.says('From here devices can only be put out', 1), (m, v.heard))
+        ok(f'nothing comes {when}', not v.pictures and not v.heard and not (t.dir / 'run/look').exists() and does() == [('Phone', 'lists', '')] and not eye.line(.1), (v.heard, does()))
+    sees_nothing('while it is locked'); lock.stop(); time.sleep(.5); sh = Shell(t); time.sleep(.6); sees_nothing('when it is unlocked'); sh.stop(); lock = Shell(t, 'astrid-lock'); time.sleep(.6); eye.say({'locked': True}); time.sleep(.2); sees_nothing('when it is locked again')
+    over('two minutes', 'The 2 minutes are over'); ok('not before', time.time() - a > 6.5, time.time() - a); eye.close()
+    # and all that ends another visit
+    v.heard.clear(); comes(); v.send({'leave': True}); ok('left, or the page is out of sight', v.state('left') and soon(lambda: not t.who()['who'])); v.send({'out': old.id}); ok('then nothing more', v.says('First show')); comes(); (t.dir / 'nobody').write_text('x'); over('the held Escape', 'Nobody gets in until'); (t.dir / 'nobody').unlink(); comes(); t.ask({'do': 'end', 'id': t.who()['who'][0]['id']}); over('put out', 'Somebody at the laptop put you out'); comes(); t.guests(*three[1:]); over('put out for good itself', 'put out for good'); t.guests(*three); ok('in again', v.until(lambda m: m.get('step') == 'come'))
+    # what it is for. The other one is out at once, and hears it
+    lock.stop(); time.sleep(.5); sh = Shell(t); o = Visit(t, old.ip); o.proves(old); ok('the lost one looks', o.state('looks')); comes(); time.sleep(.2); t.out.clear(); v.send({'out': old.id}); ok('it is out at once', o.says('put out for good', 1)); ok('the laptop says who does it', soon(lambda: ('Phone', 'puts', 'Old') in does(), 1), does()); time.sleep(1); ok('for long enough, and nothing else', does() == [('Phone', 'puts', 'Old')], does()); m = v.state('out'); ok('and it is true', m.get('says') == 'Old does not come in any more. Only somebody at the laptop can let it in again' and [k['id'] for k in json.loads((t.dir / 'guests.json').read_text())] == [phone.id, mac.id], m); ok('root was asked for this one thing', t.rooted == [{'do': 'propose', 'action': 'let-go', 'args': {'id': old.id}}], t.rooted)
+    ok('it stands in the journal', soon(lambda: [(l['name'], l['does'], l['thing']) for l in t.visits() if l['name'] == 'Phone'] == [('Phone', 'puts', 'Old'), ('Phone', 'lists', '')]), t.visits()); v.send({'out': mac.id}); ok('one proof, one device', v.says('First show')); ok('the lost one asks again: refused with its passkey', o.until(lambda m: m.get('step') == 'ask') and o.proves(old).get('says') == 'This device is not let in yet'); o.send({'pair': {'key': old.key, 'id': old.passkey}}); ok('it has to go the whole way: figures', o.until(lambda m: m.get('step') == 'asks')['digits'])
+    t.guests(*three[:2], (old, {'counts': False, 'since': int(time.time()) + 1})); ok('and the password', o.until(lambda m: m.get('step') == 'unlock') and o.proves(old).get('says', '').startswith('Unlock the laptop')); t.guests(*three[:2], (old, {'since': int(time.time()) + 1})); ok('then it counts', o.until(lambda m: m.get('step') == 'come')); o.close(); sh.stop(); lock = Shell(t, 'astrid-lock')
+    # what did not happen is not claimed. The door's own list is enough to keep a device out, and so is root's
+    t.guests(*three); t.root = 'mute'; comes(); v.send({'out': old.id}); m = v.state('out'); ok('root does not answer', m.get('says') == 'Old does not come in any more. Its name still stands in the laptop\'s list, which could not be changed yet' and Visit(t, old.ip).hello['step'] == 'ask', m); ok('not offered twice', {d['name'] for d in comes()['devices']} == {'Mac'})
+    three = three[:2] + ((old, {'since': int(time.time()) + 2}),); t.guests(*three); v.send({'leave': True}); shutil.rmtree(t.dir / 'kept'); t.root = None; v.state('left'); comes(); v.send({'out': old.id}); m = v.state('out'); ok('a full disk for the door, and root did it', (m.get('says') or '').endswith('Only somebody at the laptop can let it in again'), m)
+    three = three[:2] + ((old, {'since': int(time.time()) + 3}),); t.guests(*three); t.root = 'full'; time.sleep(.3); comes(); time.sleep(.2); t.out.clear(); v.send({'out': old.id}); m = v.state('out'); ok('a full disk for both', m.get('says') == 'Old may still come in. The laptop could not write down that it is out. Take it off the list of machines in your Tailscale account', m); time.sleep(.2); ok('nor does the laptop say it', [l['does'] for l in t.visits() if l['name'] == 'Phone'] == ['lists'], t.visits()); ok('it can be tried again', {d['name'] for d in comes()['devices']} == {'Mac', 'Old'}); v.send({'leave': True}); v.state('left')
+    lock.stop(); time.sleep(.5); sh = Shell(t); v.proves(phone); ok('in', v.state('looks')); v.send({'out': old.id}); ok('the same in a visit that looks, and that goes on', v.says('Old may still come in') and [g['does'] for g in t.who()['who']] == ['looks']); v.send({'leave': True}); v.state('left'); sh.stop(); (t.dir / 'kept').mkdir()
+    # nobody is signed in, so nobody says "seen": the rows inside a visit, and the same is said at the laptop
+    t.root = None; time.sleep(1.5); v.proves(phone); ok('nothing to see at the sign-in', v.says('The laptop cannot show')); time.sleep(.2); t.out.clear(); v.send({'out': old.id}); ok('the sign-in says who does it', soon(lambda: does() == [('Phone', 'puts', 'Old')], 1), does()); ok('and the visit goes on', v.says('Old does not come in any more. Only somebody') and soon(lambda: does() == [('Phone', 'looks', '')]) and [(l['does'], l['thing']) for l in t.visits()] == [('puts', 'Old')], (does(), t.visits())); v.send({'leave': True}); v.state('left'); lock = Shell(t, 'astrid-lock')
+    # everybody
+    comes(); time.sleep(.2); t.out.clear(); v.send({'out': 'all'}); ok('the laptop says that too', soon(lambda: does() == [('Phone', 'empties', '')], 1)); ok('root hears it as the held Escape', len(list((t.dir / 'out').iterdir())) == 1); over('but root does nothing', 'Devices can still come in'); time.sleep(.2); ok('and nobody writes it down', [l['does'] for l in t.visits()] == ['lists'], t.visits()); comes(); v.send({'out': 'all'}, {'leave': True}); v.state('left'); ok('root hears it, though the page has left', soon(lambda: len(list((t.dir / 'out').iterdir())) == 2)); ok('and nothing is wrong yet', does() == [('Phone', 'empties', '')], does()); (t.dir / 'nobody').write_text('x'); ok('who did it is written down', soon(lambda: sum(l['does'] == 'empties' for l in t.visits()) == 1), t.visits()); (t.dir / 'nobody').unlink(); time.sleep(.5); comes(); v.send({'out': 'all'}); time.sleep(.3); (t.dir / 'nobody').write_text('x'); over('everybody is out', 'Everybody is out. Nobody gets in until somebody at the laptop says so'); ok('and that is written down', soon(lambda: sum(l['does'] == 'empties' for l in t.visits()) == 2), t.visits()); v.close(); t.close()
+
+def deeds(src):
+    """Whoever puts somebody out: the laptop says so and the journal keeps it, however the visit goes on or ends. And no other name follows a visit that is over."""
+    t = new(src, TAKES=3, HELPS=1.5, AGAIN=1); t.helps(); phone, mac, old, pad = Device('Phone', '100.64.0.2', 'nPhone22CNTRL'), Device('Mac', '100.64.0.3', 'nMac3333CNTRL'), Device('Old', '100.64.0.6', 'nOld6666CNTRL'), Device('Pad', '100.64.0.7', 'nPad7777CNTRL'); t.nodes[old.ip] = node(old.id, 'old', 11, old.ip); all_ = (phone, {}), (mac, {}), (old, {}), (pad, {})
+    does = lambda: [(g['name'], g['does'], g['thing']) for g in t.who()['who']]; listed = lambda: {k['name'] for k in json.loads((t.dir / 'guests.json').read_text())}; wrote = lambda: [(l['does'], l['thing']) for l in t.visits() if l['does'] in ('puts', 'empties')]; since = [4]
+    def comes(): since[0] -= 1; t.guests(*((d, {'since': int(time.time()) - since[0], **k}) for d, k in all_)); time.sleep(.3); t.out.clear(); v = Visit(t, phone.ip); r = v.proves(phone, 'away'); ok('in', r.get('state') == 'away', r); return v
+    lock = Shell(t, 'astrid-lock')
+    for how, end in ('the page leaves in the same moment', lambda v: v.send({'out': old.id}, {'leave': True})), ('the line is cut in the same moment', lambda v: (v.send({'out': old.id}), v.close())):
+        v = comes(); v.all.clear(); end(v); ok(f'{how}: the laptop says who did it', soon(lambda: does() == [('Phone', 'puts', 'Old')], 1), does()); time.sleep(1); ok(f'{how}: for long enough', does() == [('Phone', 'puts', 'Old')], does()); ok(f'{how}: it is done', soon(lambda: listed() == {'Phone', 'Mac', 'Pad'}), listed()); ok(f'{how}: and written down', wrote() == [('puts', 'Old')], t.visits()); ok(f'{how}: then no other name is said', not any(n in json.dumps(v.all) for n in ('Mac', 'Pad')), v.all); ok('and it is over', soon(lambda: not does()), does()); v.close()
+    v = comes(); v.send({'out': old.id}, {'out': mac.id}); m = v.state('out'); ok('one proof, one device, also when two are named at once', (m.get('says') or '').startswith('Old does not') and soon(lambda: listed() == {'Phone', 'Mac', 'Pad'}, 1) and not soon(lambda: 'Mac' not in listed(), .6) and wrote() == [('puts', 'Old')], (m, listed(), wrote())); v.close()
+    v, o = comes(), Visit(t, old.ip); o.proves(old, 'away'); v.send({'out': old.id}); o.send({'out': phone.id}); ok('two call each other lost: the first word counts, and who is out puts out nobody', soon(lambda: len(listed()) == 3) and not soon(lambda: len(listed()) < 3, .8), listed()); v.close(); o.close()
+    v = comes(); a = time.time(); t.root = 'mute'; time.sleep(2.3); v.send({'out': old.id}); m = v.state('out', 6); ok('pressed in the last moment: the page says what became of it', (m.get('says') or '').startswith('Old does not come in any more') and time.time() - a > 3, m)
+    ok('root did not hear it', listed() == {'Phone', 'Mac', 'Old', 'Pad'}); v.close(); time.sleep(3); t.root = None; ok('root is there again: it is asked once more, and nobody has to call', soon(lambda: listed() == {'Phone', 'Mac', 'Pad'}, 4), (listed(), t.rooted[-2:])); lock.stop(); time.sleep(.5)
+    # in a visit that looks, what it looks at stands there as well
+    sh = Shell(t); comes().close(); eye = Inside(t, 'astrid-guest'); eye.say({'do': 'eye'}); eye.line(); v = Visit(t, phone.ip); v.proves(phone); ok('it looks', v.state('looks')); eye.say({'list': [], 'says': ''}); v.send({'look': 'all'}); looks = ('Phone', 'looks', 'the whole screen'); ok('at all', soon(lambda: does() == [looks]), does()); v.until(lambda m: 'devices' in m); v.heard.clear(); t.out.clear(); v.send({'out': old.id}, {'out': mac.id})
+    ok('the laptop says both', soon(lambda: does() == [looks, ('Phone', 'puts', 'Old'), ('Phone', 'puts', 'Mac')], 1), does()); m = v.until(lambda m: 'devices' in m and len(m['devices']) == 1); ok('the visit goes on, with one device', m.get('devices') and m['devices'][0]['name'] == 'Pad', m); ok('both are written down at once', wrote() == [('puts', 'Old'), ('puts', 'Mac')], t.visits()); ok('then it only looks', soon(lambda: does() == [looks]), does())
+    v.send({'out': 'all'}); ok('everybody: both again', soon(lambda: does() == [looks, ('Phone', 'empties', '')], 1), does()); ok('it did not work', v.says('Devices can still come in')); ok('and is not written down', wrote()[2:] == [] and does() == [looks], t.visits()); v.send({'out': 'all'}, {'out': 'all'}); ok('pressed twice', v.says('One moment')); time.sleep(.3); (t.dir / 'nobody').write_text('x'); ok('it worked', v.state('out')); time.sleep(.4); ok('and is written down, once', wrote()[2:] == [('empties', '')], t.visits()); v.close(); eye.close(); sh.stop(); t.close()
+
+def three(t, *rights):
+    """Three devices, two of them phones, each with rights of its own."""
+    l = Device('phone', '100.64.0.2', 'nPhone22CNTRL'), Device('pixel', '100.64.0.8', 'nPixel8CNTRL'), Device('studio-mac', '100.64.0.3', 'nMac3333CNTRL'); rights = rights or ({'work': True, 'ask': True}, {'work': True}, {}); t.guests(*zip(l, rights)); return l
+def looks(t, d, at=7):
+    v = Visit(t, d.ip); v.first = v.proves(d); ok('in', v.state('looks'), v.all)
+    if at is not None: ok('there is a list', v.until(lambda m: 'list' in m)); v.send({'look': at}); ok('a picture', soon(lambda: v.pictures))
+    v.id = next(g['id'] for g in t.who()['who'] if g['device'] == d.id); return v
+def works(v):
+    ok('working is offered', soon(lambda: 'work' in may(v)), v.all); v.heard[:] = [m for m in v.heard if 'hands' not in m]; v.send({'work': True}); m = v.until(lambda m: 'hands' in m); ok('it works', m.get('hands') == 'works' and m['says'] == '', m); return m
+def may(v): return next((m['may'] for m in reversed(list(v.all)) if 'may' in m), [])
+def gone(e): return soon(lambda: e.works() is None)
+def does(t, d): return [(g['does'], g['thing']) for g in t.who()['who'] if g['device'] == d.id]
+NO_KEYS = 'The laptop does not take keys right now. You can look'
+
+def hands_(src):
+    """Who may work, and why not."""
+    t = new(src); phone, pixel, mac = three(t); sh = Shell(t); eye = Eyes(t); every = lambda v: json.dumps(v.all)
+    m = looks(t, mac); time.sleep(.5); ok('without the right: not a word of it, and the engine is not called', may(m) == [] and 'work' not in every(m) and 'keys' not in every(m) and not any('hand' in x for x in eye.all), (m.all, eye.all)); m.send({'work': True}); ok('refused: without the right', m.until(lambda x: 'says' in x) == {'says': 'This device may only look'}); m.heard.clear(); m.send({'key': [30, True]}, {'text': 'x'}, {'at': [.5, .5]}); ok('keys without it are thrown away and not answered', not m.until(lambda x: True, .4), m.heard)
+    eye.makes = None; v = looks(t, phone, None); ok('the eye is told to call the engine', soon(lambda: any('hand' in x for x in eye.all))); time.sleep(.4); ok('nothing before that has said what its keyboard has', may(v) == ['ask'], v.all); e = eye.engine = Engine(t); ok('then it is offered', soon(lambda: may(v) == ['ask', 'work']), v.all); ok('once, as long as it is there', sum('hand' in x for x in eye.all) == 1)
+    v.send({'work': True}); ok('refused: nothing is shown', v.says('First choose a window')); eye.mute = True; v.send({'look': 7}); time.sleep(.3); v.send({'work': True}); ok('refused: no picture of it has gone out yet', v.says('First choose a window') and not e.all, e.all); eye.mute = False; v.send({'look': 7}); ok('a picture', soon(lambda: v.pictures))
+    a = t.out[:]; m2 = works(v); ok('with all letters of the keyboard', m2.get('letters') == e.LETTERS); ok('the engine hears who, where', e.got() == [{'guest': {'device': phone.id, 'name': 'phone', 'window': 7}}], e.all); ok('the laptop says it', soon(lambda: does(t, phone) == [('works', 'Firefox')]), t.who())
+    WORDS_ = {'key': [30, True]}, {'key': [30, False]}, {'text': 'aß\b\n\t'}, {'at': [0, 1]}, {'at': [.25, .75]}, {'button': [3, True]}, {'button': [3, False]}, {'wheel': [-1, .125]}, {'held': True}; b = int(time.monotonic() * 1000); v.send(*WORDS_); ok('its keys arrive as they came, in their order', soon(lambda: e.got()[1:] == list(WORDS_)), e.got()); ok('each with the time at which it was read', all(0 <= x['t'] - b < 500 for x in e.all[1:]), e.all)
+    w = looks(t, pixel, 9); ok('another phone may too', soon(lambda: may(w) == ['work'])); w.send({'work': True}); ok('refused: somebody works', w.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': 'phone is working there right now. You can look'}); n = len(e.all); w.send({'text': 'mine'}); time.sleep(.3); ok('and its keys go nowhere', len(e.all) == n and e.works()['device'] == phone.id)
+    for why, words in ('busy', 'Somebody is at the laptop. Your keys wait'), ('question', 'The laptop is asking something. Your keys wait until that is answered there'), ('other', 'Another window is in front there. Tap the picture for Firefox, or look under Windows'), ('private', 'This window is never shown here, so no key goes there'): e.says('waits', why=why); ok('waits: ' + why, v.until(lambda x: 'hands' in x) == {'hands': 'waits', 'says': words}, v.all[-3:]); ok('the laptop still says that it works', does(t, phone) == [('works', 'Firefox')])
+    e.says('works'); ok('and goes on', v.until(lambda x: 'hands' in x) == {'hands': 'works', 'says': ''}); eye.still = True; a = time.time(); ok('the eye stands still: so may the picture, and the keys wait', v.until(lambda x: 'hands' in x) == {'hands': 'waits', 'says': 'The picture stands still. Your keys wait'} and 1.4 < time.time() - a < 2.8, (v.all[-3:], time.time() - a))
+    v.send({'text': 'blind'}); e.says('waits', why='busy'); ok('whatever the engine says', v.until(lambda x: 'hands' in x).get('says') == 'The picture stands still. Your keys wait' and {'text': 'blind'} not in e.got(), v.all[-3:]); e.says('works'); v.until(lambda x: 'hands' in x); eye.still = False; ok('it moves again', v.until(lambda x: 'hands' in x) == {'hands': 'works', 'says': ''}, v.all[-3:]); e.c.say({'letters': 'abc'}); ok('another keyboard', v.until(lambda x: 'hands' in x) == {'hands': 'works', 'says': '', 'letters': 'abc'})
+    eye.still = True; v.until(lambda x: x.get('hands') == 'waits'); v.send({'work': False}); v.until(lambda x: x.get('hands') == 'no'); eye.still = False; time.sleep(1); works(v); eye.still = True; v.until(lambda x: x.get('hands') == 'waits'); v.send({'work': False}); v.until(lambda x: x.get('hands') == 'no'); v.send({'work': True}); ok('begun anew: what the eye does now counts, not what it did then', v.until(lambda x: 'hands' in x).get('hands') == 'waits', v.all[-3:]); eye.still = False; v.until(lambda x: x.get('hands') == 'works')
+    for what, words in ('question', 'This waits at the laptop'), ('private', 'This window is never shown here, so no key goes there'): e.c.say({'refused': what, 't': e.t}); ok('one click: ' + what, v.until(lambda x: 'says' in x) == {'says': words})
+    e.says('no', t=e.t - 1); e.says('waits', t=e.t + 1, why='busy'); ok('an answer about another guest changes nothing', not v.until(lambda x: 'hands' in x, .5) and does(t, phone) == [('works', 'Firefox')], v.all[-2:]); e.says('no'); ok('the engine ends it', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': NO_KEYS} and soon(lambda: does(t, phone) == [('looks', 'Firefox')])); works(v)
+    v.send({'work': False}); ok('only look', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': ''} and gone(e)); n = len(e.all); v.send({'text': 'late'}); time.sleep(.3); ok('then no key arrives', len(e.all) == n); w.send({'work': True}); ok('now the other one works', w.until(lambda x: 'hands' in x).get('hands') == 'works' and e.works() == {'device': pixel.id, 'name': 'pixel', 'window': 9}); w.close(); ok('its line is cut: let go', gone(e)); works(v)
+    v.send({'look': 9}); ok('another window: no', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': ''} and gone(e) and soon(lambda: does(t, phone) == [('looks', 'Terminal')])); soon(lambda: sum('look' in x for x in eye.all) > 3); time.sleep(.2); works(v); v.send({'size': [800, 800]}); time.sleep(.3); ok('another size: it works on, as that comes with the phone\'s keyboard', e.works() and not v.until(lambda x: 'hands' in x, .1)); eye.c.say({'guest': v.id, 'state': 'waits', 'says': 'This window is not here any more'}); ok('no picture, no keys', v.until(lambda x: 'hands' in x).get('hands') == 'no' and v.until(lambda x: 'none' in x) and gone(e))
+    v.send({'work': True}); ok('and not without a new one', v.says('First choose a window')); v.send({'look': 7}); time.sleep(.3); works(v); v.send({'look': None}); ok('the page is out of sight', gone(e)); v.send({'look': 7}); time.sleep(.3); works(v); v.send({'ask': 'What is new?'}); ok('asks Astrid: that is what stands there, so it does not work', soon(lambda: e.works() is None and does(t, phone) == [('asks', '')]), t.who()); v.send({'look': 7}); time.sleep(.3); works(v)
+    t.guests((phone, {'ask': True}), (pixel, {'work': True}), (mac, {})); v.send({'text': 'once more'}); time.sleep(.4); ok('the right is taken: with the next key', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': 'This device may only look now'} and soon(lambda: may(v) == ['ask']) and gone(e) and {'text': 'once more'} not in e.got(), (v.all[-3:], e.all[-3:])); t.guests((phone, {'work': True}), (pixel, {'work': True}), (mac, {})); works(v); t.guests((phone, {}), (pixel, {'work': True}), (mac, {})); ok('or within a quarter of a second', v.until(lambda x: 'hands' in x, .8).get('says') == 'This device may only look now'); t.guests((phone, {'work': True}), (pixel, {'work': True}), (mac, {})); works(v)
+    ok('the journal has each', soon(lambda: {('works', 'Firefox'), ('works', 'Terminal'), ('looks', 'Firefox')} <= {(x['does'], x['thing']) for x in t.visits()}), t.visits()); ok('and never a letter', 'once more' not in ''.join(t.out) and 'late' not in ''.join(t.out))
+    v.send({'leave': True}); ok('left: said once, before the end', [next(iter(x)) for x in v.all if x.get('hands') == 'no' or x.get('state') == 'left'][-2:] == ['hands', 'state'] or v.state('left')); ok('and let go', gone(e)); eye.close(); sh.stop(); t.close()
+
+def engines(src):
+    """An engine that is none, hangs, goes and comes back, or never comes. And a door that stood still."""
+    t = new(src, CALLS=1); phone, pixel, mac = three(t); sh = Shell(t); eye = Eyes(t, None); v = looks(t, phone); time.sleep(1.5); ok('an engine that does not know the word: not offered, called again and again, and looking goes on', may(v) == ['ask'] and 2 <= sum('hand' in x for x in eye.all) <= 5 and v.hears(.1) == 0 and not v.over, eye.all); v.send({'work': True}); ok('refused: no engine', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': NO_KEYS})
+    for u in 'astrid-shell', 'astrid-other': x = Engine(t, u); ok(f'refused at hand.sock: {u}', soon(lambda: x.gone) and may(v) == ['ask'])
+    for what, l in ('no letters first', None), ('too many letters', 'x' * 4001): x = Engine(t, letters=l); l is None and x.c.say({'state': 'works'}); ok('a line that is none ends it: ' + what, soon(lambda: x.gone) and may(v) == ['ask'])
+    e = Engine(t); ok('now it is there', soon(lambda: may(v) == ['ask', 'work'])); x = Engine(t); ok('a second one is sent away', soon(lambda: x.gone) and not e.gone); works(v); e.c.say({'state': 'works', 't': e.t, 'more': 1}); ok('and one that says what nobody knows, in the middle: no keys', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': NO_KEYS} and soon(lambda: may(v) == ['ask'] and does(t, phone) == [('looks', 'Firefox')]), v.all[-3:])
+    e = Engine(t); works(v); e.close(); ok('it goes: no keys, the picture stays', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': NO_KEYS} and soon(lambda: may(v) == ['ask']) and not v.state('waits', .2)); n = len(eye.all); ok('and the eye calls it again', soon(lambda: any('hand' in x for x in eye.all[n:])))
+    e = Engine(t, answers=False); ok('one that does not answer', soon(lambda: 'work' in may(v))); a = time.time(); v.send({'work': True}); ok('is over after 2 seconds', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': NO_KEYS} and 1.8 < time.time() - a < 3 and soon(lambda: e.gone), time.time() - a); e = Engine(t); works(v); e.freeze(); a = time.time(); [(v.send({'text': 'x' * 500}), time.sleep(.26)) for _ in range(12)]
+    end = time.time() + 25
+    while time.time() < end and not (m := v.until(lambda x: 'hands' in x, .05)): v.send(*[{'key': [30, True]}] * 8)
+    ok('one that takes nothing any more', m == {'hands': 'no', 'says': NO_KEYS} and not v.over and soon(lambda: may(v) == ['ask']), m); e.freeze(False); eye.makes = Engine; ok('and it comes back', soon(lambda: 'work' in may(v), 5)); e = eye.engine; works(v)
+    sh.stop(); a = time.time(); ok('the shell hangs: no picture and no keys', v.until(lambda x: 'hands' in x) == {'hands': 'no', 'says': ''} and v.state('waits') and gone(e) and time.time() - a < 2.5); v.send({'text': 'blind'}); time.sleep(.2); ok('none at all', {'text': 'blind'} not in e.got()); sh = Shell(t); ok('it is back', v.state('looks')); v.pictures.clear(); ok('with a picture', soon(lambda: v.pictures)); ok('and works only when it says so again', does(t, phone) == [('looks', 'Firefox')]); works(v)
+    eye.c.close(); ok('the eye is gone: no keys', v.until(lambda x: 'hands' in x).get('hands') == 'no' and gone(e)); eye2 = Eyes(t); time.sleep(.4); works(v); eye3 = Eyes(t); ok('or another one comes', v.until(lambda x: 'hands' in x).get('hands') == 'no'); time.sleep(.4); works(v); t.p.kill(); ok('the door dies: the engine sees it', soon(lambda: e.gone)); v.close(); [x.close() for x in (eye2, eye3)]; sh.stop(); t.close()
+    t = new(src, SEEN=5, LINE=20); phone, pixel, mac = three(t); sh = Shell(t); eye = Eyes(t); v = looks(t, phone); works(v); e = eye.engine; v.send({'text': 'before'}); ok('before', soon(lambda: {'text': 'before'} in e.got())); time.sleep(.4); goes, ms = [True], lambda: int(time.monotonic() * 1000)
+    def types():
+        while goes: v.send({'text': str(ms())}, {'at': [.5, .5]}); time.sleep(.004)
+    a = ms(); t.p.send_signal(signal.SIGSTOP); s = threading.Thread(target=types, daemon=True); s.start(); time.sleep(2.3); b = ms(); t.p.send_signal(signal.SIGCONT); time.sleep(.6); goes.clear(); s.join(9); time.sleep(.2); came = [int(m['text']) for m in e.got() if m.get('text', '').isdigit()]
+    ok('a door that stood still hands on nothing that came meanwhile', came and not [n for n in came if n < b], (b - a, [n - a for n in came][:9])); v.send({'text': 'after'}); ok('and goes on', soon(lambda: {'text': 'after'} in e.got()) and not v.over and does(t, phone) == [('works', 'Firefox')], v.all[-3:])
+    v.close(); ok('nobody is in any more: the line that Escape may have shut ends', soon(lambda: e.gone)); v = looks(t, phone); works(v); ok('and the next one works over a new one', eye.engine is not e and not eye.engine.gone); eye.close(); sh.stop(); t.close()
+    t = new(src, sockets=('page', 'door')); phone, pixel, mac = three(t); sh = Shell(t); eye = Eyes(t); v = looks(t, phone); time.sleep(.5); ok('started with two sockets: it looks, and calls nobody', may(v) == ['ask'] and not any('hand' in x for x in eye.all)); eye.close(); sh.stop(); t.close()
+
+def paces(src):
+    """How much a page may say while it works."""
+    t = new(src, LINE=20); phone, pixel, mac = three(t); sh = Shell(t); eye = Eyes(t)
+    def in_(): v = looks(t, phone); works(v); return v
+    def pictures(v, secs, l):
+        """60 pictures a second, and each word of l so many times a second."""
+        a, sent = time.time(), 0; n = [0] * len(l)
+        while (s := time.time() - a) < secs and not v.over:
+            while sent < s * 60: eye.shows(v.id, 0); sent += 1
+            for i, (word, much) in enumerate(l):
+                while n[i] < s * much: v.send(word(n[i]) if callable(word) else word); n[i] += 1
+            time.sleep(.004)
+        return n
+    v = in_(); n = pictures(v, 10, (({'at': [.5, .5]}, 30), ({'wheel': [0, .01]}, 30), ({'held': True}, 4))); ok('a fast pointer beside the pictures', not v.over and soon(lambda: sum('at' in m for m in eye.engine.got()) == n[0]), (v.why, n)); before = len(eye.engine.all)
+    n = pictures(v, 20, ((lambda i: {'text': chr(97 + i % 26)}, 12),)); ok('and a fast writer', not v.over and soon(lambda: ''.join(m['text'] for m in eye.engine.got()[before:] if 'text' in m) == ''.join(chr(97 + i % 26) for i in range(n[0]))), (v.why, n)); before = len(eye.engine.all)
+    for i in range(8): v.send({'text': chr(65 + i) * 500}); pictures(v, .5, ())
+    ok('and 4000 pasted letters', not v.over and soon(lambda: ''.join(m.get('text', '') for m in eye.engine.got()[before:]) == ''.join(chr(65 + i) * 500 for i in range(8)))); v.send(*[{'at': [.1, .1]}] * 700); ok('a flood ends it', v.says('This page sent too much at once') and v.ends() and v.why == 1008 and gone(eye.engine)); v.close()
+    BAD = [{'key': k} for k in ([58, True], [0, True], [99, True], [69, True], [70, True], [116, True], [126, True], [30, 1], [True, True], [30.0, True], ['30', True], [30], 30, [30, True, 1])] + [{'text': x} for x in ('', 'x' * 501, 'a\r', '\x1b', '\x7f', '\u202e', 7)] + [{'at': x} for x in ([float('nan'), .5], [.5, float('inf')], [1.01, 0], [-.01, 0], [True, 0], ['0', 0], [.5])] + [{'button': x} for x in ([0, True], [4, True], [True, True], [1, 0])] + [{'wheel': x} for x in ([0, 1.01], [-1.01, 0], [0, float('nan')], [False, 1])] + [{'held': 1}, {'held': False}]
+    for i in range(0, len(BAD), 5):
+        v = in_(); n = len(eye.engine.all)
+        for m in BAD[i:i + 5]: v.send(m); ok(f'refused: {str(m)[:50]}', v.says('Not understood', 2), (m, v.heard))
+        ok('and none of it arrives', len(eye.engine.all) == n, eye.engine.all[n:]); v.close(); soon(lambda: not t.who()['who'])
+    eye.close(); sh.stop(); t.close()
+
+def behind(src):
+    """The laptop is locked, and was left open for one device."""
+    t = new(src, FRESH=2.5, GONE=2, CALLS=1); phone, pixel, mac = three(t); sh = Shell(t); eye = Eyes(t); v, w = looks(t, phone), looks(t, pixel); works(v); LOCK = 'The laptop is locked. It locks 10 minutes after the last key typed there, and shows nothing until somebody unlocks it'; at = lambda l: time.strftime('%-I:%M %p', time.localtime(l.d['until']))
+    [t.ask({'do': 'locks'}, u) for u in ('astrid-lock', 'astrid-other')]; ok('refused: who is not the shell says that it locks', t.ask({'do': 'locks'}, 'astrid-lock') == {'error': 'Only the shell says that'} and not any('minute' in json.dumps(x) for x in v.all)); ok('it locks in a minute: all who look hear it', t.ask({'do': 'locks'}, 'astrid-shell') == {'ok': True} and v.says('The laptop locks in a minute') and w.says('The laptop locks in a minute'))
+    w.all.clear(); a = time.time(); l = Left(t, phone, 7, 'Firefox', True); ok('left open for the phone: every visit is over within a second, though neither the lock nor the eye says a word and the shell goes on', v.state('locked', 1).get('says') == LOCK and w.state('locked', 1).get('says') == LOCK and time.time() - a < 1.3 and gone(eye.engine), (v.all[-3:], time.time() - a))
+    h = v.until(lambda m: 'hello' in m); ok('the phone hears it, and until when', h['step'] == 'come' and h.get('open') is True and h['hello'] == f'The laptop is left open for you until {at(l)}', h); time.sleep(.3); ok('nobody else', 'open' not in json.dumps(w.all) and w.until(lambda m: 'hello' in m)['step'] == 'come', w.all); r = w.proves(pixel); ok('nor comes in', w.state('locked').get('says') == LOCK and soon(lambda: t.who()['who'] == []), (r, t.who()))
+    v.all.clear(); ok('finger or face again', v.proves(phone).get('state') == 'waits'); ok('the shell\'s word does not count behind the lock', not v.state('looks', 1.2) and not (t.dir / 'run/look').exists() and t.who()['who'][0]['device'] == phone.id); lock = Shell(t, 'astrid-lock'); m = v.state('looks'); ok('the lock\'s does', m.get('says') == f'Left open for you until {at(l)}', m); m = v.until(lambda m: 'list' in m); ok('only that window', m == {'list': Eyes.LIST[:1], 'says': 'Never shown here', 'all': False}, m); eye.lists(Eyes.LIST + [{'id': 11, 'name': 'Blender', 'flare': 'Shed'}])
+    for x in 9, 'all', 11: v.send({'look': x}); ok(f'refused: {x}', v.says('That window is not there any more')); ok('the eye is not asked for it', all(m.get('look') != x or m.get('guest') != t.who()['who'][0]['id'] for m in eye.all), eye.all)
+    for m in {'ask': 'What is new?'}, {'yes': {'id': 'q', 'proof': phone.proof(v.n)}}, {'no': 'q'}: v.send(m); ok(f'refused: {next(iter(m))}', v.says('Astrid waits until somebody unlocks the laptop'))
+    ok('no word of Astrid or of another window', soon(lambda: may(v) == ['work']) and 'Blender' not in json.dumps(v.all) and 'Terminal' not in json.dumps(v.all) and not any('ask' in m for m in eye.all), v.all); eye.c.say({'locked': True}); v.send({'look': 7}); ok('it looks, whatever the eye says about the lock', soon(lambda: does(t, phone) == [('looks', 'Firefox')]) and not v.state('locked', .4)); time.sleep(.2); works(v); e = eye.engine; ok('and works there', e.works() == {'device': phone.id, 'name': 'phone', 'window': 7}); ok('nobody tells it that it locks', t.ask({'do': 'locks'}, 'astrid-shell') and not v.says('minute', .3))
+    e.says('waits', why='other'); ok('there is no list to look in', v.until(lambda m: 'hands' in m).get('says') == 'Another window is in front there. Tap the picture to go on in Firefox'); lock.stop(); ok('the lock hangs: no picture and no keys', v.until(lambda m: 'hands' in m).get('hands') == 'no' and v.state('waits')); time.sleep(2.6); ok('but the visit is not over: that says the file', t.who()['who'] and not v.state('locked', .1), v.all[-3:]); lock = Shell(t, 'astrid-lock'); ok('it is back', v.state('looks')); time.sleep(.3); works(v); t.guests((phone, {}), (pixel, {'work': True}), (mac, {})); ok('the right to work is taken: it goes on looking', v.until(lambda m: 'hands' in m).get('says') == 'This device may only look now' and soon(lambda: may(v) == []) and t.who()['who']); t.guests((phone, {'work': True, 'ask': True}), (pixel, {'work': True}), (mac, {}))
+    v.send({'leave': True}); v.state('left'); w.send({'away': mac.proof('x')}); m = Visit(t, mac.ip); ok('another device can still put out', m.proves(mac, 'away').get('state') == 'away' and not m.state('locked', .6)); m.close(); OVER = 'The laptop is not left open any more. Only somebody at the laptop can leave it open again'
+    def comes(window=7, work=True, **k): l = Left(t, phone, window, 'Firefox' if window == 7 else 'the whole screen', work, **k); ok('open', v.until(lambda m: m.get('open'), 4), v.all[-3:]); v.proves(phone); ok('in', v.state('looks'), v.all[-3:]); v.pictures.clear(); v.send({'look': window}); ok('a picture', soon(lambda: v.pictures)); return l
+    def over(what, l): m = v.state('out'); ok(what, m.get('says') == OVER and soon(lambda: t.who()['who'] == [] and eye.engine.gone), (m, v.all[-3:])); v.heard.clear(); l.ends(); time.sleep(.35)
+    l.ends(); time.sleep(.35); n = int(time.time())
+    for what, k, f in (('the file is gone', {}, lambda l: l.ends()), ('root hangs', {}, lambda l: setattr(l, 'on', False)), ('another one', {}, lambda l: l.write(since=l.d['since'] - 1)), ('for another device', {}, lambda l: l.write(id=pixel.id)), ('another window', {}, lambda l: l.write(window=9)), ('the time', {'until': 2}, lambda l: 0)): v.heard.clear(); l = comes(**{x: int(time.time()) + y for x, y in k.items()}); works(v) if what != 'the time' else 0; f(l); over(what, l)
+    l = comes(work=False); time.sleep(.3); ok('left open without working: not offered', 'work' not in may(v)); v.send({'work': True}); ok('and refused', v.says('This device may only look')); v.send({'leave': True}); l.ends(); v.state('left'); time.sleep(.3)
+    l = comes('all'); m = next(m for m in reversed(v.all) if 'list' in m); ok('everything: every window', m == {'list': Eyes.LIST + [{'id': 11, 'name': 'Blender', 'flare': 'Shed'}], 'says': 'Never shown here'} and does(t, phone) == [('looks', 'the whole screen')], m); v.send({'look': 9}); ok('and each alone', soon(lambda: does(t, phone) == [('looks', 'Terminal')])); time.sleep(.2); works(v); eye.engine.says('waits', why='other'); ok('and there is a list', 'Tap the picture for Terminal, or look under Windows' in v.until(lambda m: m.get('hands') == 'waits').get('says', '')); v.send({'leave': True}); v.state('left'); l.ends(); time.sleep(.3)
+    l = comes(); works(v); eye.lists([], 'The laptop cannot tell what is private', blind=True); ok('an eye that cannot tell what is private says nothing about the window', v.says('not there any more') and t.who()['who'] and not v.state('out', .3), v.all[-3:]); eye.lists(Eyes.LIST); v.send({'look': 7}); time.sleep(.3); v.heard.clear(); eye.lists(Eyes.LIST[1:]); m = v.state('out'); ok('the window closes', m.get('says') == 'The window that was left open is closed. The laptop shows nothing until somebody unlocks it', m); ok('and is not offered again', not v.until(lambda m: m.get('open'), .8)); t.p.kill(); v.close(); time.sleep(.3); v = Visit(t, phone.ip); ok('not by the next door either', 'open' not in v.hello and v.hello['step'] == 'come' and not v.until(lambda m: m.get('open'), .5), v.hello)
+    v.proves(phone); ok('it is as locked as always', v.state('locked').get('says') == LOCK); l.write(since=l.d['since'] + 1); time.sleep(1); ok('a new one counts', v.until(lambda m: m.get('open')), v.all[-3:]); (t.dir / 'zone').write_text('UTC-9'); ok('by the clock of the place where the laptop is now', v.until(lambda m: 'hello' in m).get('hello', '').endswith(time.strftime(' %-I:%M %p', time.gmtime(l.d['until'] + 9 * 3600))), v.all[-2:]); l.ends(); eye.close(); sh.stop(); lock.stop(); t.close()
+
+def files(src):
+    """left.json, and all that makes it count for nothing."""
+    t = new(src); phone, pixel, mac = three(t); v = Visit(t, phone.ip); n = lambda: int(time.time()); p = t.dir / 'left.json'; good = lambda: {'id': phone.id, 'name': 'phone', 'window': 7, 'thing': 'Firefox', 'work': True, 'since': n() - 3, 'until': n() + 600}
+    def puts(d, age=0): (t.dir / 'l').write_text(d if isinstance(d, str) else json.dumps(d)); os.utime(t.dir / 'l', (time.time() - age,) * 2); os.rename(t.dir / 'l', p)
+    def is_(what, there): ok(what, bool(v.until(lambda m: 'hello' in m and bool(m.get('open')) == there, 1.5)), v.all[-2:])
+    for what, d, age in ((f'without {k}', lambda k=k: {x: y for x, y in good().items() if x != k}, 0) for k in good()): puts(good()); is_('good', True); puts(d(), age); is_(what, False)
+    for what, more, age in (('not yet', {'since': n() + 60}, 0), ('over', {'until': n() - 1}, 0), ('for more than 12 hours', {'since': n() - 60, 'until': n() - 60 + 43201}, 0), ('not touched for 17 seconds', {}, 17), ('touched in the future', {}, -5), ('a window by its name', {'window': 'Firefox'}, 0), ('a window that is a bool', {'window': True}, 0), ('work by a word', {'work': 'yes'}, 0), ('a time with a comma', {'until': n() + 600.5}, 0), ('a number as id', {'id': 7}, 0)): puts(good()); is_('good', True); puts(good() | more, age); is_(what, False)
+    for what, d in ('half of it', json.dumps(good())[:40]), ('a list', '[1]'), ('nothing', ''), ('letters that are none', '"\\ud800'): puts(good()); is_('good', True); puts(d); is_(what, False)
+    puts(good(), 12); is_('touched 12 seconds ago is still good', True); p.unlink(); is_('gone', False); puts(good() | {'since': n() - 60, 'until': n() - 60 + 43200, 'window': 'all', 'later': [1]}); is_('12 hours, everything, and a key that nobody knows yet', True); v.close(); t.close()
+
+def fits(src):
+    with tempfile.TemporaryDirectory() as d:
+        for n in 'door.py', 'eye.py', 'page.html', 'check-delay': shutil.copy(HERE / n, d)
+        src and pathlib.Path(d, 'door.py').write_text(src); r = sp.run([sys.executable, '-I', f'{d}/check-delay', 'fits'], capture_output=True, text=True)
+    ok('check-delay still fits', r.returncode == 0, (r.stdout + r.stderr)[-400:])
+
+STEPS = {'check-delay still fits': fits, 'who may work, and why not': hands_, 'an engine or a door that hangs': engines, 'how much and what a hand may say': paces, 'left open behind the lock': behind, 'the file of what is left open': files, 'who may call': who_calls, 'asking to be let in': asks, 'proofs': proofs, 'pictures only while the laptop shows it': shows, 'every way it ends': ends, 'too much, too fast, too long': limits, 'Astrid': talks, 'a device is lost, and the laptop is locked': takes, 'who put somebody out': deeds}
+BREAKS = [('forgets the account', "node['User'] != me['UserID'] or", '', who_calls), ('forgets tags', "if node.get('Tags')", "if False", who_calls), ('believes the open internet', "if 'tailscale-funnel-request' in h: raise No('', 404)", '', who_calls), ('forgets the Origin', "if h.get('origin') != 'https://' + device.host", 'if False', who_calls), ('does not ask who is at page.sock', 'peer(w)[1] != ROOT or', '', who_calls),
+          ('goes by the name', "k, t = guests.get(id), time.time()", "k, t = next((k for k in guests.values() if any(g.device.id == id and g.device.name == k['name'] for g in pages.values())), guests.get(id)), time.time()", proofs), ('forgets the password after Super+Y', "if not k['counts']: raise", "if False: raise", asks), ('forgets finger and face', 'flags & 5 != 5', 'flags & 1 != 1', proofs), ('forgets whose visit it is', ' or challenge != n', '', proofs), ('forgets for which page', "origin != 'https://' + g.device.host or", '', proofs),
+          ('forgets for which name', "or data[:32] != hashlib.sha256(g.device.host.encode()).digest()", '', proofs), ('forgets the signature', 'if not ok: raise', 'if False: raise', proofs), ('forgets the 90 days', '> UNUSED', '< 0', proofs), ('forgets the shell', 'on = t - g.seen < SEEN', 'on = True', shows), ('takes "seen" from everybody', "if unit not in ('shell', 'lock')", 'if False', shows), ('takes everybody for the eye', "and u == 'guest'", '', shows), ('gives pictures to all', "g.on and g.id == m.get('guest')", 'g.on', shows),
+          ('forgets the lock', "unit == 'lock' and not g.away and not g.behind and g.ends", 'False and g.ends', ends), ('forgets who signed out', 't - max(g.seen, g.touched) > GONE', 'False', ends), ('forgets sleep', 'slept - was > 1', 'False', ends), ('forgets a silent line', 't - g.heard > LINE', 'False', ends), ('forgets half an hour', 't - g.touched > REST:', 'False:', ends), ('forgets who was lost', "lost.get(id) == k['since'] or", '', ends), ('goes by the clock for who was lost', "lost[v], root = short(guests[v]['name']), guests[v]['since']", "lost[v], root = short(guests[v]['name']), int(time.time())", ends), ('tells the next eye nothing of who was lost', "[line(w, lost=i) for i, k in guests.items() if lost.get(i) == k['since']]; ", '', ends), ('lets nobody in with a full disk', 'with contextlib.suppress(OSError): keep()        # a full', 'keep()        # a full', ends), ('does not say that it was too late', 'says = LATE', 'pass', asks), ('forgets "nobody"', "elif os.path.exists(SHUT): g.ends", "elif False: g.ends", ends), ('takes any amount', 'if not g.pays(', 'if False and not g.pays(', limits), ('keeps what a page does not take', '> FULL: return', '> 1e12: return', limits),
+          ('forgets who may ask', "elif not g.k['ask']", 'elif False', talks), ('forgets who may say yes', "elif not g.k['work']", 'elif False', talks), ('forgets the proof of a yes', "proven(g, v['proof']); ", '', talks), ('tells everybody who asks', "in ('asks', 'no') and uid != ROOT", "in () and uid != ROOT", asks), ('forgets who was told no', ' or any(until > now() for _, until in nos.values())', '', asks), ('forgets the third no', 'elif step == \'ask\' and rests(id):', 'elif False:', asks), ('answers late pictures', "elif word == 'got':", "elif word == 'got' and g.id:", proofs), ('says nothing when no window is open', 'if on: g.wish(); eye and', "if on: g.wish(); windows['list'] and", talks), ('hands titles on', "'name': short(x['name']), 'flare'", "'title': x.get('title'), 'name': short(x['name']), 'flare'", shows),
+          ('lets who may only put out look', "if g.away and word not in (", 'if False and word not in (', takes), ('shows it something once the laptop is unlocked', 'if g.away: continue', 'if False: continue', takes), ('lets it in without finger or face', "g.comes(proven(g, v), word == 'away')", "g.comes(proven(g, v) if word == 'proof' else let_in(g.device.id), word == 'away')", takes), ('names the others before that', 'g.say(hello=says,', "g.say(devices=[k['name'] for k in guests.values()], hello=says,", takes), ('lets it ask Astrid', "(g.k['ask'] and not g.away and not g.behind)", "g.k['ask']", takes),
+          ('ends it at the lock', "unit == 'lock' and not g.away and not g.behind and g.ends", "unit == 'lock' and g.ends", takes), ('ends it when the engine locks', 'for g in visitors() if not g.away and not g.behind]', 'for g in visitors()]', takes), ('forgets the two minutes', 'g.away and t - g.away > TAKES + bool(g.doing) * (HELPS + 5)', 'False', takes), ('forgets the held Escape for it', 'elif os.path.exists(SHUT): g.ends', 'elif not g.away and os.path.exists(SHUT): g.ends', takes), ('forgets that it was put out itself', "except No: g.ends('out', 'This device was put out for good'); continue", "except No: g.away or g.ends('out', 'This device was put out for good'); continue", takes),
+          ('does not let it leave', "elif word == 'leave' and g.id:", "elif word == 'leave' and g.id and not g.away:", takes), ('lets it stay for another one', "elif g.away: g.ends('out', says)", '', takes), ('claims what the disk did not take', 'except OSError: out = await root', 'except OSError: out = True', takes), ('claims that root did it', 'if await root else', 'if await root or True else', takes), ('does not ask root', "w.write(json.dumps({'do': 'propose'", "bytes(json.dumps({'do': 'propose'", takes), ('strikes from the list who may still come in', 'saved.get(i) != k', 'lost.get(i) != k', takes),
+          ('does not say at the laptop who did it', "if out: did.append(d); who(); writes(d)", 'if out: writes(d)', takes), ('says it too shortly', 'call_later(TOLD,', 'call_later(0,', deeds), ('writes down what did not happen', 'done and writes(d)', 'writes(d)', takes),
+          ('does not write down who did it', "if out: did.append(d); who(); writes(d)", 'if out: did.append(d); who()', deeds), ('says it only without a picture', 'did.append(d); who(); end = now()', 'g.on or did.append(d); who(); end = now()', deeds), ('says two things of a visit that has nothing to look at', "if g.on or all(d['id'] != g.id for d in did)]", ']', takes), ('names the others after the visit', "if g.id != id: g.say(says=says)", "if g.id != id: g.say(says=says); g.rights()", deeds),
+          ('begins only after the next word', ', eager_start=True)', ')', deeds), ('puts out two with one proof', "elif word == 'out' and g.doing:", "elif word == 'out' and False:", deeds), ('puts everybody out twice', "g.away or v == 'all'", 'g.away', deeds), ('hears nothing more after it did not work', 'else: g.doing = None; ', 'else: ', deeds), ('forgets in the last moment what is on its way', ' + bool(g.doing) * (HELPS + 5)', '', deeds), ('does not ask root again', 'now() - asked > AGAIN', 'False', deeds), ('goes before root was asked again', ' or left or did', '', deeds),
+          # who may work
+          ('offers working to everybody', 'bool(g.on and g.works() and letters', 'bool(g.on and letters', hands_), ('offers it before an engine is there', '* bool(g.on and g.works() and letters is not None)', '* bool(g.on and g.works())', hands_), ('lets everybody work', "if not g.works(): g.say(says='This device may only look')", 'if False: pass', hands_), ('lets it work without a picture', 'elif not g.shown:', 'elif False:', hands_),
+          ('lets a second one take over', "elif worker and worker is not g: g.say(hands='no', says=f'{worker.name} is working there right now. You can look')\n        elif not worker:", 'else:', hands_), ('takes keys from one who only looks', 'if worker is not g or not g.hands or g.still: return', 'if not letters: return', hands_), ('hands on keys while the picture stands still', ' or g.still: return', ': return', hands_), ('goes by what the eye did when it worked last', 'None, now() - spoke > QUIET,', 'None, g.still,', hands_), ('does not see that the eye stands still', 'g.still != (t - spoke > QUIET)', 'False', hands_), ('says that it works while the picture stands still', "'waits' if g.still else g.hands", 'g.hands', hands_), ('believes a late answer', "elif worker and m['t'] == begun:", 'elif worker:', hands_), ('has one sentence for two reasons', "HERE if m['refused'] == 'question' else WHY['private']", 'HERE', hands_),
+          ('leaves the right until the visit is over', 'if worker is g and not g.works():', 'if False:', hands_), ('goes on working in another window', 'g.lets(on=False); g.shown, g.look = False, look if', 'g.shown, g.look = False, look if', hands_), ('lets it work and ask Astrid at once', "elif word == 'ask': g.lets(on=False); ", "elif word == 'ask': ", hands_), ('holds keys of one that is gone', 'g.lets(on=False); g.writes(True)', 'g.writes(True)', hands_), ('does not say at the laptop that it works', "g.turns('works', g.thing)", 'pass', hands_),
+          # an engine or a door that hangs
+          ('keeps the line that Escape shut', 'if hand and not visitors(): called_ = None; hangs()', 'if False: pass', engines),
+          ('lets any program be the engine', "or unit(*peer(w)) != 'niri'", '', engines), ('takes a second engine', "if hand or unit(*peer(w))", 'if unit(*peer(w))', engines), ('waits for an answer for ever', 'ms() - begun > ANSWERS * 1000', 'False', engines), ('keeps all for an engine that takes nothing', '> HANGS and hangs()', '> 1e12 and hangs()', engines), ('takes any line for one of the engine', 'if not said(m): return', "if not {'letters', 't'} & set(m): return", engines), ('ends only the picture when the shell hangs', 'on or g.lets(); ', '', engines),
+          ('goes on with keys when the eye is new', "[(g.lets(), setattr(g, 'shown', False), g.wish())", "[(setattr(g, 'shown', False), g.wish())", engines), ('calls the engine only once', '(called_ is None or t - called_ > CALLS)', 'called_ is None', engines), ('calls one although nobody can come', 'if reach and eye', 'if eye', engines), ('hands on what waited while it stood still', 'now() - turn > STILL or now() < calm', 'False', engines), ('forgets what waited in front of a full socket', ' or now() < calm)', ')', engines),
+          # how much, and what
+          ('has the old purse', 'min(400, g.purse + (t - g.paid) * 200)', 'min(200, g.purse + (t - g.paid) * 100)', paces), ('counts 20 for each text', '1 + len(v) // 10 if', '20 if', paces), ('takes any length', '0 < len(v) <= 500', '0 < len(v)', paces), ('takes letters that nobody sees', "c in '\\b\\n\\t' or c.isprintable()", 'True', paces), ('takes what is no number', 'a <= v <= b ', 'not (v < a or v > b) ', paces), ('takes a bool for a number', 'type(v) in (int, float) and a', 'isinstance(v, (int, float)) and a', paces), ('takes Caps Lock', '{*range(1, 58),', '{*range(1, 59),', paces),
+          # left open behind the lock
+          ('lets the others go on when it is left open', 'elif left and not g.behind and not g.away:', 'elif False:', behind), ('goes on when it is not left open any more', 'elif g.behind and g.behind != left:', 'elif False:', behind), ('is left open for everybody', "if (o := opened()) and o['id'] == g.device.id: g.behind", 'if (o := opened()): g.behind', behind), ('tells everybody', "and (o := opened()) and o['id'] == id:", 'and (o := opened()):', behind), ('shows any window behind the lock', "(not g.behind or g.behind['window'] in ('all', look))", 'True', behind),
+          ('names the other windows', "[x for x in l if x['id'] == g.behind['window']]", 'l', behind), ('believes the shell behind the lock', "(not g.behind or unit == 'lock')", 'True', behind), ('ends what was left open at the lock', "unit == 'lock' and not g.away and not g.behind and", "unit == 'lock' and not g.away and", behind), ('ends it because the engine is locked', 'for g in visitors() if not g.away and not g.behind]', 'for g in visitors() if not g.away]', behind), ('lets it ask Astrid behind the lock', "elif g.behind: g.say(says='Astrid", "elif False: g.say(says='Astrid", behind),
+          ('lets it work where it was left open to look', "and (not g.behind or g.behind['work'])", '', behind), ('goes by the clock of where it began', 'time.tzset(); ', '', behind), ('offers a closed window again', "and d['since'] != past: return d", ': return d', behind), ('forgets that at the next start', "'past': past}", "'past': None}", behind), ('takes "I do not know" for closed', "and not windows['blind']:", ':', behind), ('says that it locks to one behind the lock', "g.on and not g.behind and g.say(says='The laptop locks", "g.on and g.say(says='The laptop locks", behind), ('lets anybody say that it locks', "if unit != 'shell': raise No('Only the shell says that')", 'if False: pass', behind),
+          ('has one sentence for lock and sign-out', "g.ends('locked', NOBODY)", "g.ends('locked', LOCKED)", ends), ('believes an old file', '-2 <= age <= FRESH', '-2 <= age', files), ('believes a file from tomorrow', '-2 <= age <= FRESH', 'age <= FRESH', files), ('forgets when it began', "d['since'] <= t < d['until']", "t < d['until']", files), ('forgets when it is over', "d['since'] <= t < d['until'] <= d['since'] + LONGEST", "d['since'] <= t and d['until'] <= d['since'] + LONGEST", files), ('leaves it open for a week', " <= d['since'] + LONGEST", '', files), ('takes any kind', 'if all(type(d[n]) is k for n, k in dict(id=str, name', 'if all(d[n] is not None for n, k in dict(id=str, name', files), ('takes any window', " or count(d['window']))", ' or True)', files),
+          ('moves a line that check-delay changes', "WORDS = {'ping'", "WORDS  = {'ping'", fits)]
+
+def run(step, src=None):
+    try: step(src); return ''
+    except Wrong as e: return f'{str(e)[:int(os.environ.get("LONG", 300))]} (line {e.__traceback__.tb_next.tb_lineno})'
+    except Exception as e: import traceback; return traceback.format_exc() if src is None else f'{type(e).__name__} {e}'
+if __name__ == '__main__':
+    from concurrent.futures import ThreadPoolExecutor as Pool
+    a, bad, src = time.time(), 0, (HERE / 'door.py').read_text()
+    if sys.argv[1:] == ['broken']:
+        jobs = []
+        for what, was, now, step in BREAKS:
+            if os.environ.get('ONLY', '') not in next(k for k, f in STEPS.items() if f is step): continue
+            if src.count(was) != 1: sys.exit(f'The line to break is not there once: {was}')
+            if 'uid' in was + now and os.getuid() or 'peer(w)' in was and os.getuid(): print('not tried without root:', what); continue
+            jobs.append((what, src.replace(was, now), step))
+        with Pool(6) as p:
+            for (what, _, step), r in zip(jobs, p.map(lambda j: run(j[2], j[1]), jobs)): bad += not r; print(f'A door that {what}: ' + (f'found ({r[:110].strip()})' if r else 'NOT FOUND'), flush=True)
+    else:
+        STEPS = {k: f for k, f in STEPS.items() if os.environ.get('ONLY', '') in k}
+        with Pool(len(STEPS)) as p:
+            for what, r in zip(STEPS, p.map(run, STEPS.values())): bad += bool(r); print(f'{what}: ' + (f'WRONG: {r}' if r else 'ok'), flush=True)
+    print(f'{"FAILED" if bad else "The door is all right"}, {time.time() - a:.0f} s' + ('' if os.getuid() == 0 else '. Not as root, so other users were not tried')); sys.exit(bool(bad))

@@ -1,0 +1,388 @@
+#!/usr/bin/python3 -I
+"""The test of Files and Notes: the real clerk and the real programs (gio, cp, bsdtar, bwrap) in a home of their own, without a screen. Not as root. Under a minute.
+
+check-files               everything
+check-files NAME ...      only these parts
+check-files drive=PATH    the parts that need a drive, there: for FAT and exFAT in the virtual machine
+
+It gives itself a view of the disks of its own first (unshare), so that a full disk, a network that is gone and a stick can be made up without root. The clipboard, udisks and the desktop are stand-ins."""
+import atexit, contextlib, ctypes, json, os, random, re, shutil, signal, socket, stat, struct, subprocess, sys, tempfile, threading, time, zipfile
+from urllib.parse import quote
+if '--in' not in sys.argv: os.execvp('unshare', ['unshare', '--user', '--map-current-user', '--keep-caps', '--mount', '--propagation', 'private', sys.executable, '-I', os.path.abspath(__file__), '--in', *sys.argv[1:]])
+OS = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); T = os.path.realpath(tempfile.mkdtemp(prefix='cf-', dir=os.environ.get('XDG_CACHE_HOME') or '/tmp')); H = T + '/home'; libc = ctypes.CDLL(None, use_errno=True)
+def mount(kind, at, how=''):
+    if libc.mount(b'made', os.fsencode(at), kind.encode(), 6, how.encode()): raise OSError(ctypes.get_errno(), 'mount ' + at)
+def bare():
+    for l in reversed(open('/proc/self/mountinfo').readlines()): p = l.split()[4]; p.startswith((T, '/run/media/')) and libc.umount2(p.encode(), 3)
+def ends():
+    now[0] and now[0].kill(); bare()
+    subprocess.run(['chmod', '-R', 'u+rwX', T], stderr=-3); shutil.rmtree(T, True)
+now = [None]; atexit.register(ends); DRIVE = next((a[6:] for a in sys.argv if a.startswith('drive=')), '')
+if not DRIVE: mount('tmpfs', '/run'); mount('tmpfs', '/dev/disk/by-uuid')
+for d in 'home', 'bin', 'r/astrid', 'state', 'tmp': os.makedirs(f'{T}/{d}', 0o700)
+for d in 'sheets', 'pieces': shutil.copytree(f'{OS}/{d}', f'{T}/os/{d}', ignore=lambda _, names: [n for n in names if d == 'sheets' and n not in ('clerk.py', 'files.py', 'notes.py', 'programs.py') or n.startswith(('check-', '__'))])
+def write(p, t='', at=0):
+    p = p if p.startswith('/') else f'{H}/{p}'; os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, 'wb') as f: f.write(t.encode() if type(t) is str else t)
+    at and os.utime(p, (at, at)); return p
+def read(p):
+    with open(p if p.startswith('/') else f'{H}/{p}', 'rb') as f: return f.read()
+def script(name, t): os.chmod(write(f'{T}/bin/{name}', '#!/bin/sh\n' + t), 0o755)
+script('systemctl', ''); script('line', f'printf "%s\\n" "$*" >> {T}/line\n'); script('wl-copy', f'cat > {T}/clip\n'); script('wl-paste', f'[ -s {T}/clip ] && exec cat {T}/clip; exit 1\n')
+script('cp', f'/usr/bin/cp "$@"; r=$?; [ -e {T}/slow ] && exec sleep 60; [ -e {T}/half ] && truncate -s 2 "$4"/1 "$4"/box/in && {{ [ -s {T}/half ] && exit 1; kill -9 $$; }}; exit $r\n'); script('lsblk', f'cat {T}/lsblk\n')
+script('udisksctl', f'echo "$*" >> {T}/udisks; case $1 in unlock) read k; [ "$k" = right ] || exit 1;; esac; [ -e {T}/busy ] && exit 1; mkfifo {T}/ask.$$; echo "$$ $*" > {T}/asks; read r < {T}/ask.$$; rm {T}/ask.$$; exit $r\n')
+env = {'HOME': H, 'PATH': T + '/bin:/usr/bin', 'XDG_RUNTIME_DIR': T + '/r', 'XDG_STATE_HOME': T + '/state', 'XDG_DATA_HOME': H + '/.local/share', 'XDG_CONFIG_HOME': H + '/.config', 'XDG_CACHE_HOME': T + '/tmp', 'LANG': 'C.UTF-8', 'NIRI_SOCKET': T + '/r/niri', 'TMPDIR': T + '/tmp'}; os.environ.clear(); os.environ.update(env); os.umask(0o022)
+def wait(what, test, seconds=5):
+    stop = time.monotonic() + seconds
+    while not (got := test()):
+        if time.monotonic() > stop: raise AssertionError(what() if callable(what) else what)
+        time.sleep(.005)
+    return got
+def tree(d):
+    """All there is in a folder, with what stands in it."""
+    out = {}
+    for p, l, m in os.walk(os.fsencode(d)):
+        for n in l + m: q = p + b'/' + n; s = os.lstat(q); out[q[len(os.fsencode(d)):]] = os.readlink(q) if stat.S_ISLNK(s.st_mode) else 'folder' if stat.S_ISDIR(s.st_mode) else (stat.S_IMODE(s.st_mode), open(q, 'rb').read())
+    return out
+
+# ---- the desktop: it starts what is spawned, so that the clipboard is filled as it is in life, and notes the rest
+spawned = []
+def desktop():
+    s = socket.socket(socket.AF_UNIX); s.bind(T + '/r/niri'); s.listen(9)
+    while True:
+        c = s.accept()[0]; m = json.loads(c.makefile().readline())
+        if m == 'EventStream': c.sendall(b'{"FieldChanged":{"held":null}}\n'); c.close(); continue
+        m = m['Action']['Spawn']['command']; spawned.append(m); m[:1] == ['sh'] and subprocess.run(m); c.sendall(b'{"Ok":"Handled"}\n'); c.close()
+threading.Thread(target=desktop, daemon=True).start()
+
+# ---- the clerk, and who speaks with it
+write(T + '/run.py', f'''import os, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {T + "/os/sheets"!r}); os.dup2(int(sys.argv[1]), 3); os.environ["LISTEN_PID"] = str(os.getpid())
+import clerk, keeper; clerk.LINE = {T + "/bin/line"!r}; keeper.who = lambda pid: open({T + "/who"!r}).read(); clerk.main()''')
+door = socket.socket(socket.AF_UNIX); door.bind(T + '/r/astrid/sheets.sock'); door.listen(16)
+PLAIN = ['setpriv', '--ambient-caps', '-all', '--inh-caps', '-all', '--bounding-set', '-all']        # as the person is: without what this test may do in its own view of the disks
+def start():
+    if now[0]: now[0].kill(); now[0].wait()
+    log = open(T + '/log', 'a'); now[0] = subprocess.Popen([*PLAIN, sys.executable, '-I', T + '/run.py', str(door.fileno())], env=env, pass_fds=[door.fileno()], stdout=log, stderr=log)
+class Talk:
+    def __init__(t, who): write(T + '/who', who); t.s = socket.socket(socket.AF_UNIX); t.s.settimeout(60); t.s.connect(T + '/r/astrid/sheets.sock'); t.f = t.s.makefile(errors='surrogatepass'); t.tell('nothing'); t.hear()        # it is known by now who this is
+    def tell(t, do, **m): t.s.sendall(json.dumps({'do': do, **m}).encode() + b'\n')
+    def hear(t): return json.loads(t.f.readline())
+    def __call__(t, do, **m): t.tell(do, **m); return t.hear()
+class View(Talk):
+    """The window process: everything it hears is in `got`."""
+    def __init__(v): super().__init__('view'); v.got = []; v.s.settimeout(None); v.tell('view'); threading.Thread(target=v.listen, daemon=True).start()
+    def listen(v):
+        with contextlib.suppress(OSError, ValueError):
+            for l in v.f: v.got.append(next(iter(json.loads(l).items())))
+    def shows(v, at, test=lambda d: True, seconds=5, since=0): return wait(lambda: f'{at} does not show that: {[d for w, d in v.got if w == "sheet"][-1:]}'[:1500], lambda: next((d for w, d in reversed(v.got[since:]) if w == 'sheet' and d['at'] == at and d['says'] != 'Looking' and not d.get('part') and test(d)), None), seconds)
+v = t = None
+def new():
+    global v, t
+    start(); t = Talk('shell'); v = View()
+def opens(at, test=lambda d: True, seconds=5): n = len(v.got); r = t('open', at=at); assert r == {'ok': True}, (at, r); v.tell('seen', at=at, how='middle'); at in {d['at'] for w, d in v.got[:n] if w == 'sheet'} and v.tell('go', at=at, to=at); return v.shows(at, test, seconds, n)
+def do(at, word, *ids, text='', all=None, who=None):
+    m = {'at': at, 'word': word, 'text': text} | ({'all': True, 'words': all} if all is not None else {'ids': list(ids)}); return (who or t)('word', **m)
+def ok(r): assert 'error' not in r, r; return r['says']
+def no(r): assert 'error' in r, r; return r['error']
+def ids(d): return [r['id'] for r in d['rows'] if r['kind'] == 'row']
+def undone(at): any(w == 'sheet' and d['at'] == at for w, d in v.got) or opens(at); return ok(do(at, 'back'))        # it belongs to a sheet that is open
+def said(): return read(T + '/line').decode().splitlines() if os.path.exists(T + '/line') else []
+def state(): f = T + '/state/astrid/sheets.json'; return json.loads(read(f)) if os.path.exists(f) else {}
+def answers(word='yes'):
+    """The person answers the question that comes next, in the Line."""
+    s = Talk('shell'); s.tell('watch'); q = []
+    def go(): q.append(s.hear()['ask']); s.tell(word, id=q[0]['id']); s.hear(); s.s.close()
+    threading.Thread(target=go, daemon=True).start(); time.sleep(.1); return q
+D = 86400; PARTS = {}
+def part(f): PARTS[f.__name__] = f; return f
+DOWN = H + '/Downloads'
+
+@part
+def the_drawing():
+    day = time.time(); early = min(3600, (day - time.mktime(time.localtime(day)[:3] + (0,) * 6)) / 4); write('Downloads/rack12-plan.pdf', b'x' * 2400000, day - early); [write(f'Downloads/IMG_204{i}.jpg', b'x' * n, day - early * 2) for i, n in ((1, 2100000), (2, 1900000))]
+    for i in range(24): write(f'Downloads/antenna photos/{i}.jpg', b'y')
+    os.utime(DOWN + '/antenna photos', (day - 3 * D,) * 2); write('Downloads/firmware-4.2.zip', b'z' * 88000000, day - 4 * D); write('Downloads/.hidden', '')
+    d = opens(DOWN); clock = lambda s: time.strftime('%-I:%M %p', time.localtime(s)); name = lambda s: time.strftime('%a', time.localtime(s))
+    assert [r['text'] for r in d['rows']] == ['Today', 'rack12-plan.pdf', 'IMG_2041.jpg', 'IMG_2042.jpg', 'Earlier', 'antenna photos', 'firmware-4.2.zip'], d['rows']; assert d['says'] == '3 new today, 94 MB in all', d['says']; assert re.fullmatch(r'\d.* [KMGT]B free', d['fact']); assert d['road'] == [['Home', H], ['Downloads', DOWN]]
+    r = {x['text']: x for x in d['rows']}; assert r['rack12-plan.pdf']['end'] == '2.4 MB\t' + clock(day - early) and r['firmware-4.2.zip']['end'] == '88 MB\t' + name(day - 4 * D) and (r['antenna photos']['end'], r['antenna photos']['to']) == ('24 things\t' + name(day - 3 * D), DOWN + '/antenna photos'), r
+    # another order stays, also after signing in again; so does what is hidden
+    ok(do(DOWN, 'by-name')); names = ['antenna photos', 'firmware-4.2.zip', 'IMG_2041.jpg', 'IMG_2042.jpg', 'rack12-plan.pdf']; v.shows(DOWN, lambda d: [r['text'] for r in d['rows']] == names); ok(do(DOWN, 'by-size')); v.shows(DOWN, lambda d: ids(d)[0] == 'firmware-4.2.zip' and ids(d)[-1] == 'antenna photos'); ok(do(DOWN, 'hidden')); v.shows(DOWN, lambda d: '.hidden' in ids(d)); wait('kept', lambda: state().get('hidden') == {DOWN: True}); new(); d = opens(DOWN); assert ids(d)[0] == 'firmware-4.2.zip' and '.hidden' in ids(d); ok(do(DOWN, 'hidden')); ok(do(DOWN, 'by-new'))
+    d = opens(H); assert [r['text'] for r in d['rows']] == ['Downloads', 'Trash'] and d['rows'][-1]['end'] == 'Empty', d['rows']; os.makedirs(H + '/nothing'); assert opens(H + '/nothing')['says'] == 'Nothing is in here'; assert opens('/etc')['road'] == [['/', '/'], ['etc', '/etc']]
+
+ODD = ['new\nline.txt', '<b>bold<br> &amp;.txt', '\u202egpj.exe', ' space ', '-rf', '--help', '*', '?', '~', '$(touch x)', "it's", '"', '\\', 'a%20b', 'tab\there', '.hidden.txt', 'ü' * 125 + '.txtx', '\u200b', 'x:3', '#', b'caf\xe9.txt', b'\xff\xfe', b'odd\xff' + b'y' * 247 + b'.txt', '🏳️‍🌈.txt', 'CON', 'file:']
+@part
+def names_can_be_anything():
+    d = os.fsencode(H + '/odd'); os.makedirs(d); l = [n if type(n) is bytes else n.encode() for n in ODD]; assert max(map(len, l)) == 255
+    for i, n in enumerate(l): open(d + b'/' + n, 'w').write(str(i)); 
+    at = H + '/odd'; do(at, 'hidden'); was = tree(at); s = opens(at); assert len(ids(s)) == len(l), s['rows']; assert not re.search('[\u202a-\u202e\u200b\n\t\ud800-\udfff]', ''.join(r['text'] + r['note'] if 'note' in r else r['text'] for r in s['rows'])); assert {'café.txt', 'new line.txt', 'Without a name'} <= {r['text'] for r in s['rows']}
+    for i in ids(s):        # each of them: into the trash and back, under another name and back, copied, looked at
+        ok(do(at, 'delete', i)); assert len(tree(at)) == len(l) - 1, i; undone(at); assert tree(at) == was, i; ok(do(at, 'rename', i, text='other')); undone(at); assert tree(at) == was, i
+        ok(do(at, 'copy', i)); ok(do(at, 'paste')); x = tree(at); assert len(x) == len(l) + 1 and was.items() <= x.items(), i; undone(at); assert tree(at) == was, i
+    ok(do(at, 'delete', *ids(s))); assert tree(at) == {}; assert len(opens('trash:')['rows']) == len(l) * 2; undone(at); assert tree(at) == was; ok(do(at, 'pack', *ids(s))); undone(at); assert tree(at) == was
+    # a folder whose name is no text has an address all the same, and what leads out of a folder is refused
+    os.makedirs(d + b'/f\xffolder/in'); a = 'path:' + quote(at, '') + '%2Ff%FFolder'; d_ = opens(at, lambda s: any(r['text'] == 'fÿolder' for r in s['rows'])); assert d_['rows'][0]['to'] == a, d_['rows'][0]; assert ids(opens(a)) == ['in']; ok(do(a, 'new', text='more')); assert os.path.isdir(d + b'/f\xffolder/more')
+    write('secret', 'x')
+    for bad in '../secret', '..', '.', '', '/etc/passwd', '/x/2e2e2f736563726574', '/x/2f', '/x/zz', 'a\0b': [no(do(at, w, bad)) for w in ('delete', 'rename', 'copy', 'open')]
+    for bad in 'a/b', '..', '', ' ', 'x' * 256, '.astrid-x': assert no(do(at, 'rename', '#', text=bad)), bad
+    assert no(do(at, 'rename', '#', text='CON')) == 'There is a "CON" already' and read('secret') == b'x' and read('odd/CON') != read('odd/#')
+
+@part
+def what_is_open_goes_along():
+    """A text that is open keeps its sheet and its last letters when it, or a folder above it, gets another name or another place, and also on the way back."""
+    at, there = H + '/names', H + '/elsewhere'; os.makedirs(there); f = write('names/plan.md', 'one\n'); opens(at); h = opens(f)['body']['hash']; where = {'plan': f}
+    def goes(name, to): wait(lambda: f'{name} is not at {to}: {v.got[-4:]}', lambda: [where.update({n: d['to']}) for w, d in v.got if w == 'moved' for n in [n for n, a in where.items() if a == d['at']]] is not None and where[name] == to); v.shows(to, lambda d: 'body' in d); v.got[:] = [x for x in v.got if x[0] != 'moved']
+    v.tell('write', at=f, field='text', n=1, text='one\nmine\n', hash=h); ok(do(at, 'rename', 'plan.md', text='trip.md')); goes('plan', at + '/trip.md'); assert tree(at) == {b'/trip.md': (0o644, b'one\nmine\n')}, tree(at); undone(at); goes('plan', f)
+    ok(do(at, 'cut', 'plan.md')); opens(there); ok(do(there, 'paste')); goes('plan', there + '/plan.md'); undone(there); goes('plan', f); opens(H); ok(do(H, 'rename', 'names', text='plans')); goes('plan', H + '/plans/plan.md'); wait('the folder too', lambda: any(w == 'sheet' and d['at'] == H + '/plans' for w, d in v.got)); undone(H); goes('plan', f)
+    # two that change their names with each other: each window has its own text afterwards
+    for n in 'ab': opens(write(f'names/{n}.md', n)); where[n] = f'{at}/{n}.md'
+    ok(do(at, 'rename', 'a.md', 'b.md', text='b.md\na.md', who=Talk('astrid'))); ok(do(at, 'keep-names')); goes('a', at + '/b.md'); assert where['b'] == at + '/a.md' and (read('names/a.md'), read('names/b.md')) == (b'b', b'a'), where
+
+@part
+def twenty_steps_and_back():
+    rnd = random.Random(5); a, b = H + '/work', H + '/other'
+    for d in a, b:
+        for i in range(12): write(f'{d}/{i}.txt', f'{d}{i}'); write(f'{d}/box {i % 3}/{i}.dat', os.urandom(300))
+    os.symlink('0.txt', a + '/link'); os.chmod(a + '/3.txt', 0o600); trees = []; now_ = lambda: (tree(a), tree(b))
+    for i in range(20):
+        at = rnd.choice((a, b)); l = [n for n in sorted(os.listdir(at)) if n[0] != '.']; some = rnd.sample(l, min(len(l), rnd.randrange(1, 4))); what = rnd.choice(('delete', 'rename', 'new', 'copy', 'cut', 'pack')); trees.append(now_())
+        if what == 'rename': ok(do(at, what, some[0], text=f'name {i}'))
+        elif what in ('copy', 'cut'): ok(do(at, what, *some)); ok(do(b if at == a else a, 'paste'))
+        else: ok(do(at, what, *some))
+        assert now_() != trees[-1], what
+        if i == 12: wait('kept', lambda: len(state().get('steps', [])) == 13); new()
+    wait('kept', lambda: len(state().get('steps', [])) == 20); new()        # as after signing in again
+    for i, was in enumerate(reversed(trees)): undone(a); assert now_() == was, f'step {20 - i}'
+    opens(a); assert no(do(a, 'back')) == 'Nothing is there to take back'
+
+@part
+def a_folder_there_and_back():
+    f = write('proj/deep/er/file', 'one'); os.chmod(H + '/proj/deep/er', 0o555); was = tree(H + '/proj'); ok(do(H, 'delete', 'proj')); assert not os.path.exists(H + '/proj'); write('proj/new', 'other'); r = undone(H); assert r == 'proj 2 is in Home again. 1 thing got another name, as there was one of that name', r; assert tree(H + '/proj 2') == was and read('proj/new') == b'other'
+    ok(do(H, 'copy', 'proj 2')); os.makedirs(H + '/to'); ok(do(H + '/to', 'paste')); assert tree(H + '/to/proj 2') == was; assert do(H + '/to', 'paste')['says'] == 'proj 2 was here already, so this one is proj 2 2'; assert no(do(H + '/proj 2', 'paste')) == 'A folder cannot go into itself'
+    # two of one name from two places, and names that are as long as they can be
+    for n in 'a', 'b': write(f'{n}/same.tar.gz', n)
+    x = write('a/' + 'ä' * 125 + '.txt', '1'); r = ok(do(H + '/to', 'drop', text=f'file://{H}/a/same.tar.gz\r\nfile://localhost{H}/b/same.tar.gz\r\n')); assert r == '2 things are here now. One thing got another name, as there was one of that name' or 'another name' in r, r; assert {read('to/same.tar.gz'), read('to/same 2.tar.gz')} == {b'a', b'b'}
+    ok(do(H + '/a', 'copy', os.path.basename(x))); ok(do(H + '/a', 'paste')); assert sorted(len(n.encode()) for n in os.listdir(H + '/a')) == [11, 254, 255 - 1] or all(len(n.encode()) < 256 for n in os.listdir(H + '/a')); assert len(os.listdir(H + '/a')) == 3
+    # what is cut goes away there, and only once
+    ok(do(H + '/a', 'cut', 'same.tar.gz')); ok(do(H + '/b', 'paste')); assert os.path.exists(H + '/b/same 2.tar.gz') and not os.path.exists(H + '/a/same.tar.gz'); no(do(H + '/b', 'paste')); undone(H); assert os.path.exists(H + '/a/same.tar.gz')
+    # what somebody took away cannot come back, and is no wall for the steps before it
+    ok(do(H + '/a', 'delete', 'same.tar.gz')); ok(do(H + '/b', 'delete', 'same.tar.gz')); shutil.rmtree(H + '/.local/share/Trash'); assert undone(H).startswith('That is not there any more'); undone(H)
+
+@part
+def a_full_disk():
+    os.makedirs(H + '/full'); mount('tmpfs', H + '/full', 'size=2m'); [write(f'big/{i}', os.urandom(400000)) for i in range(9)]; write('full/mine', 'mine'); at = H + '/full'; opens(at)
+    ok(do(H, 'copy', 'big')); assert no(do(at, 'paste')) == 'The disk is full. Nothing was copied'; assert os.listdir(at) == ['mine']
+    # also when it fills up while it is being copied
+    write(T + '/os/sheets/files.py', read(T + '/os/sheets/files.py').replace(b'> v.f_bavail * v.f_frsize', b'> 1e18')); new(); assert no(do(at, 'paste')) == 'The disk is full. Nothing was copied'; assert os.listdir(at) == ['mine'] and len(os.listdir(H + '/big')) == 9
+    shutil.copy(OS + '/sheets/files.py', T + '/os/sheets/files.py'); new(); ok(do(H, 'cut', 'big')); assert no(do(at, 'paste')) == 'The disk is full. Nothing was copied' and len(os.listdir(H + '/big')) == 9
+    assert no(do(at, 'delete', 'mine')) == 'This drive has no trash, so nothing was deleted'; assert read('full/mine') == b'mine'
+    # for good only after the person said yes, and never for Astrid
+    a = Talk('astrid'); no(do(at, 'bin', 'mine', who=a)); q = answers('no'); do(at, 'bin', 'mine'); assert q[0]['hard'] and q[0]['lines'] == ['mine'] and os.path.exists(at + '/mine'); answers(); ok(do(at, 'bin', 'mine')); wait('gone', lambda: not os.listdir(at))
+    # to another disk and out of there: what came whole goes into the trash where it was
+    write('small/x', 'x'); ok(do(H, 'cut', 'small')); ok(do(at, 'paste')); assert read('full/small/x') == b'x' and not os.path.exists(H + '/small'); assert ok(do(at, 'back')) == '1 of 2 are back. The others could not be put back' and read('full/small/x') == read('small/x') == b'x', 'nothing there takes a trash, so both stay'
+
+class Dead:
+    """A network folder whose other end is gone: a file system that hears every question and never answers."""
+    def __init__(d, at):
+        d.fd = os.open('/dev/fuse', os.O_RDWR); mount('fuse.sshfs', at, f'fd={d.fd},rootmode=40000,user_id={os.getuid()},group_id={os.getgid()}'); threading.Thread(target=d.hear, daemon=True).start(); d.asked = 0
+    def hear(d):
+        while True:
+            try: b = os.read(d.fd, 1 << 18)
+            except OSError: return
+            n, what, unique = struct.unpack_from('IIQ', b)
+            if what == 26: os.write(d.fd, struct.pack('IiQ', 80, 0, unique) + struct.pack('IIII', 7, 31, 1 << 16, 0) + struct.pack('HHIIHHI', 9, 9, 1 << 16, 1, 1, 0, 0) + bytes(28))
+            else: d.asked += 1
+@part
+def a_dead_network():
+    os.makedirs(H + '/nas'); write('Documents/x', 'x'); Dead_ = Dead(H + '/nas'); os.symlink(H + '/nas/films', H + '/films')
+    began = time.monotonic(); d = opens(H); r = {x['text']: x for x in d['rows']}; assert time.monotonic() - began < .5 and r['nas']['note'] == r['films']['note'] == 'On another computer', d['rows']; a = r['nas']['to']; assert a == 'path:' + quote(H + '/nas', '')
+    began = time.monotonic(); t.tell('open', at=a); t.hear(); d = v.shows(a, seconds=4); assert d['says'] == 'This folder does not answer. Enter tries again' and time.monotonic() - began < 3, (d, time.monotonic() - began); assert d['rows'][0]['to'] == a
+    asked = Dead_.asked; n = len(v.got); v.tell('go', at=a, to=a); v.shows(a, seconds=4, since=n); assert Dead_.asked == asked, 'it is asked again while it still hangs'
+    began = time.monotonic(); assert opens(H + '/Documents')['says'] == '1 thing, 1 byte in all'; assert t('names')['rows'] and time.monotonic() - began < .5, 'and nothing else waits'
+    d = opens(r['films']['to'], seconds=4); assert d['says'].startswith('This folder does not answer')
+
+@part
+def many():
+    at = H + '/many'; os.makedirs(at)
+    for i in range(50000): os.close(os.open(f'{at}/photo {i:05}.jpg', os.O_CREAT | os.O_WRONLY))
+    began = time.monotonic(); d = opens(at, seconds=20); n = time.monotonic() - began; assert d['says'] == '50,000 things. Letters look through all of them' and len(d['rows']) == 2000; print(f'     50,000 things stand there after {n:.2f} s (at most 1)')
+    v.tell('narrow', at=at, words='4912'); began = time.monotonic(); d = v.shows(at, lambda d: d.get('for') == '4912'); n2 = time.monotonic() - began; assert ids(d) == ['photo 04912.jpg', *(f'photo {i}.jpg' for i in range(49120, 49130)), 'photo 14912.jpg', 'photo 24912.jpg', 'photo 34912.jpg', 'photo 44912.jpg'] or len(ids(d)) == 15, ids(d); assert d['says'] == '15 of 50,000 things fit'; v.tell('narrow', at=at, words='49'); began = time.monotonic(); v.shows(at, lambda d: d.get('for') == '49'); print(f'     letters are looked for in all of them in {n2:.2f} s, further ones in {time.monotonic() - began:.2f} s'); assert n < 1.5
+    v.tell('narrow', at=at, words=''); began = time.monotonic(); r = ok(do(at, 'delete', all='photo 00')); print(f'     those that fit two words in the trash after {time.monotonic() - began:.1f} s'); gone = sum('00' in f'{i:05}' for i in range(50000)); assert r == f'{gone:,} things are in the trash. Ctrl+Z brings them back' and len(os.listdir(at)) == 50000 - gone, r
+    began = time.monotonic(); r = ok(do(at, 'delete', *[f'photo {i:05}.jpg' for i in range(50000) if '00' not in f'{i:05}'][:5000])); n = time.monotonic() - began; print(f'     5,000 of them after {n:.1f} s (at most 20)'); assert len(os.listdir(at)) == 45000 - gone and n < 20
+    began = time.monotonic(); undone(at); undone(at); assert len(os.listdir(at)) == 50000; print(f'     and all of these back after {time.monotonic() - began:.1f} s')
+    p = f'/proc/{now[0].pid}'; pss = lambda: sum(int(x) for x in re.findall(r'(?m)^Pss:\s+(\d+)', open(p + '/smaps_rollup').read())) / 1024; cpu = lambda: sum(map(int, open(p + '/stat').read().rsplit(')', 1)[1].split()[11:13])); print(f'     the clerk has {pss():.0f} MB after all of that'); time.sleep(2); c = cpu(); time.sleep(3); assert cpu() - c <= 2, f'it works while nothing happens: {cpu() - c}'
+    # ctrl+a, delete with everything
+    shutil.rmtree(at); [write(f'many/{i}', '') for i in range(5000)]; opens(at); began = time.monotonic(); assert ok(do(at, 'delete', all='')).startswith('5,000 things are') and not os.listdir(at); print(f'     "All, Delete" with 5,000: {time.monotonic() - began:.1f} s'); undone(at); assert len(os.listdir(at)) == 5000
+
+@part
+def whatever_stops():
+    # Stop: nothing is there. The way on: other folders go on meanwhile, and the sheet says how far it is
+    [write(f'src/{i}', os.urandom(5000)) for i in range(12)]; os.makedirs(H + '/dst'); at = H + '/dst'; opens(at); opens(H + '/src'); ok(do(H + '/src', 'copy', *map(str, range(12)))); write(T + '/slow'); x = Talk('shell'); x.tell('word', at=at, word='paste')
+    d = v.shows(at, lambda d: d['says'].startswith('Copying')); assert re.fullmatch(r'Copying \d+ of 12(, .* of 60( KB)?)?', d['says']) and d['yes'] == 'stop' and 'Ctrl+Enter stops it' in d['foot'], d; assert opens(H + '/src')['fact'].startswith('Copying'); assert t('words')['rows'][0]['name'] == 'Stop'; assert not [n for n in os.listdir(at) if n[0] != '.']
+    ok(do(at, 'stop')); assert x.hear() == {'error': 'Stopped. Nothing was copied'} and os.listdir(at) == []; d = v.shows(at, lambda d: d['says'] == 'Nothing is in here'); wait('the fact goes', lambda: v.shows(H + '/src', lambda d: d['fact'].endswith('free')))
+    # everything is killed in the middle: the next clerk takes the rest away, and what was there stands there
+    x.tell('word', at=at, word='paste'); wait('it copies', lambda: os.listdir(at)); now[0].kill(); now[0].wait(); subprocess.run(['pkill', '-f', T + '/bin/cp']); assert os.listdir(at)[0].startswith('.astrid-'); os.unlink(T + '/slow'); new(); os.mkdir(at + '/.astrid-000000-another'); d = opens(at); assert d['says'] == 'Nothing is in here, but for 1 hidden', d; wait('nothing of ours is left', lambda: os.listdir(at) == ['.astrid-000000-another']); os.rmdir(at + '/.astrid-000000-another'); wait('and it is said', lambda: said()[-1:] == ['say What was going into dst was broken off. Try it again']); assert len(os.listdir(H + '/src')) == 12
+    ok(do(H + '/src', 'copy', *map(str, range(12)))); ok(do(at, 'paste')); assert tree(at) == tree(H + '/src')
+    # the way back is asked for while it still copies
+    undone(at); write(T + '/slow'); x.s.close(); x = Talk('shell'); x.tell('word', at=at, word='paste'); wait('it copies', lambda: os.listdir(at)); y = Talk('shell'); assert y('word', at=at, word='back') == {'says': 'It is taken back as soon as it is done'}; os.unlink(T + '/slow'); subprocess.run(['pkill', '-x', '-f', 'sleep 60']); x.hear(); wait('and all of it is gone', lambda: os.listdir(at) == [])
+
+@part
+def only_in_part():
+    """cp fails on the way, or is ended by somebody: what came only in part gets no name there, and what was cut stays where it was."""
+    at = H + '/dst'; os.makedirs(at); [write(f'src/{n}', os.urandom(5000)) for n in ('0', '1', 'box/in', 'box/too')]; was = tree(H + '/src'); opens(at); whole = {k: x for k, x in was.items() if k not in (b'/1', b'/box/in')}
+    for how in '', 'fails':
+        write(T + '/half', how); ok(do(H + '/src', 'copy', '0', '1', 'box')); assert ok(do(at, 'paste')) == '2 things are here now. 2 things could not be copied' and tree(at) == whole; undone(at); assert not os.listdir(at)
+    mount('tmpfs', at); ok(do(H + '/src', 'cut', '0', '1', 'box')); assert ok(do(at, 'paste')) == '2 things are here now. 2 things could not be moved' and tree(at) == whole and tree(H + '/src') == {k: x for k, x in was.items() if k != b'/0'}
+
+@part
+def two_at_once():
+    """Stop, and what the sheet says about it, is for the folder in front."""
+    write('src/1', 'x'); write('src/box/in', 'x'); l = []
+    ok(do(H + '/src', 'copy', '1')); write(T + '/slow')
+    for n in 'one', 'two': os.makedirs(f'{H}/{n}'); opens(f'{H}/{n}'); x = Talk('shell'); x.tell('word', at=f'{H}/{n}', word='paste'); l.append(x); wait('it copies', lambda: os.listdir(f'{H}/{n}'))
+    ok(do(H + '/one', 'stop')); assert l[0].hear() == {'error': 'Stopped. Nothing was copied'} and os.listdir(H + '/two')[0].startswith('.astrid-'); os.unlink(T + '/slow'); subprocess.run(['pkill', '-x', '-f', 'sleep 60']); assert ok(l[1].hear()) == '1 is here now' and os.listdir(H + '/two') == ['1'] and not os.listdir(H + '/one')
+
+@part
+def once_more():
+    """Ctrl+Shift+Z does what was done, whatever lies in the clipboard by then. And who takes a step back is told where it was."""
+    a, b = H + '/a', H + '/b'; write('a/with blank.txt', '1'); write('a/other', '2'); os.makedirs(b); opens(a); opens(b)
+    ok(do(a, 'cut', 'with blank.txt')); ok(do(b, 'paste')); assert undone(b) == 'with blank.txt is in a again'; ok(do(a, 'copy', 'other')); assert ok(do(b, 'again')) == 'with blank.txt is here now' and os.listdir(b) == ['with blank.txt'] and os.listdir(a) == ['other']; undone(b)
+    ok(do(a, 'copy', 'other')); ok(do(b, 'paste')); undone(b); ok(do(a, 'cut', 'with blank.txt')); ok(do(b, 'again')); assert os.listdir(b) == ['other'] and len(os.listdir(a)) == 2; undone(b)
+    ok(do(a, 'rename', 'other', text='new.txt')); assert undone(b) == 'new.txt is called other again'; ok(do(a, 'delete', 'other', 'with blank.txt')); assert undone(b) == '2 things are in a again'; ok(do(a, 'delete', 'other')); n = len(v.got); assert undone(a) == 'other is in a again' and v.shows(a, lambda d: 'on' in d, since=n)['on'] == 'other'; opens(b)
+    x = Talk('astrid'); n = len(v.got); ok(do(a, 'new', text='hers', who=x)); v.shows(a, lambda d: 'hers' in ids(d), since=n); ok(do(a, 'delete', 'other', who=x)); ok(do(a, 'back', who=x)); ok(do(a, 'back', who=x)); time.sleep(.3); assert not [d for w, d in v.got[n:] if w == 'sheet' and 'on' in d], 'what she does leaves the row that the person has chosen'
+    # as the window gives what was dropped: a line each, with the blanks as they are. What is let go where it lies already stays one
+    r = ok(do(b, 'drop', text=f'file://{a}/with blank.txt\nfile://{a}/other')); assert r == '2 things are here now' and sorted(os.listdir(b)) == ['other', 'with blank.txt'], r; assert no(do(b, 'drop', text=f'file://{b}/other')) == 'That is here already' and len(os.listdir(b)) == 2; os.makedirs(b + '/in'); assert ok(do(b, 'drop', 'in', text=f'file://{b}/other')) == 'other is in in now' and os.listdir(b + '/in') == ['other']
+    d = opens(b, lambda d: 'in' in ids(d)); assert d['files'] == 'file://' + b + '/' and opens('/')['files'] == 'file:///'
+
+@part
+def gold_names():
+    at = H + '/pics'; [write(f'{at}/{n}', n) for n in 'abcd']; a = Talk('astrid'); ok(do(at, 'rename', 'a', 'b', 'c', text='b\na\nrack 12.jpg', who=a)); d = opens(at, lambda d: d['yes'] == 'keep-names'); r = {x['id']: x for x in d['rows']}; assert r['a']['gold'] and r['a']['note'] == 'b' and 'gold' not in r['d'] and 'Ctrl+Enter takes the names' in d['foot'] and sorted(os.listdir(at)) == list('abcd')
+    no(do(at, 'keep-names', who=a)); ok(do(at, 'put-back', 'c')); v.shows(at, lambda d: 'gold' not in {x['id']: x for x in d['rows']}['c']); ok(do(at, 'rename', 'c', text='rack 12.jpg', who=a)); wait('kept', lambda: len(state().get('names', {}).get(at, {})) == 3); new(); opens(at, lambda d: d['yes'] == 'keep-names'); was = tree(at)
+    ok(do(at, 'keep-names')); assert {read(f'{at}/{n}') for n in os.listdir(at)} == {b'a', b'b', b'c', b'd'} and read(at + '/rack 12.jpg') == b'c' and read(at + '/d') == b'd', os.listdir(at); v.shows(at, lambda d: d['yes'] == ''); n = len(v.got); undone(at); assert tree(at) == was and v.shows(at, lambda d: 'on' in d, since=n)['on'] == 'a'
+    # the names are gold again after the way back, and there once more after the one forth. Of a file that is not there any more nothing stays
+    opens(at, lambda d: sum(r.get('gold', False) for r in d['rows']) == 3); ok(do(at, 'again')); assert read(at + '/rack 12.jpg') == b'c'; undone(at); ok(do(at, 'delete', 'c')); undone(at); opens(at, lambda d: sum(r.get('gold', False) for r in d['rows']) == 3); ok(do(at, 'rename', 'a', text='z')); wait('forgotten', lambda: set(state()['names'][at]) == {'b', 'c'}); ok(do(at, 'put-back', 'b', 'c'))
+    # letters that are only larger or smaller, and two that exchange their names, also back
+    # done again, a step takes the names that it took, not those of a later one
+    to = H + '/steps'; [write(f'{to}/{n}', n) for n in 'ad']; a = Talk('astrid'); [(ok(do(to, 'rename', n, text=n + '1', who=a)), ok(do(to, 'keep-names'))) for n in 'ad']; undone(to); undone(to); assert sorted(os.listdir(to)) == ['a', 'd']; ok(do(to, 'again')); assert sorted(os.listdir(to)) == ['a1', 'd']; ok(do(to, 'again')); assert sorted(os.listdir(to)) == ['a1', 'd1']
+    [write(f'{at}/{n}', n) for n in ('Case.txt', 'case.txt')]; was = tree(at); ok(do(at, 'rename', 'Case.txt', 'case.txt', text='case.txt\nCase.txt', who=(a := Talk('astrid')))); r = ok(do(at, 'keep-names')); assert read(at + '/case.txt') == b'Case.txt' and read(at + '/Case.txt') == b'case.txt' and 'another' not in r, r; undone(at); assert tree(at) == was
+    ok(do(at, 'put-back', 'Case.txt')); ok(do(at, 'rename', 'case.txt', text='d', who=a)); r = ok(do(at, 'keep-names')); assert r.endswith('1 thing got another name, as there was one of that name') and read(at + '/d 2') == b'case.txt', r
+
+def stick(**more): return {'name': 'sdq1', 'path': '/dev/sdq1', 'label': 'KINGSTON', 'partlabel': None, 'uuid': 'AB-12', 'size': 32e9, 'fstype': 'vfat', 'mountpoints': [None], 'hotplug': True, 'rm': True, 'tran': None, 'model': None, 'parttypename': 'Microsoft basic data', 'fsavail': None} | more
+def plug(*parts): write(T + '/lsblk', json.dumps({'blockdevices': [stick(name='sda', path='/dev/sda', uuid=None, label=None, hotplug=False, rm=False, tran='nvme', fstype=None, children=[stick(name='sda1', path='/dev/sda1', label='SYSTEM', mountpoints=['/', '/home'])]), stick(name='sdq', path='/dev/sdq', uuid=None, label=None, fstype=None, tran='usb', model='Data Traveler', children=list(parts))] if parts else []})); DRIVE or write('/dev/disk/by-uuid/changed')        # as udev does it there: Home watches this folder
+def drives():
+    """What udisks does: it opens a drive under /run/media, and closes it."""
+    at = '/run/media/tess/KINGSTON'; os.path.exists(T + '/asks') or os.mkfifo(T + '/asks')
+    while True:
+        for l in open(T + '/asks').read().splitlines():
+            pid, what, *_ = l.split(); r = 0
+            if what == 'mount': os.makedirs(at, exist_ok=True); mount('tmpfs', at, 'size=9m,mode=777'); os.path.exists(T + '/stick') and shutil.copytree(T + '/stick', at, dirs_exist_ok=True); how = {'mountpoints': [at], 'fsavail': 9e6}; plug(stick(fstype='crypto_LUKS', children=[stick(name='dm-9', path='/dev/dm-9', uuid='CD-34', **how)]) if 'dm-9' in read(T + '/lsblk').decode() else stick(**how))
+            if what == 'unmount': shutil.copytree(at, T + '/stick', dirs_exist_ok=True); r = int(bool(libc.umount2(at.encode(), 0))); r or (os.rmdir(at), plug(stick()))
+            if what == 'unlock': plug(stick(fstype='crypto_LUKS', children=[stick(name='dm-9', path='/dev/dm-9', uuid='CD-34')]))
+            open(f'{T}/ask.{pid}', 'w').write(f'{r}\n')
+@part
+def a_stick():
+    at = '/run/media/tess/KINGSTON'; threading.Thread(target=drives, daemon=True).start(); write(T + '/stick/plan', 'x'); write('mine', 'mine'); plug(stick()); assert opens(H)['rows'][-3]['text'] != 'SYSTEM'; r = next(r for r in opens(H, lambda d: '/drive/AB-12' in ids(d))['rows'] if r['id'] == '/drive/AB-12'); assert (r['text'], r['note']) == ('KINGSTON', '32 GB. Enter opens it'), r; h = next(h for h in t('names')['rows'] if h['key'] == 'drive:AB-12'); assert h['name'] == 'KINGSTON' and h['note'] == '32 GB. Enter opens it', h
+    t('word', at=h['at'], word=h['word'], ids=h['ids']); d = v.shows(at); assert d['road'] == [['Home', H], ['KINGSTON', at]] and ids(d) == ['plan'], d; ok(do(H, 'copy', 'mine')); ok(do(at, 'paste')); assert read(at + '/mine') == b'mine'; assert no(do(at, 'delete', 'mine')) == 'This drive has no trash, so nothing was deleted'
+    os.mkdir(at + '/lost+found'); assert ids(opens(at, lambda d: 'mine' in ids(d))) == ['mine', 'plan']; os.rmdir(at + '/lost+found')
+    # somebody still uses it: that is said, with the name. Then it goes, and no sheet opens it again
+    p = subprocess.Popen([*PLAIN, 'sleep', '60'], cwd=at); time.sleep(.1); r = no(do(H, 'let-go', '/drive/AB-12')); assert r == 'sleep still uses KINGSTON. Close it first', r; p.kill(); p.wait(); opens(H); v.tell('seen', at=H, how='middle'); assert any(h['word'] == 'let-go' for h in (v.tell('seen', at=H, how='middle', ids=['/drive/AB-12']), time.sleep(.1), t('words')['rows'])[2]); assert ok(do(at, 'let-go')) == 'KINGSTON can be pulled out'; time.sleep(.5); assert not os.path.ismount(at) and not [l for l in read(T + '/udisks').decode().splitlines() if l.startswith('power-off')]
+    # signed out and in again with the stick still in it: its sheet comes back with it
+    new(); assert t('open', at=at) == {'ok': True}; d = v.shows(at); assert sorted(ids(d)) == ['mine', 'plan']; ok(do(at, 'let-go')); plug(); assert no(t('word', at=H, word='open', ids=['/drive/AB-12'])) == 'That drive is not here any more'; opens(H, lambda d: '/drive/AB-12' not in ids(d))
+    plug(stick(fstype='crypto_LUKS')); r = next(r for r in opens(H, lambda d: '/drive/AB-12' in ids(d))['rows'] if r['id'] == '/drive/AB-12'); assert r['note'] == '32 GB, locked with a password'; d = opens('drive:AB-12'); assert d['fields'][0]['kind'] == 'secret' and d['yes'] == 'unlock'; assert no(do('drive:AB-12', 'unlock', text='wrong')) == 'That is not its password'; assert no(do('drive:AB-12', 'unlock', text='right', who=Talk('astrid'))); ok(do('drive:AB-12', 'unlock', text='right')); assert os.path.ismount(at); time.sleep(.4); assert 'right' not in json.dumps(state()), 'the password was kept'
+
+@part
+def the_trash():
+    [write(f'x/{n}', n) for n in ('one', 'two', 'three')]; at = H + '/x'; [ok(do(at, 'delete', n)) for n in ('one', 'two', 'three')]; d = opens('trash:'); assert d['says'] == '3 things, 11 bytes in all' and {r['text']: r['note'] for r in d['rows']} == dict.fromkeys(('one', 'two', 'three'), 'from x'), d; assert next(r for r in opens(H)['rows'] if r['id'] == '/trash')['end'] == '3 things'
+    one = next(r['id'] for r in d['rows'] if r['text'] == 'one'); assert ok(do('trash:', 'open', one)) == 'one is in x again' and read('x/one') == b'one'; undone('trash:'); assert not os.path.exists(at + '/one'); d = opens('trash:'); assert len(ids(d)) == 3; no(do('trash:', 'open', '/t/x')); no(do('trash:', 'new')); no(do('trash:', 'paste'))
+    # it is emptied only by the person, and of exactly what was asked about
+    no(do('trash:', 'empty', who=Talk('astrid'))); q = answers('no'); do('trash:', 'empty'); assert q[0]['words'] == 'Empty the trash? Nobody can bring it back' and q[0]['hard'] and len(q[0]['lines']) == 3; assert len(os.listdir(H + '/.local/share/Trash/files')) == 3
+    write('late', 'late'); s = Talk('shell'); s.tell('watch'); x = Talk('shell'); x.tell('word', at='trash:', word='empty'); q = s.hear()['ask']; ok(do(H, 'delete', 'late')); t('yes', id=q['id']); x.hear(); assert os.listdir(H + '/.local/share/Trash/files') == ['late'] and os.listdir(H + '/.local/share/Trash/info') == ['late.trashinfo']; undone(H); assert read('late') == b'late'
+
+@part
+def packed_and_unpacked():
+    at = H + '/p'; write('p/a/one', '1'); write('p/a/täst', '2'); write('p/@evil', '3'); ok(do(at, 'pack', 'a', '@evil')); assert sorted(zipfile.ZipFile(at + '/p.zip').namelist()) == ['@evil', 'a/', 'a/one', 'a/täst']; was = tree(at); ok(do(at, 'unpack', 'p.zip')); assert {k[2:]: x for k, x in tree(at).items() if k.startswith(b'/p/')} == {k: x for k, x in was.items() if k != b'/p.zip'} and stat.S_IMODE(os.stat(at + '/p').st_mode) == 0o755, tree(at); undone(at); assert tree(at) == was; ok(do(at, 'pack', 'a')); assert os.path.exists(at + '/a.zip'); ok(do(at, 'unpack', 'a.zip')); assert tree(at + '/a 2') == tree(at + '/a')
+    # one that wants to write outside, and one that is none
+    with zipfile.ZipFile(at + '/bad.zip', 'w') as z: z.writestr('../../out', 'x'); z.writestr('/tmp/abs', 'x'); z.writestr('good', 'x')
+    do(at, 'unpack', 'bad.zip'); assert not os.path.exists(H + '/out') and not os.path.exists(T + '/out') and not [n for n in os.listdir(at) if n.startswith('.astrid')]; write('p/none.zip', b'PK\x03\x04 none'); assert 'nothing was unpacked' in no(do(at, 'unpack', 'none.zip')); assert not [n for n in os.listdir(at) if n.startswith('.')]
+    d = opens(at + '/p.zip'); assert d['says'] == '3 things are packed in here' and d['yes'] == 'unpack', d; n = len(v.got); r = do(at + '/p.zip', 'unpack', '0'); assert ok(r) == 'p is in p now. Enter goes there' and next(d for w, d in v.got[n:] if w == 'said')['enter'] == at + '/p', r
+    # in there the words are for the file itself, and the others say what helps
+    f = at + '/p.zip'; opens(f); v.tell('seen', at=f, how='middle', ids=['0']); time.sleep(.1); assert [h['name'] for h in t('words')['rows']] == ['Open with …', 'Unpack', 'Send by mail', 'Copy the path']; ok(do(f, 'path', '0')); assert read(T + '/clip').decode() == f; assert {no(do(f, w, '0')) for w in ('delete', 'copy', 'rename')} == {'This is still packed. Ctrl+Enter unpacks it'} and os.path.exists(f)
+    # one file that was only made small, and what is none of all that
+    for n, c in ('log.txt.gz', 'gzip'), ('log.txt.xz', 'xz'), ('log.txt.zst', 'zstd'): write('p/' + n, subprocess.run([c, '-c'], input=b'line\n' * 900, capture_output=True, check=True).stdout); d = opens(f'{at}/{n}'); assert [r['text'] for r in d['rows']] == ['log.txt'] and d['yes'] == 'unpack', d; assert ok(do(at, 'unpack', n)) == 'log.txt is here now' and read('p/log.txt') == b'line\n' * 900; undone(at)
+    os.makedirs(at + '/disc/in'); write('p/disc/in/x', 'x'); os.chmod(at + '/disc/in', 0o555); os.chmod(at + '/disc', 0o555); subprocess.run(['bsdtar', '-cf', at + '/disc.tar', '-C', at, 'disc'], check=True); assert ok(do(at, 'unpack', 'disc.tar')) == 'disc 2 is here now' and read('p/disc 2/in/x') == b'x' and os.access(at + '/disc 2/in', os.W_OK); undone(at)
+    os.makedirs(H + '/q'); opens(H + '/q'); ok(do(at, 'copy', 'disc')); assert ok(do(H + '/q', 'paste')) == 'disc is here now' and read('q/disc/in/x') == b'x' and os.access(H + '/q/disc/in', os.W_OK); undone(H + '/q'); os.chmod(at + '/disc', 0o755); os.chmod(at + '/disc/in', 0o755)
+    write('p/broken.tar.gz', b'\x1f\x8b\x08' + bytes(90)); write('p/broken.zip', b'PK\x03\x04' + bytes(90)); assert {opens(f'{at}/broken.{n}')['says'] for n in ('tar.gz', 'zip')} == {'broken.tar.gz is damaged or of an unknown kind', 'broken.zip is damaged or of an unknown kind'} and 'nothing was unpacked' in no(do(at, 'unpack', 'broken.tar.gz')); assert not [n for n in os.listdir(at) if n[0] == '.']
+
+@part
+def enter_and_words():
+    os.makedirs(H + '/.local/share/applications', exist_ok=True); write('.local/share/applications/seer.desktop', '[Desktop Entry]\nType=Application\nName=Seer\nExec=seer %f\nMimeType=image/x-made;application/pdf;\n'); write('.config/mimeapps.list', '[Default Applications]\napplication/pdf=seer.desktop\ntext/plain=astrid-sheet.desktop\n'); write('.local/share/applications/astrid-sheet.desktop', '[Desktop Entry]\nType=Application\nName=Sheet\nExec=sheet %f\nMimeType=text/plain;\nNoDisplay=true\n'); at = H + '/e'
+    script('seer', ''); write('e/x.pdf', b'%PDF-1.4\n'); write('e/letter.docx', zipped('word/document.xml')); write('e/a.desktop', '[Desktop Entry]\nType=Application\nName=x\nExec=x\n'); write('e/noend', 'just words\n'); write('e/run', b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x02\0\x3e\0' + bytes(200)); write('e/plan.txt', 'plan'); os.symlink('nowhere', at + '/lost'); os.mkfifo(at + '/pipe'); opens(at)
+    ok(do(at, 'open', 'x.pdf')); assert spawned[-1] == ['gio', 'open', at + '/x.pdf']; t('word', at=at, word='open', ids=['noend']); wait('a text is a sheet', lambda: any(w == 'moved' and d['to'] == at + '/noend' for w, d in v.got)); n = len(spawned)
+    assert no(do(at, 'open', 'a.desktop')) == 'a.desktop is a program, not a document' and 'program' in no(do(at, 'open', 'run')) and no(do(at, 'open', 'lost')) == 'lost leads nowhere' and no(do(at, 'open', 'pipe')) and len(spawned) == n; opens(at)
+    assert ok(do(at, 'open', 'letter.docx')) == 'Nothing here opens Word files. Enter shows programs that do'; write('e/old.rtf', '{\\rtf1 x}'); assert ok(do(at, 'open', 'old.rtf')) == ok(do(at, 'open', 'letter.docx')), 'the signs of an old letter are no text'; wait('and Enter knows where', lambda: any(w == 'said' and d.get('enter') == 'wants:libreoffice' for w, d in v.got)); d = opens(at + '/letter.docx'); assert d['says'].startswith('Nothing here opens Word') and d['rows'][0]['to'] == 'wants:libreoffice'; write('e/x.nobody', b'\0\1\2'); assert ok(do(at, 'open', 'x.nobody')) == 'Nothing here opens files like x.nobody. Enter shows the programs that are here'; t('open', at='wants:libreoffice'); wait('the Line looks for it', lambda: any('open' in s and 'install libreoffice' in s for s in spawned))
+    w = 'with:' + quote(at + '/x.pdf', ''); d = opens(w); assert d['rows'][0]['text'] == 'Seer' and d['rows'][0]['note'] == 'Opens this kind of file now', d['rows'][:2]; ok(do(w, 'open', 'seer.desktop')); assert spawned[-1][:2] == ['gio', 'launch'] and spawned[-1][-1] == at + '/x.pdf'
+    f = opens(at + '/plan.txt'); assert f['body']['text'] == 'plan' and f['road'] == [['Home', H], ['e', at], ['plan.txt', at + '/plan.txt']] and f['fact'].startswith('saved ')
+    ok(do(at, 'path', 'plan.txt')); assert read(T + '/clip').decode() == at + '/plan.txt'; ok(do(at, 'terminal')); assert spawned[-1] == ['foot', '-D', at]; assert no(do(at, 'send', 'plan.txt')) == 'There is no mail here yet'; write(T + '/os/sheets/mail.py', 'def letter_with(l): assert l == [%r]; return {"to": "mail:new/7"}\ndef draft(m): return {"to": "mail:new/8", "says": "gold " + m["files"][0]}\n' % (at + '/plan.txt')); assert ok(do(at, 'send', 'plan.txt')) == ''; assert ok(do(at, 'send', 'plan.txt', who=Talk('astrid'))) == 'gold ' + at + '/plan.txt'; assert no(do(H, 'send', 'e')).startswith('A folder cannot be sent'); os.unlink(T + '/os/sheets/mail.py')
+    v.tell('seen', at=at, how='middle', ids=['x.pdf']); time.sleep(.1); l = [h['name'] for h in t('words')['rows']]; assert ['Open with …', 'Pack', 'Send by mail', 'Copy the path', 'To the trash', 'Rename …', 'New folder', 'Paste', 'Terminal here', 'Newest first', 'By size', 'Hidden ones'] == l, l; ok(do(at, 'new')); undone(at); assert no(do(at, 'nothing')) == 'That does nothing here'
+    # a program that Enter kept is a file again with Ctrl+Z, and ordinary words find ordinary folders
+    b = bytearray(b'\x7fELF\x02\x01\x01\0AI\x02' + b'\0' * 7 + b'\x3e\0' + b'\0' * 500 + b'hsqs' + bytes(36) + (3000).to_bytes(8, 'little') + bytes(2952)); end = b.index(b'hsqs'); b[40:48], b[58:62] = (end - 128).to_bytes(8, 'little'), b'\x40\0\2\0'; write('e/Tool.AppImage', bytes(b)); q = answers(); assert 'Tool is a program now' in ok(do(at, 'open', 'Tool.AppImage')) and q and not os.path.exists(at + '/Tool.AppImage'); assert undone(at) == 'Tool is a file again' and read('e/Tool.AppImage') == b
+    os.makedirs(H + '/Pictures'); n = {h['name']: h for h in t('names')['rows']}; assert 'photos' in n['Pictures']['others'] and 'empty trash' in n['Trash']['others'], n
+    # Astrid copies without touching the clipboard, which is the person's
+    a = Talk('astrid'); clip = read(T + '/clip'); os.makedirs(H + '/f'); ok(do(at, 'copy', 'plan.txt', who=a)); ok(do(H + '/f', 'paste', who=a)); assert read('f/plan.txt') == b'plan' and read(T + '/clip') == clip; x = a('text', at=at)['text']; assert 'plan.txt' in x and 'Written by others' in x
+    # a big text goes to a program that can read it, a closed folder says so
+    write('e/log.txt', 'x' * (1 << 20) + 'x'); t('open', at=at + '/log.txt'); wait('less', lambda: spawned[-1] == ['foot', 'less', '--', at + '/log.txt']); os.makedirs(H + '/shut'); os.chmod(H + '/shut', 0); assert opens(H + '/shut')['says'] == 'This folder is closed to you'; os.chmod(H + '/shut', 0o700); write('shut/no.txt', 'x'); os.chmod(H + '/shut/no.txt', 0); assert opens(H + '/shut/no.txt')['says'] == no(do(H + '/shut', 'open', 'no.txt')) == 'This file is closed to you'; d = opens(H + '/shut'); n = len(v.got); v.tell('look', at=H + '/shut', id='no.txt'); wait('it is said', lambda: any(w == 'said' and d['words'] == 'This file is closed to you' for w, d in v.got[n:])); os.unlink(H + '/shut/no.txt'); os.rmdir(H + '/shut'); v.shows(H + '/shut', lambda d: d['says'] == 'shut is not there any more. Escape goes to Home')
+def zipped(name):
+    import io; b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w') as z: z.writestr('[Content_Types].xml', '<Types/>'); z.writestr(name, '<x/>')
+    return b.getvalue()
+
+@part
+def looks():
+    at = H + '/look'; os.makedirs(at); made = lambda n, *a: subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=2400x1200:d=1', *a, f'{at}/{n}'], check=True); made('a.png', '-frames:v', '1'); made('b.webp', '-frames:v', '1'); made('c.mp4', '-r', '5'); made('d.jpg', '-frames:v', '1'); write('look/e.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="9" height="9"/></svg>'); write('look/f.txt', 'words ' * 9000); write('look/g.webp', b'RIFF none'); write('look/h/i', ''); write('look/j.bin', bytes(99)); opens(at)
+    def seen(n): i = len(v.got); v.tell('look', at=at, id=n); return wait('no look at ' + n, lambda: next((d['look'] for w, d in v.got[i:] if w == 'sheet' and d.get('face') == 'look'), None), 9)
+    assert seen('a.png')['file'] == at + '/a.png' and seen('d.jpg')['file'] == at + '/d.jpg'
+    for n in 'b.webp', 'c.mp4', 'e.svg': f = seen(n)['file']; assert f.startswith(T + '/r/astrid/look/') and read(f)[:3] in (b'\xff\xd8\xff', b'\x89PN'), (n, f)
+    assert seen('f.txt')['text'].startswith('words words') and len(seen('f.txt')['text']) == 20000 and seen('h')['text'] == 'i' and 'nothing to see' in seen('g.webp')['text'] and '99 bytes' in seen('j.bin')['text']; [write(f'look/{n}', b) for n, b in (('k.txt', 'Grüße aus Köln'.encode('latin-1')), ('l.txt', 'Grüße'.encode('utf-16')), ('m.txt', 'ü' * 40000), ('n.rtf', '{\\rtf1 x}'))]; assert seen('k.txt')['text'] == 'Grüße aus Köln' and seen('l.txt')['text'] == 'Grüße' and set(seen('m.txt')['text']) == {'ü'} and 'nothing to see' in seen('n.rtf')['text']; v.tell('look', at=at, id='')
+
+@part
+def notes():
+    d = opens('notes:'); assert d['says'] == 'No notes yet. Ctrl+N writes one' and not d['rows']; day = time.strftime('%Y-%m-%d'); t('word', at='notes:', word='new'); f = f'{H}/Notes/{day}-note.md'; b = v.shows(f)['body']; assert b['text'] == '' and b['kind'] == 'markdown' and b['end']
+    x = 'Rack 12, Tuesday\n\n- [x] Console cable\n- [ ] Spare power supply\n\nPort 14 loses its link\n'; v.tell('write', at=f, field='text', n=1, text=x, hash=b['hash'], base=''); wait('kept', lambda: read(f).decode() == x); d = v.shows(f, lambda d: d['says'] == 'Rack 12, Tuesday' and d['yes'] == 'tick'); assert d['road'] == [['Notes', 'notes:'], ['Rack 12, Tuesday', f]] and re.fullmatch(r'saved \d+:\d\d [AP]M', d['fact']), d
+    # one letter in the file and nothing else
+    ok(do(f, 'tick', '4')); assert read(f).decode() == x.replace('[ ]', '[x]'); ok(do(f, 'tick', '4')); assert read(f).decode() == x; no(do(f, 'tick', '6')); no(do(f, 'tick'))
+    # hers are gold, and Ctrl+Enter takes them first
+    assert Talk('astrid')('add', name='Rack 12, Tuesday', text='- [ ] Ask Ana for the door code') == {'ok': True}; d = v.shows(f, lambda d: d['yes'] == 'take'); assert read(f).decode() == x + '- [ ] Ask Ana for the door code\n' and "Ctrl+Enter takes Astrid's line" in d['foot'], d; ok(do(f, 'take')); v.shows(f, lambda d: d['yes'] == 'tick', since=len(v.got))
+    # both change it: both stand there
+    b = v.shows(f)['body']; now_ = read(f).decode(); write(f, now_.replace('Port 14', 'Port 15')); v.tell('write', at=f, field='text', n=2, text=now_.replace('Rack 12', 'Rack 13'), base=now_, hash=__import__('hashlib').md5(now_.encode()).hexdigest()); wait('both', lambda: b'Rack 13' in read(f) and b'Port 15' in read(f))
+    # it gets its name when nobody has it open, and letters look through the whole text
+    v.tell('shut', at=f); os.utime(f, (time.time() - 60,) * 2); time.sleep(.2); opens('notes:'); wait('its name', lambda: os.path.exists(f'{H}/Notes/{day}-rack-13-tuesday.md')); d = v.shows('notes:', lambda d: d['rows'] and 'rack' in d['rows'][0]['id']); assert (d['says'], d['rows'][0]['text']) == ('1 note', 'Rack 13, Tuesday'), d; v.tell('narrow', at='notes:', words='link loses'); d = v.shows('notes:', lambda d: d.get('for') == 'link loses'); assert d['rows'][0]['note'] == 'Port 15 loses its link', d['rows']; v.tell('narrow', at='notes:', words='')
+    # "note WORDS" in the Line
+    s = Talk('shell'); s.tell('rows', words='note buy a cable'); h = [r for r in s.hear()['rows'] if r['key'] == 'note'][0]; assert h['name'] == 'Note "buy a cable"', h; assert t('word', at=h['at'], word=h['word'], ids=h['ids']) == {'says': 'Noted'}; t('word', at=h['at'], word=h['word'], ids=['and <b>one\nmore']); l = [n for n in os.listdir(H + '/Notes') if 'rack' not in n]; assert len(l) == 1 and re.fullmatch(r'# \w+, \w+ \d+\n\n\d+:\d\d [AP]M buy a cable\n\d+:\d\d [AP]M and <b>one more\n', read(f'Notes/{l[0]}').decode()), (l, read(f'Notes/{l[0]}'))
+    # ten at the same moment on a day that has no note yet are one note, and one that is called "Note" keeps the name of its file
+    ok(do('notes:', 'delete', l[0])); ten = [Talk('shell') for _ in range(10)]; [x.tell('word', at=h['at'], word=h['word'], ids=[f'word {i}']) for i, x in enumerate(ten)]; assert {x.hear()['says'] for x in ten} == {'Noted'}; l = [n for n in os.listdir(H + '/Notes') if 'rack' not in n]; assert len(l) == 1 and all(f'word {i}\n' in read(f'Notes/{l[0]}').decode() for i in range(10)), l
+    f = write('Notes/2026-01-02-note.md', '# Note\n\nx\n', time.time() - 9e6); n = len(v.got); [opens('notes:', lambda d: len(d['rows']) == 3) for _ in range(3)]; assert {i for w, d in v.got[n:] if w == 'sheet' for i in ids(d) if '01-02' in i} == {'2026-01-02-note.md'}; os.unlink(f)
+    # one that comes back when somebody signs in keeps its name until then. And a program that was opened in Files is taken back by those who made it one
+    f = write('Notes/2026-01-03-note.md', '# Pump\n'); subprocess.run([sys.executable, '-c', f"""import sys, types; sys.path.insert(0, {T + '/os/sheets'!r}); import clerk, files, notes, programs
+clerk.clerk = types.SimpleNamespace(sheets={{}}, state={{'was': [{f + ':3'!r}]}}); l = [(0, '2026-01-03-note.md', '# Pump')]; assert notes.tidy(l) is l, 'the name'
+programs.back = lambda u: u; assert files.back({{'gone': 1}}) == {{'gone': 1}}"""], check=True); os.unlink(f)
+    d = opens('notes:', lambda d: len(d['rows']) == 2); assert ok(do('notes:', 'delete', l[0])).endswith('is in the trash. Ctrl+Z brings it back'); undone('notes:'); assert os.path.exists(f'{H}/Notes/{l[0]}'); no(do('notes:', 'delete', '../late')); no(do('notes:', 'open', '../../x'))
+
+@part
+def drive_there_and_back():
+    """A drive that really is one, mounted at DRIVE: FAT knows no links, no ':' in a name, no small and large letters."""
+    at = DRIVE + '/try'; os.makedirs(at); write('s/one.txt', 'one'); write('s/sub/two', os.urandom(3000000)); os.symlink('one.txt', H + '/s/link'); write('s/a:b', 'x'); write('plain/x', 'x'); opens(at); kind = os.popen(f'findmnt -no FSTYPE -T {at}').read().strip()
+    ok(do(H, 'copy', 'plain')); ok(do(at, 'paste')); assert read(at + '/plain/x') == b'x'; r = ok(do(at, 'paste')); assert os.path.exists(at + '/plain 2/x'), r; ok(do(H, 'copy', 's')); r = ok(do(at, 'paste')); print(f'     {kind}: {r}'); assert '2 things could not be copied' in r and read(at + '/s/sub/two') == read('s/sub/two'); was = tree(H + '/s'); ok(do(H, 'cut', 's')); r = ok(do(at, 'paste')); assert tree(H + '/s') == was, 'what did not come whole stays'
+    ok(do(at, 'rename', 'plain', text='PLAIN')); assert 'PLAIN' in os.listdir(at); assert no(do(at, 'rename', 'PLAIN', text='s')) == 'There is a "s" already'; print('    ', no(do(at, 'rename', 'PLAIN', text='a:b'))); undone(at); assert 'plain' in os.listdir(at)
+    ok(do(at, 'delete', 'plain')); assert 'plain' not in os.listdir(at) and any('Trash' in n for n in os.listdir(DRIVE)); undone(at); assert read(at + '/plain/x') == b'x'; ok(do(H, 'cut', 'plain')); ok(do(at, 'paste')); assert not os.path.exists(H + '/plain'); undone(at); assert read('plain/x') == b'x'; ok(do(at, 'cut', 'plain')); os.makedirs(H + '/in'); ok(do(H + '/in', 'paste')); assert read('in/plain/x') == b'x' and not os.path.exists(at + '/plain'); undone(H); assert read(at + '/plain/x') == b'x' and not os.path.exists(H + '/in/plain')
+    ok(do(at, 'pack', 'plain')); ok(do(at, 'unpack', 'plain.zip')); [write(f'five/{i}', os.urandom(9000)) for i in range(300)]; ok(do(H, 'copy', 'five')); ok(do(at, 'paste')); assert tree(at + '/five').keys() == tree(H + '/five').keys(); free = os.statvfs(DRIVE); write('huge', b'x' * int(free.f_bavail * free.f_frsize + 9e6)); ok(do(H, 'copy', 'huge')); assert no(do(at, 'paste')) == 'The disk is full. Nothing was copied'; assert not [n for n in os.listdir(at) if n.startswith('.astrid')]
+
+names = [a for a in sys.argv[1:] if a in PARTS] or (['drive_there_and_back'] if DRIVE else [n for n in PARTS if n != 'drive_there_and_back']); good = 0; began = time.time()
+for name in names:
+    x = time.time()
+    try:
+        now[0] and (now[0].kill(), bare(), now[0].wait())        # in this order: who waits for a network that is gone cannot even be ended
+        for d in 'state', 'home': subprocess.run(['chmod', '-R', 'u+rwX', f'{T}/{d}'], stderr=-3); shutil.rmtree(f'{T}/{d}', True); os.makedirs(f'{T}/{d}', 0o700, exist_ok=True)
+        for f in 'line', 'clip', 'slow', 'half', 'log': os.path.exists(f'{T}/{f}') and os.unlink(f'{T}/{f}')
+        plug(); new(); PARTS[name](); log = read(T + '/log').decode(); assert 'Traceback' not in log, log[-2500:]; print(f'ok   {name.replace("_", " ")}, {time.time() - x:.1f} s', flush=True); good += 1
+    except Exception as e:
+        import traceback; print(f'FAILED  {name}: {str(e)[:1500] or e!r}\n' + ''.join(f'  line {f.lineno}: {f.line[f.colno and max(0, f.colno - 200) or 0:(f.end_colno or 300)]}\n' for f in traceback.extract_tb(e.__traceback__)[1:3]) + read(T + '/log').decode()[-2500:], flush=True)
+print(f'{good} of {len(names)} parts, {time.time() - began:.0f} s', flush=True); os._exit((ends(), good != len(names))[1])

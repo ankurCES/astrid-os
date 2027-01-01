@@ -1,0 +1,5 @@
+# piece 1
+# says a: there is no @Filter, there are @Sum @Avg @Min @Max @First @Last @Count @Today @Round
+root = Card("x", [a])
+p = Source("programs", {by: "net"})
+a = Stat("S", @Filter(p.rows, "down"))

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for PipeWire's own tool in the tests: EARS_MIC=muted, none, slow (0.3 s) or nothing
+[ -z "$EARS_LOG" ] || echo "asked $(date +%s.%N | cut -c1-14) $$" >> "$EARS_LOG"
+case "$EARS_MIC" in slow) sleep .3; echo 'Volume: 0.80' ;; muted) echo 'Volume: 0.80 [MUTED]' ;; none) echo "Translate ID error: '@DEFAULT_AUDIO_SOURCE@' is not a valid ID" >&2; exit 1 ;; *) echo 'Volume: 0.80' ;; esac

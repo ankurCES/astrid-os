@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+"""run FOLDER COMMAND   The tests of a project, in this window as if they had been typed here. Afterwards a shell stands here.
+
+What came out lies in $XDG_RUNTIME_DIR/astrid/run/HASH-OF-FOLDER.json: {"folder", "command", "at", "seconds", "code", "failed": N or null, "of": N or null, "places": [[PATH, LINE, WORDS]], "pid"}, with "code": null while they run.
+USR1 runs the command in HASH.next, in the same window, unless a program of the person stands in it"""
+import fcntl, hashlib, json, os, pty, re, select, signal, subprocess, sys, termios, time, tty
+
+folder, command = os.path.realpath(sys.argv[1]), sys.argv[2]; os.chdir(folder); os.environ['PWD'] = folder
+D = os.environ['XDG_RUNTIME_DIR'] + '/astrid/run'; os.makedirs(D, 0o700, exist_ok=True); FILE = f'{D}/{hashlib.sha256(os.fsencode(folder)).hexdigest()[:32]}'
+KEEP = 2 << 20        # of what they print, for looking through it: the end counts
+now = {}; again = False
+
+def tell(**k):
+    now.update(k); n = f'{FILE}.{os.getpid()}'
+    with open(n, 'w') as f: json.dump(now, f)
+    os.replace(n, FILE + '.json')
+
+def tally(t):
+    """(how many failed, of how many), as the usual programs say it at the end, or (None, None)."""
+    def last(p): return (re.findall(p, t) or [None])[-1]
+    def n(word, s): m = re.search(rf'(\d+) {word}', s); return int(m[1]) if m else 0
+    if s := last(r'(?m)^=* ?((?:\d+ \w+,? ?)+ in [\d.]+s\b.*|no tests ran in .*)$'): bad = n('failed', s) + n('errors?', s); return bad, bad + n('passed', s)        # pytest
+    if s := last(r'(?m)^Ran (\d+) tests? in [\s\S]*?^(?:OK|FAILED|NO TESTS RAN)(.*)$'): return sum(map(int, re.findall(r'(?:failures|errors)=(\d+)', s[1]))), int(s[0])        # unittest
+    if s := re.findall(r'(?m)^test result: \w+\. (\d+) passed; (\d+) failed', t): bad = sum(int(b) for _, b in s); return bad, bad + sum(int(a) for a, _ in s)        # cargo
+    if s := last(r'(?m)^\s*Tests:? +(.*\d+ (?:passed|failed).*)$'): bad = n('failed', s); return bad, bad + n('passed', s)        # jest, vitest
+    if (s := last(r'(?m)^(?:#|ℹ) tests (\d+)$')) and (b := last(r'(?m)^(?:#|ℹ) fail (\d+)$')): return int(b), int(s)        # node
+    if s := last(r'(?m)^\s+(\d+) passing\b'): bad = int(last(r'(?m)^\s+(\d+) failing\b') or 0); return bad, bad + int(s)        # mocha
+    if s := last(r'tests passed, (\d+) tests failed out of (\d+)'): return int(s[0]), int(s[1])        # ctest
+    if s := re.findall(r'(?m)^\s*--- (PASS|FAIL|SKIP): ', t): bad = s.count('FAIL'); return (bad, len(s)) if 'PASS' in s else (None, None)        # go tells how many there were only with -v
+    return None, None
+
+def places(t):
+    """Where it went wrong: [[PATH in the folder, LINE, WORDS]]."""
+    out, trace, words, said = {}, None, '', ''; own = {}
+    def inside(p):
+        p = os.path.normpath(os.path.join(folder, p.removeprefix('file://')))
+        if not os.path.isfile(p) and p.endswith('_test.go') and '/' not in p[len(folder) + 1:]:        # go says only its last name
+            own or [own.setdefault(f, d + '/' + f) for d, l, fs in os.walk(folder) if not l.sort() for f in fs if f.endswith('_test.go')]; p = own.get(os.path.basename(p), p)
+        return p[len(folder) + 1:] if p.startswith(folder + '/') and os.path.isfile(p) and not re.search(r'/(node_modules|\.\w[^/]*|site-packages|target|vendor)/', p[len(folder):]) else None
+    def add(p, n, w):
+        if (p := inside(p)) and 0 < int(n) < 1 << 31 and len(out) < 50: out.setdefault((p, int(n)), ' '.join(w.split())[:300])
+    for l in t.split('\n'):
+        l = l.rstrip()
+        if m := re.match(r'\s*File "([^"]+)", line (\d+)', l): trace = (m[1], m[2]) if inside(m[1]) else trace; continue        # Python: the last place of ours before what it says
+        if trace and re.match(r'\w[\w.]*(:|$)', l): add(*trace, l); trace = None; continue
+        if m := re.match(r'E\s{2,}(\S.*)', l): words = words or m[1]; continue        # pytest says it above the place
+        if m := re.match(r'(\S+\.py):(\d+): (.*)', l): add(m[1], m[2], words or m[3]); words = ''; continue
+        if m := re.match(r'error(?:\[\w+\])?: (.*)', l): said = m[1]; continue        # Rust
+        if m := re.match(r'\s*--> (\S+?):(\d+):\d+', l): said and add(m[1], m[2], said); said = ''; continue
+        if m := re.match(r"thread '.*' .*panicked at (\S+?):(\d+):\d+:?$", l): said = (m[1], m[2]); continue
+        if type(said) is tuple: add(*said, l or 'panicked'); said = ''; continue
+        if m := re.match(r'\s*(\S+?)[:(](\d+)[:,]\d+\)?: (?:fatal )?(?:error|TS\d+)\b[\w ]*: (.*)', l): add(*m.groups()); continue        # C, TypeScript
+        if m := re.match(r'\s*(\S+\.go):(\d+)(?::\d+)?: (.*)', l): add(*m.groups()); continue
+        if m := re.match(r'\s*(?:at .*?\(?|❯ (?:.* )?)((?:file://)?[^\s():]+):(\d+):\d+\)?$', l):        # JavaScript: the first place of ours below what it says
+            if said and inside(m[1]): add(m[1], m[2], said); said = ''
+            continue
+        if m := re.match(r'\s*(?:● |✕ )?(\w*Error\b.*)', l): said = m[1]
+        elif said and re.match(r'\s*(\S.* !== |[+-] (?!actual))', l): said += ' ' + l        # node says the values below the words
+    return [[p, n, w] for (p, n), w in out.items()]
+
+def size():
+    try: return fcntl.ioctl(1, termios.TIOCGWINSZ, bytes(8))
+    except OSError: return bytes(8)
+def once(cmd):
+    """Runs it in a terminal of its own inside this one, so it looks and asks as always."""
+    global child
+    start = time.time(); tell(folder=folder, command=cmd, at=start, seconds=0, code=None, failed=None, of=None, places=[], pid=os.getpid()); home = os.path.expanduser('~')
+    print(f'\x1b[2m{folder.replace(home, "~", 1) if folder.startswith(home) else folder} $\x1b[0m {cmd}', flush=True); room = size(); child, m = pty.fork()
+    if not child:
+        try: any(room) and fcntl.ioctl(0, termios.TIOCSWINSZ, room); signal.set_wakeup_fd(-1); os.execvpe('sh', ['sh', '-c', cmd], os.environ | {'CI': 'true', 'PYTHONPYCACHEPREFIX': os.environ.get('XDG_CACHE_HOME', home + '/.cache') + '/python'})        # CI: what would wait for changes runs once. Nothing that Python keeps for itself comes into the project
+        finally: os._exit(127)
+    signal.signal(signal.SIGWINCH, lambda *_: fcntl.ioctl(m, termios.TIOCSWINSZ, size())); got, code, keys = b'', None, [0]; was = None
+    try: was = termios.tcgetattr(0); tty.setraw(0)
+    except termios.error: keys = []
+    try:
+        while True:
+            r = select.select([m, *keys], [], [], .1)[0]
+            if m in r:
+                try: b = os.read(m, 1 << 16)
+                except OSError: b = b''
+                if b: os.write(1, b); got = (got + b)[-KEEP:]; continue
+            if 0 in r: b = os.read(0, 4096); b and os.write(m, b); keys = keys if b else []
+            if code is None: p, s = os.waitpid(child, os.WNOHANG); code = os.waitstatus_to_exitcode(s) if p else None
+            elif m not in r or not b: break        # it has ended and said everything. What it left behind does not hold this up
+    finally: was and termios.tcsetattr(0, termios.TCSADRAIN, was); signal.signal(signal.SIGWINCH, signal.SIG_DFL); os.close(m); child = 0
+    t = re.sub(r'\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)|\r', '', got.decode(errors='replace')); failed, of = tally(t)
+    tell(seconds=round(time.time() - start, 2), code=code, failed=failed, of=of, places=places(t) if code else [])
+child = shell = 0
+def ends(sig, _):
+    if child:
+        try: os.killpg(child, sig)
+        except OSError: pass
+        tell(code=-sig, seconds=round(time.time() - now['at'], 2))
+    os._exit(0)
+def wish(*_): global again; again = True
+for s in signal.SIGHUP, signal.SIGTERM: signal.signal(s, ends)
+signal.signal(signal.SIGUSR1, wish); signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+once(command)
+while sys.stdin.isatty():
+    if not again:
+        print(); shell = subprocess.Popen([os.environ.get('SHELL') or 'bash'], preexec_fn=lambda: signal.signal(signal.SIGTTOU, signal.SIG_DFL), process_group=0); os.tcsetpgrp(0, shell.pid)
+        while shell.poll() is None and not again: time.sleep(.1)
+        if not again: break
+        if shell.poll() is None and os.tcgetpgrp(0) != shell.pid:        # something of the person runs in it
+            again = False; cmd = open(FILE + '.next').read(); subprocess.Popen(['foot', '-o', 'locked-title=yes', '-T', f'Tests, {os.path.basename(folder)}', '-D', folder, sys.argv[0], folder, cmd], start_new_session=True); shell.wait(); break
+        shell.send_signal(signal.SIGHUP); shell.wait(); os.tcsetpgrp(0, os.getpgrp())
+    again = False; print(); once(open(FILE + '.next').read())

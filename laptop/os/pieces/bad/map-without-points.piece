@@ -1,0 +1,4 @@
+# piece 1
+# says a: Map needs rows with a point, such as those of devices and heard
+root = Card("x", [a])
+a = Map([{name: "Home", at: "40.7, -74.0"}])

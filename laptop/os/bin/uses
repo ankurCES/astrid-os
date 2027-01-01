@@ -1,0 +1,228 @@
+#!/usr/bin/python3 -I
+"""Tells the shell who uses this computer, one line at each change: {"camera":["ffmpeg"],"microphone":[],"guests":[…],"visit":"studio-mac is signed in here",…}
+
+Camera, and a microphone without PipeWire: the kernel counts the uses of a camera's driver, whoever it is: this person, root, a container, a file that was handed on.
+It also says when a device is opened, so this sleeps until then. Only a container has devices of its own and wakes nobody, so the counts are read each second too. Names are
+looked up after that, and "" is a program whose files this person may not see. What PipeWire and its manager have open is left out: the shell sees who listens there
+
+Guests: who else is in this computer, by four ways: a page that the door shows, a shell, a connection to a program here, a linked device that reads a chat. "visit" is the sentence
+about them, the same for the Line, the sign-in and the lock screen, which reads it from $XDG_RUNTIME_DIR/astrid-visit, and there also that nobody gets in. The "id" of a guest is what puts this one out: the numbers of
+its sessions for a shell, what the door calls it for a page, and "" when only the held Escape does. "missing" names the ways that nobody counts right now:
+only when it is empty may anything say that nobody else is here. "nobody" is what root wrote when everybody was put out, "away" who was here while the screen was locked, said once,
+and "lets" which devices can get in, for a week, after each unlocking on the first day and then once a day: it needed a yes at this screen and the password, and whoever did not do that has to hear of it
+
+  uses now      for root/out: the sentence for "everybody is out", or nothing if nobody is in, then each connection to be cut
+  uses past     the shells and visits of the last 30 days, the newest first, as one line of JSON"""
+import ctypes, datetime, functools, glob, json, os, re, select, socket, struct, subprocess, sys, time
+
+inotify = ctypes.CDLL(None); ear, bell = (inotify.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK) for _ in range(2))
+OPEN, CHANGE = 0x38, 0x304      # opened or closed; a device came, went or may now be read
+QUICK = .2                      # a camera needs 0.3 s for its first picture. What is shorter, only looked which cameras there are
+
+def read(path, most=1 << 16):
+    try:
+        with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), errors='replace') as f: return f.read(most)        # root reads files of the person too, and must neither wait for them nor take in what never ends
+    except OSError: return ''
+
+def devices():
+    for d in '/dev', '/dev/snd': inotify.inotify_add_watch(ear, d.encode(), CHANGE)
+    for d in glob.glob('/dev/video*') + glob.glob('/dev/snd/pcm*c'): inotify.inotify_add_watch(ear, d.encode(), OPEN)
+    return {os.path.realpath(d) for d in glob.glob('/sys/class/video4linux/*/device/driver/module')}, glob.glob('/proc/asound/card*/pcm*c/sub*/status')
+
+def called(pid):
+    leader = next((l.split()[1] for l in read(f'/proc/{pid}/status').split('\n') if l.startswith('Tgid:')), pid)
+    return read(f'/proc/{leader}/comm').strip()
+
+def pipewire(): return subprocess.run(['/usr/bin/systemctl', '--user', 'show', '-P', 'MainPID', 'pipewire', 'wireplumber'], capture_output=True, text=True).stdout.split()
+
+def cameras(uses):
+    pids = []
+    for f in glob.iglob('/proc/[0-9]*/fd/*'):
+        try:
+            if os.readlink(f).startswith(('/dev/video', '/dev/media')): pids.append(f.split('/')[2])
+        except OSError: pass
+    own = pipewire(); return sorted({called(p) for p in pids if p not in own} | ({''} if uses > len(pids) else set()), reverse=True)
+
+# ---- guests
+SESSIONS, DOOR, SHUT, GUESTS, RUN = '/run/systemd/sessions', '/run/astrid/door', '/etc/astrid/nobody', '/home/.astrid-guests/guests.json', os.environ.get('XDG_RUNTIME_DIR', '/run')
+BARRED, ALL = 'Nobody gets in', 'the whole screen'
+STAY = 5                        # a visit shows for so long at least, however short it was
+SSH = 22                        # ponytail: who comes to another port of sshd is a shell and a program both
+FRESH, WAIT = 7 * 86400, 300     # seconds: who was let in is said for so long; a device waits so long for the password (root/rootd.py)
+CHANGED = 0x3c8                 # closed after writing, renamed, made or deleted
+LOW = int((read('/proc/sys/net/ipv4/ip_local_port_range').split() or [32768])[0])
+names, asked, listened, inside, visits, unseen = {}, float('-inf'), {}, {}, {}, {}
+
+def short(s): return ''.join(c for c in str(s) if c.isprintable()).strip()[:24]
+def loop(ip): return ip == '::1' or ip.startswith('127.')
+
+def machine(ip):
+    """What the tailnet calls it, "" if it does not know it. One question for all of them, and not again for a while when there was no answer."""
+    global names, asked
+    if ip and not loop(ip) and ip not in names and time.monotonic() - asked > 10:
+        asked = time.monotonic()
+        try: names = {i: short(p['DNSName'].split('.')[0]) for p in (json.loads(subprocess.run(['/usr/bin/tailscale', 'status', '--json'], capture_output=True, timeout=.4).stdout)['Peer'] or {}).values() for i in p.get('TailscaleIPs') or []}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired): pass
+    return names.get(ip, '')
+
+@functools.lru_cache(64)
+def owner(inode):
+    """The program that has this socket. "": it is not this person's."""
+    for f in glob.iglob('/proc/[0-9]*/fd/*'):
+        try:
+            if os.readlink(f) == f'socket:[{inode}]': return short(called(f.split('/')[2]))
+        except OSError: pass
+    return ''
+
+def shells():
+    for f in glob.glob(SESSIONS + '/*'):
+        if '.' in f: continue        # beside each older session lies a pipe, NAME.ref
+        s = dict(l.split('=', 1) for l in read(f).splitlines() if '=' in l)
+        if s.get('REMOTE') == '1' and s.get('STATE') != 'closing': host = s.get('REMOTE_HOST', ''); yield f, host, {'kind': 'shell', 'id': os.path.basename(f), 'name': machine(host), 'thing': '', 'since': int(s.get('REALTIME') or 0) // 10**6}
+
+try: closed = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW | socket.SOCK_NONBLOCK, 4); closed.bind((0, 1 | 4))        # the kernel tells of each TCP connection that has ended, or one of half a second would never be seen
+except OSError: closed = None
+
+def programs():
+    """Connections that began outside: to a port where a program here listens, or did a second ago. From this computer itself only root's count: that is Tailscale, handing on what it serves."""
+    global listened, inside
+    def address(h): b = b''.join(bytes.fromhex(h[i:i + 8])[::-1] for i in range(0, len(h), 8)); return ip(b)
+    def ip(b): return socket.inet_ntop(socket.AF_INET if len(b) == 4 else socket.AF_INET6, b).removeprefix('::ffff:')
+    listens, ends, gone, now = {}, {}, [], {}
+    for w in (l.split() for path in ('/proc/net/tcp', '/proc/net/tcp6') for l in read(path, None).splitlines()[1:]):
+        if w[3] not in ('01', '0A'): continue
+        (a, p), (b, q) = ((address(h), int(n, 16)) for h, n in (e.split(':') for e in w[1:3]))
+        if w[3] == '0A': listens[a, p] = w[9], w[7]
+        else: ends[a, p, b, q] = w[9], w[7]
+    try:
+        while closed:
+            m = closed.recv(4096); n = 4 if m[16] == socket.AF_INET else 16; (p, q), a, b = struct.unpack('>HH', m[20:24]), ip(m[24:24 + n]), ip(m[40:40 + n])
+            if q and not loop(b) and (a, p, b, q) not in inside: gone.append((a, p, b, q))
+    except (OSError, IndexError, struct.error): pass
+    for id in {**ends, **dict.fromkeys(gone, ('', ''))}:
+        a, p, b, q = id; inode, uid = ends.get(id, ('', '')); near = [l[k] for l in (listens, listened) for k in ((a, p), ('0.0.0.0', p), ('::', p)) if k in l][:1]
+        if id not in inside and (p == SSH or (ends.get((b, q, a, p), ('', ''))[1] != '0' or uid == '0' if loop(b) else a == b) or not (near or p < LOW <= q and inode not in ('', '0'))): continue
+        now[id] = inside.get(id) or {'kind': 'program', 'id': '', 'thing': owner(near[0][0] if near else inode), 'since': int(time.time())}; yield id, b, now[id] | {'name': machine(b)}
+    listened, inside = listens, now
+
+def let_in():
+    """[(name, since when, whether it counts already, when it got one more right, what it may do)], as root has written it."""
+    try: return [(short(k['name']), int(k['since']), k['counts'] is True, int(k.get('grew') or 0), [w for r, w in (('work', 'work here'), ('ask', 'ask Astrid')) if k.get(r) is True]) for k in json.loads(read(GUESTS))]
+    except (ValueError, KeyError, TypeError): return []
+def lets(said=[None]):
+    today = datetime.date.today(); l = [(n, datetime.date.fromtimestamp(t), grew and may) for n, t, grew, may in ((n, max(t, grew), grew, may) for n, t, counts, grew, may in let_in()[::-1] if counts) if WAIT < time.time() - t < FRESH and (said[0] != today or datetime.date.fromtimestamp(t) == today)]        # the newest first. In the first minutes root's own answer says it
+    if not l: return ''
+    said[0] = today; (n, d, may), *more = l
+    if more: return f'{n}, {more[0][0]} and {len(more) - 1} more can get in' if more[1:] else f'{n} and {more[0][0]} can get in'
+    return f'{n} {"may also " + " and ".join(may) if may else "can get in"} since ' + ('today' if d == today else f'last {d:%A}' if (today - d).days > 6 else f'{d:%A}')
+
+def told(path, kind):
+    """The guests that another program counts, {"who": [{"id", "name", "since", …}]}: the door and Astrid's core. None if it does not."""
+    try: return [((kind, w['name'], w['since']), w['name'], {'kind': kind, 'id': str(w.get('id') or '')[:64] if kind == 'page' else '', 'name': short(w['name']), 'thing': short(w.get('thing') or ''), 'since': int(w['since'])} | ({'does': w['does']} if w.get('does') in SAYS else {})) for w in json.loads(read(path))['who']]
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError): return None
+
+def found():
+    """[(what tells this visit from others, from where, the guest)], and the ways that could not be counted."""
+    page = told(DOOR + '/who.json', 'page') if os.path.exists(DOOR + '/who.json') else []; chat = told(RUN + '/astrid/chats.json', 'chat')        # no file of the door: it has not started
+    return [*(page or []), *shells(), *programs(), *(chat or [])], [w for w, bad in (('page', page is None), ('shell', not os.access(SESSIONS, os.R_OK)), ('program', not os.access('/proc/net/tcp', os.R_OK)), ('chat', chat is None)) if bad]
+
+SAYS = {'looks': ('looks at', 'looked at'), 'works': ('works in', 'worked in'), 'asks': ('asks Astrid', 'asked Astrid'), 'lists': ('looks at the list of devices', 'looked at the list of devices'), 'puts': ('puts', 'put'), 'empties': ('puts everybody out', 'put everybody out'), 'shell': ('is signed in here', 'was signed in here'), 'program': ('uses a program here', 'used a program here'), 'chat': ('reads a chat with Astrid', 'read a chat with Astrid'), 'page': ('looks at', 'looked at')}
+def does(g, past=False):
+    k = g.get('does', g['kind']); w = SAYS[k][past]; return f'{w.replace(" in", " on") if g["thing"] == ALL else w} {g["thing"] or "this computer"}' if k in ('looks', 'works', 'page') else f'{w} {g["thing"]} out for good' if k == 'puts' else f'{w}: {g["thing"]}' if k == 'program' and g['thing'] else w
+def named(n, l):
+    """All that one of them does: "studio-mac is signed in here and uses a program: python"."""
+    first, *more = dict.fromkeys(l); text = ' and '.join([first, *(w.replace('a program here', 'a program', 1) for w in more)]); return f'{n} {text}' if n else f'Somebody {text}, from an unknown machine'
+
+def deed(g): return g.get('does') in ('puts', 'empties')        # somebody was put out: that is said in any case, and with a name
+def visit(l):
+    """[(from where, guest)] → "studio-mac is signed in here", "Phone and 2 more are in this computer", "Phone works in Firefox. 1 more is in this computer"."""
+    l = sorted(l, key=lambda v: (v[1].get('does') != 'works', not v[1]['name'], not deed(v[1]))); who = list(dict.fromkeys(g['name'] or at for at, g in l))
+    if len(who) > 1: first, n = l[0][1], len(who) - 1; return '. '.join([named(g['name'], [does(g)]) for _, g in l if deed(g)] + ([named(first['name'], [does(first)]), f'{n} more {"are" if n > 1 else "is"} in this computer'] if first.get('does') == 'works' else [f'{first["name"] or "Somebody"} and {n} more are in this computer']))
+    return named(l[0][1]['name'], [does(g) for _, g in l]) if l else ''
+
+def everybody(l):
+    """The same as they were put out: "Everybody is out: Phone, studio-mac and somebody unknown". Or, when one of them did it: "Everybody is out: studio-mac. Phone did it"."""
+    by = {g['name'] for *_, g in l if g.get('does') == 'empties'}; who = sorted({g['name'] for *_, g in l} - {''} - by); strange = len({at for _, at, g in l if not g['name']})
+    who = who[:3] + [f'{len(who) - 3} more'] * (len(who) > 3) + ['somebody unknown' if strange == 1 else f'{strange} unknown'] * (strange > 0); names = ' and '.join(filter(None, (', '.join(who[:-1]), *who[-1:])))
+    return 'Everybody is out' + f': {names}' * bool(names) + ''.join(f'. {n} did it' for n in sorted(by))
+
+def nobody(): return (read(SHUT).partition('\n')[0] or 'Everybody is out') if os.path.exists(SHUT) else ''        # that it is there is what counts: with a full disk nothing stands in it
+def clock(t): time.tzset(); return time.strftime('%-I:%M %p', time.localtime(t))
+def span(a, b): a, b = clock(a), clock(b); return a if a == b else f'{a[:-3] if a[-2:] == b[-2:] else a} to {b}'
+
+def keep(key, g, end):
+    """For whoever comes back. Who did the same more than once is told from the first time to the last."""
+    old, last = unseen.get(key, (g, end)); unseen[key] = g | {'since': min(old['since'], g['since'])}, max(last, end)
+
+def guests(t, here, locked):
+    """Keeps each visit for a while, but what a device did before on the same page not beside what it does now, and what happened behind the lock until somebody is back: (guests, sentence, what to say about the time away)."""
+    now = {}
+    for id, at, g in here: key = g['kind'], at, g['thing'], g.get('does'); now.setdefault(key, {})[id] = g
+    for key, all in now.items():
+        g = next(iter(all.values())); old, had, until = visits.get(key, (g, set(), 0)); visits[key] = g | {'since': min(old['since'], g['since']), 'id': ' '.join(sorted({g['id'] for g in all.values()} - {''}))}, set(all), until if set(all) <= had else t + STAY
+    for key, (g, ids, until) in list(visits.items()):
+        if key not in now: visits[key] = g | {'id': ''}, set(), until
+        if key not in now and (t >= until or status['nobody'] or key[0] == 'page' and (locked and not deed(g) or any(k[:2] == key[:2] for k in now))): del visits[key]        # the lock says only what is so now: what was is said to whoever comes back
+        elif locked and key in now: keep(key, g, time.time())
+    away = ''
+    if not locked and unseen:
+        l = {}; [visits.pop(key, None) for key, (g, _) in unseen.items() if deed(g) and key not in now]        # what is done is said as done, also a moment after it
+        put = {key[1] for key in unseen if key[3] == 'puts' or key[3] == 'empties' and status['nobody']}        # what it had opened the list for. Everybody is out only when root says so
+        for key, (g, end) in sorted(unseen.items(), key=lambda v: (not deed(v[1][0]), v[0][3] != 'works')):        # that is not among those who are only counted, and is not what the closed Line cuts off
+            if (key not in visits or key[3] in ('works', 'looks')) and not (key[3] in ('lists', 'looks') and not key[2] and key[1] in put or key[3] == 'empties' and not status['nobody']): l.setdefault((g['name'], g['kind'] == 'page' and key), []).append(does(g, True) + (f', {span(g["since"], g["since"] if deed(g) else end)}' if g['kind'] == 'page' else ''))
+        l = [named(n, w) for (n, _), w in l.items()]; [unseen.pop(key) for key, (g, _) in list(unseen.items()) if not deed(g) or key not in now]; away = '. '.join(l[:3] + [f'And {len(l) - 3} more'] * (len(l) > 3))
+    l = [(key[1], g) for key, (g, *_) in visits.items()]; return [g for _, g in l], visit(l), away
+
+def past():
+    """Shells as sshd and the system wrote them down, visits as the door did. Root keeps that journal, so nobody who was in here as the person can clean it."""
+    NEW, END = '8d45620c1a4348dbb17410da57c60c66', '3354939424b4456d9802ca8333ed424a'; hosts, open_, l = {}, {}, []
+    p = subprocess.Popen(['/usr/bin/journalctl', '-q', '-o', 'json', '--since=-30d', '_UID=0', 'SYSLOG_IDENTIFIER=sshd-session', '+', '_UID=0', f'MESSAGE_ID={NEW}', '+', '_UID=0', f'MESSAGE_ID={END}', '+', '_SYSTEMD_UNIT=astrid-door.service', 'SYSLOG_IDENTIFIER=astrid-visit'], stdout=subprocess.PIPE)
+    for m in map(json.loads, p.stdout):
+        text, at, boot = str(m.get('MESSAGE')), int(m['__REALTIME_TIMESTAMP']) // 10**6, m['_BOOT_ID']; id = boot, m.get('SESSION_ID')
+        if m['SYSLOG_IDENTIFIER'] == 'astrid-visit':
+            try: w = json.loads(text); l.append({'kind': 'page', 'name': short(w['name']), 'thing': short(w['thing']), 'does': w['does'] if w['does'] in SAYS else 'looks', 'since': int(w['since']), 'until': int(w['until'])})
+            except (ValueError, KeyError, TypeError): pass
+        elif a := re.match(r'Accepted \S+ for .* from (\S+) port \d+', text): hosts[boot, m['_PID']] = a[1]
+        elif m.get('MESSAGE_ID') == NEW and (boot, m.get('LEADER')) in hosts: open_[id] = g = {'kind': 'shell', 'name': machine(hosts[boot, m['LEADER']]), 'thing': '', 'since': at, 'until': None}; l.append(g)
+        elif m.get('MESSAGE_ID') == END and id in open_: open_.pop(id)['until'] = at
+    return sorted(l, key=lambda g: -g['since'])
+
+if sys.argv[1:] == ['past']: print(json.dumps(past())); sys.exit()
+if sys.argv[1:] == ['now']:
+    l, missing = found(); l += [(n, n, {'kind': 'waits', 'name': n}) for n, t, counts, *_ in let_in() if not counts and time.time() - t < WAIT]        # who waits for the password is out too
+    if l: print(everybody(l), *(' '.join(f'[{a}]:{n}' if ':' in a else f'{a}:{n}' for a, n in (id[:2], id[2:])) for id, _, g in l if g['kind'] == 'program'), sep='\n')
+    elif 'page' in missing or any(read(f) not in ('', BARRED) for f in glob.glob('/run/user/*/astrid-visit')): print('Everybody is out')        # nobody knows who looks, or the Line still names somebody who has just left
+    sys.exit()
+
+# ---- each second, and whenever the kernel wakes this
+wait = select.poll(); wait.register(1, 0)      # tells when the shell is gone
+for e in ear, bell:
+    if e >= 0: wait.register(e, select.POLLIN)      # a program can use up all that this person may have, then the count of each second is left
+if read(RUN + '/astrid-locked').strip():        # started behind the lock, as after an update: who was here since then and has gone is still to be told. The door and the system have written it down
+    try: began = os.stat(RUN + '/astrid-locked').st_mtime; [keep((g['kind'], g['name'], g['thing'], g.get('does')), g, g['until']) for g in past() if (g['until'] or 0) >= began]
+    except (OSError, ValueError, KeyError): pass
+modules, cards = devices(); camera, microphone, before, said, status, seen, due, locked = [], [], None, None, {'nobody': nobody()}, None, None, True
+while True:
+    for d in SESSIONS, DOOR, os.path.dirname(SHUT): inotify.inotify_add_watch(bell, d.encode(), CHANGED)
+    woken = [f for f, _ in wait.poll(max(0, due - time.monotonic()) * 1000 if due else 1000)]
+    if 1 in woken: break
+    if bell in woken: os.read(bell, 1 << 16)
+    if woken := ear in woken: os.read(ear, 1 << 16); modules, cards = devices()
+    # ponytail: right for USB cameras. Another driver may count itself, then this needs what it counts at rest
+    uses = sum(int(read(m + '/refcnt') or 0) - len(glob.glob(m + '/holders/*')) for m in modules)
+    owners = [s.split('owner_pid')[1].split()[1] for s in map(read, cards) if 'owner_pid' in s]
+    if woken or (uses, owners) != before:
+        own = pipewire() if owners else []; microphone = sorted({called(p) for p in owners if p not in own}, reverse=True)
+        due = due or time.monotonic() + QUICK
+    before = uses, owners
+    if not uses: camera, due = [], None
+    elif due and time.monotonic() >= due: camera, due = cameras(uses), None
+    here, missing = found(); status = {'nobody': nobody()}; was, locked = locked, bool(read(RUN + '/astrid-locked').strip()); l, words, away = guests(time.monotonic(), here, locked)
+    if (text := '. '.join(filter(None, (words, status['nobody'] and BARRED)))) != seen:
+        seen = text
+        try:
+            with open(RUN + '/astrid-visit.new', 'w') as f: f.write(text)
+            os.replace(f.name, RUN + '/astrid-visit')
+        except OSError: pass
+    status |= {'camera': camera, 'microphone': microphone, 'guests': l, 'visit': words, 'missing': missing, 'away': away, 'lets': lets() if was and not locked and not status['nobody'] else ''}
+    if status != said: said = status; print(json.dumps(status), flush=True)

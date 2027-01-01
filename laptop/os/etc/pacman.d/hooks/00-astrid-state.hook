@@ -1,0 +1,13 @@
+# Hooks run in the order of their names: before 60-mkinitcpio-remove.hook, which deletes the old kernel from /boot
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Keeping the state before this change...
+When = PreTransaction
+Exec = /usr/lib/astrid/root/state before
+AbortOnFail

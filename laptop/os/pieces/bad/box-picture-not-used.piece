@@ -1,0 +1,7 @@
+# piece 1
+# says root: the page shows nothing of picture: it needs data-from="picture"
+root = Box("Black out", {picture: p.first}, {save: Do("picture.save", {name: "Blacked out"})})
+p = Source("files", {in: "~/Pictures", kind: "picture", sort: "new", top: 1})
+--- page
+<canvas></canvas><button data-do="save">Save</button>
+<script>document.querySelector("[data-from=picture]")</script>

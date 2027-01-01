@@ -1,0 +1,6 @@
+# piece 1
+root = Card("Dollars to euros", [much, to, is])
+much = Field("Dollars", "money", 100)
+to = Choice("Into", ["EUR", "GBP"], "EUR")
+r = Source("web", {address: "https://api.example.org/latest?to={to}", pick: "rates.value"}, 3600)
+is = Stat("That is", much * r.value, to)

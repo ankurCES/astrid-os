@@ -1,0 +1,5 @@
+# piece 1
+# says a: name may not come from something read
+root = Card("x", [a])
+m = Source("media")
+a = Button("E", Do("service.restart", {name: m.title}))

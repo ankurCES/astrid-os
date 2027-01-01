@@ -1,0 +1,4 @@
+# piece 1
+# says a: a Source stands on a line of its own: n = Source("net", {}, 1)
+root = Card("x", [a])
+a = Stat("Down", Source("net", {}, 1).down)

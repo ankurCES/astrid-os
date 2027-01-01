@@ -1,0 +1,17 @@
+#!/bin/sh
+# Ends everything Astrid is doing. The window engine starts this when Escape was held for a second, and refuses her until it has ended with 0
+# It needs neither the Line nor an answer from her core. Programs that she has opened stay open
+hands() { pkill -KILL -u "$(id -u)" -x 'wtype|desk'; }; service() { timeout 5 systemctl --user "$@"; }
+touch "$XDG_RUNTIME_DIR/astrid/halted"  # a card that shows what a camera sees watches it, and lets go
+hands
+# The portal would start a sharing that it remembers again without a question. So it forgets, and ends: it is back as soon as a program asks for it. Beside the rest, as she must not wait for it.
+# It ends twice: whoever called the store of its permissions in between has started that again, with all that it remembered
+{ p='xdg-desktop-portal xdg-desktop-portal-gnome xdg-permission-store'; service stop $p; rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/db/screencast"; service stop $p; } &
+core=$(service show astrid.service -p MainPID --value) || exit 1
+if [ "${core:-0}" -gt 1 ]; then
+  kill -USR1 "$core"; sleep 1  # her core ends its work by itself, if it still listens
+  for p in $(pgrep -P "$core"); do kill -KILL -- "-$p" 2>/dev/null; done  # what she runs has a group of its own each
+  kill -KILL "$core"
+fi
+hands
+service try-restart astrid.service && ! { [ "${core:-0}" -gt 1 ] && kill -0 "$core" 2>/dev/null; }

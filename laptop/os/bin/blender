@@ -1,0 +1,9 @@
+#!/bin/sh
+# What "blender" means here: Arch's Blender, on the NVIDIA chip, with the bridge that lets Astrid work in it (see blend). Without a window it runs in app-blender.slice, which limits its memory
+[ -x /usr/bin/blender ] || { echo 'Blender is not installed. This installs it: os-sys install blender' >&2; exit 127; }
+b=${ASTRID_BLENDER:-/usr/share/astrid/blender}/bridge.py
+for a; do case $a in --) break;; -b|--background) hidden=1; break;; esac; done
+[ ! -r "$b" ] || set -- --python "$b" "$@"    # first, so it is there before a file is loaded
+set -- "$(dirname "$(readlink -f "$0")")/on-nvidia" /usr/bin/blender "$@"
+[ -z "${hidden-}" ] || [ ! -S "${XDG_RUNTIME_DIR-}/systemd/private" ] || set -- systemd-run --user --scope --quiet --collect --expand-environment=no --slice=app-blender.slice -- "$@"
+exec "$@"

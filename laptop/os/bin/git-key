@@ -1,0 +1,22 @@
+#!/bin/sh
+# git-key get|store|erase   git asks here for the key to GitHub, and gh gives it out of the keyring. Not to Astrid: what goes out is sent by the person
+# git-key sign-in           the window in which the person signs in
+case $1 in
+sign-in)
+  set -- login --hostname github.com --git-protocol https --web --skip-ssh-key --scopes workflow
+  echo 'Firefox opens the page of GitHub. Type the eight letters there that stand here in a moment.'; echo
+  (sleep 2; exec /usr/lib/astrid/firefox https://github.com/login/device) > /dev/null 2>&1 &
+  if GH_PROMPT_DISABLED=1 gh auth "$@"; then
+    # A name for commits, if there is none: that of the account, with the address that GitHub makes for it and that leads to nobody's mailbox
+    who=$(gh api user --jq '(.name // .login), "\(.id)+\(.login)@users.noreply.github.com"') && {
+      [ -n "$(git config --global user.name)" ] || git config --global user.name "$(printf %s "$who" | head -n1)"
+      case $(git config --global user.email) in ''|nobody@localhost) git config --global user.email "$(printf %s "$who" | tail -n1)";; esac
+    }
+    echo; echo 'You are signed in. This window can go.'
+  else echo; echo 'That did not work. "Sign in to GitHub" begins once more.'; fi
+  read -r _;;
+*)
+  # A program that Astrid starts stays in her unit, whatever it calls itself
+  if grep -q '/astrid\.service' /proc/self/cgroup; then echo 'The person sends this. Say that it is ready' >&2; echo quit=1; exit 1; fi
+  exec gh auth git-credential "$@";;
+esac

@@ -1,0 +1,5 @@
+# piece 1
+# says a: link has to be written out, nothing read may be an address
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Button("Go", Do("web.open", {link: f.text}))

@@ -1,0 +1,5 @@
+# piece 1
+# says a: Stat shows only what is read or what is the person's, and speed is only written
+root = Card("x", [a])
+speed = 84
+a = Stat("Down", speed)

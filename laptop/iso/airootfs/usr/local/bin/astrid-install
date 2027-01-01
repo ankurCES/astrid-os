@@ -1,0 +1,68 @@
+#!/bin/bash
+# Puts this system on the laptop's own disk. Everything on that disk is erased, after you typed ERASE.
+set -eEuo pipefail
+say() { printf '\n\033[1;33m◆\033[0m \033[1m%s\033[0m\n' "$*"; }; die() { printf '\n\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
+twice() { local a b; while :; do read -rsp "  $1: " a; echo; [ ${#a} -ge "$2" ] || { echo "  At least $2 characters."; continue; }; read -rsp '  Again: ' b; echo; [ "$a" = "$b" ] && break; echo '  These were not the same.'; done; REPLY=$a; }
+trap 'die "Stopped at line $LINENO: $BASH_COMMAND"' ERR
+[ $EUID = 0 ] || die 'Start this as root.'; [ -d /sys/firmware/efi ] || die 'This computer started in the old BIOS mode. Choose UEFI in its settings.'
+SRC=/run/archiso/airootfs; [ -d $SRC/usr ] || die 'This only runs from the stick.'
+DISK='' NAME='' PASSWORD='' PHRASE='' HOST=astrid TRUST=no
+clear; say 'Astrid OS: install on this computer'
+stick=$(lsblk -ndo PKNAME "$(findmnt -no SOURCE /run/archiso/bootmnt)" 2>/dev/null || true)
+mapfile -t disks < <(lsblk -dnpo NAME,TYPE,TRAN,RM | awk -v s="/dev/$stick" '$2=="disk" && $3!="usb" && $4==0 && $1!=s && $1!~/zram|loop/{print $1}')
+[ ${#disks[@]} -gt 0 ] || die 'No disk inside this computer was found.'
+DISK=${disks[0]}; if [ ${#disks[@]} -gt 1 ]; then lsblk -dpo NAME,SIZE,MODEL "${disks[@]}"; select d in "${disks[@]}"; do [ -n "$d" ] && DISK=$d && break; done; fi
+lsblk -po NAME,SIZE,FSTYPE,LABEL,MODEL "$DISK"
+printf '\n  EVERYTHING on this disk will be gone, and cannot be brought back.\n'; read -rp '  Type ERASE to go on: ' x; [ "$x" = ERASE ] || die 'Nothing was changed.'
+say 'You'; while ! [[ $NAME =~ ^[a-z][a-z0-9_-]{0,30}$ ]]; do read -rp '  Name to sign in with (small letters): ' NAME; done
+twice 'Password to sign in' 6; PASSWORD=$REPLY
+say 'The disk is encrypted'; echo '  This phrase opens it if the computer cannot do it by itself. Write it down.'; twice 'Phrase for the disk' 10; PHRASE=$REPLY
+read -rp "  Name of this computer [$HOST]: " x; HOST=${x:-$HOST}; [[ $HOST =~ ^[a-zA-Z0-9-]{1,40}$ ]] || die 'Letters, digits and - only.'
+if [ -s /root/.ssh/authorized_keys ]; then say 'Building this system from another computer'; echo '  The key on this stick may sign in over your tailnet. To install and repair, it needs to work without your password.'; read -rp '  Allow that? [y/N] ' x; [[ $x = [yY]* ]] && TRUST=yes; fi
+[ -b "$DISK" ] && [ -n "$NAME" ] && [ -n "$PASSWORD" ] && [ -n "$PHRASE" ] || die 'Something is missing.'
+P=$DISK; [[ $DISK =~ [0-9]$ ]] && P=${DISK}p; T=/mnt
+
+say 'Preparing the disk'; umount -R $T 2>/dev/null || true
+# what was on the disk before must let go of it: mounts, swap, opened volumes. Then its traces go, or the system would find the old ones again
+lsblk -nrpo NAME,TYPE "$DISK" | tac | while read -r n t; do umount -A "$n" 2>/dev/null || true; swapoff "$n" 2>/dev/null || true; case $t in crypt|lvm) dmsetup remove --retry "$n" || true;; part) wipefs -qaf "$n" || true;; esac; done
+udevadm settle; wipefs -qaf "$DISK"; udevadm settle; udevadm lock --device="$DISK" sgdisk -Zo -n1:0:+2G -t1:ef00 -c1:ASTRID-BOOT -n2:0:0 -t2:8309 -c2:ASTRID "$DISK" >/dev/null
+# the system looks at new partitions at once, and is told about them only when nobody is looking
+for i in $(seq 20); do udevadm settle; partprobe "$DISK" 2>/dev/null && udevadm settle && [ "$(lsblk -ndo PARTLABEL "${P}2" 2>/dev/null)" = ASTRID ] && break; [ "$i" != 20 ] || die 'The new partitions do not show up. Restart from the stick and try again.'; sleep 1; done
+wipefs -qaf "${P}1" "${P}2"; udevadm settle
+printf %s "$PHRASE" | cryptsetup luksFormat -q --type luks2 --label ASTRID-DISK "${P}2" -; printf %s "$PHRASE" | cryptsetup open --allow-discards --persistent "${P}2" astrid -
+mkfs.fat -F32 -n ASTRIDBOOT "${P}1" >/dev/null; mkfs.btrfs -qfL astrid /dev/mapper/astrid; O=noatime,compress=zstd:1
+mount /dev/mapper/astrid $T; for s in @ @home @log @cache @snapshots @flatpak @containers; do btrfs -q subvolume create $T/$s; done; umount $T
+mount -o $O,subvol=@ /dev/mapper/astrid $T; mkdir -p $T/{home,var/log,var/cache,.snapshots,boot}
+mount -o $O,subvol=@home /dev/mapper/astrid $T/home; mount -o $O,subvol=@log /dev/mapper/astrid $T/var/log; mount -o $O,subvol=@cache /dev/mapper/astrid $T/var/cache; mount -o $O,subvol=@snapshots /dev/mapper/astrid $T/.snapshots
+mount -o umask=0077 "${P}1" $T/boot
+
+say 'Copying the system'; rsync -aHAX --info=progress2 --no-inc-recursive --exclude=/boot/* $SRC/ $T/
+# what only the stick needs
+rm -rf $T/etc/systemd/system/getty@tty1.service.d $T/etc/mkinitcpio.conf.d/archiso.conf $T/root/.ssh $T/root/.zlogin $T/root/.automated_script.sh $T/etc/ssh/sshd_config.d/10-stick.conf $T/etc/nftables.d/stick.nft $T/etc/ssh/ssh_host_* $T/etc/systemd/{journald.conf.d/volatile-storage,logind.conf.d/do-not-suspend,networkd.conf.d/ipv6-privacy-extensions,resolved.conf.d/archiso}.conf $T/etc/machine-id $T/etc/motd; : > $T/etc/machine-id
+
+say 'Setting it up'; U=$(blkid -s UUID -o value "${P}2"); genfstab -U $T | sed 's/subvolid=[0-9]*,//' > $T/etc/fstab
+echo "$HOST" > $T/etc/hostname; printf '127.0.0.1 localhost\n::1 localhost\n127.0.1.1 %s\n' "$HOST" > $T/etc/hosts
+echo 'LANG=en_US.UTF-8' > $T/etc/locale.conf; sed -i 's/^#\(en_US.UTF-8\)/\1/' $T/etc/locale.gen; echo 'KEYMAP=us' > $T/etc/vconsole.conf; ln -sf /usr/share/zoneinfo/UTC $T/etc/localtime
+echo 'HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)' > $T/etc/mkinitcpio.conf.d/astrid.conf
+for k in linux linux-lts; do for m in $T/usr/lib/modules/*; do [ "$(cat "$m/pkgbase")" = $k ] && install -Dm644 "$m/vmlinuz" $T/boot/vmlinuz-$k; done; printf 'ALL_kver="/boot/vmlinuz-%s"\nPRESETS=(default)\ndefault_image="/boot/initramfs-%s.img"\n' $k $k > $T/etc/mkinitcpio.d/$k.preset; done
+arch-chroot $T bash -e <<X
+locale-gen >/dev/null; mkinitcpio -P; bootctl install --no-variables --esp-path=/boot >/dev/null || bootctl install --esp-path=/boot >/dev/null
+useradd -mG wheel,audio,uucp,lock -s /bin/bash "$NAME"; passwd -l root >/dev/null
+systemctl enable -q NetworkManager bluetooth sshd tailscaled greetd nftables systemd-resolved systemd-timesyncd systemd-oomd power-profiles-daemon fstrim.timer avahi-daemon; systemctl disable -q systemd-networkd iwd 2>/dev/null || true
+pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinux >/dev/null 2>&1; gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
+X
+printf '%s:%s\n' "$NAME" "$PASSWORD" | arch-chroot $T chpasswd
+echo '%wheel ALL=(ALL:ALL) ALL' > $T/etc/sudoers.d/10-wheel; [ $TRUST = yes ] && echo "$NAME ALL=(ALL:ALL) NOPASSWD: ALL" > $T/etc/sudoers.d/90-astrid-dev; chmod 440 $T/etc/sudoers.d/*
+if [ -s /root/.ssh/authorized_keys ]; then install -dm700 $T/home/"$NAME"/.ssh; install -m600 /root/.ssh/authorized_keys $T/home/"$NAME"/.ssh/; arch-chroot $T chown -R "$NAME:$NAME" /home/"$NAME"/.ssh; fi
+A="rd.luks.name=$U=astrid rd.luks.options=tpm2-device=auto root=/dev/mapper/astrid rootflags=subvol=@ rw quiet loglevel=3 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+# the same as in os/install, where it says why
+A+=" watchdog.stop_on_reboot=0"; for n in flatpak containers; do A+=" systemd.mount-extra=/dev/mapper/astrid:/var/lib/$n:btrfs:noatime,nofail,subvol=@$n"; done
+printf 'default astrid.conf\ntimeout 2\nconsole-mode keep\neditor no\n' > $T/boot/loader/loader.conf
+printf 'title Astrid OS\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions %s\n' "$A" > $T/boot/loader/entries/astrid.conf
+printf 'title Astrid OS (older kernel)\nlinux /vmlinuz-linux-lts\ninitrd /initramfs-linux-lts.img\noptions %s\n' "$A" > $T/boot/loader/entries/astrid-lts.conf
+D=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true); efibootmgr 2>/dev/null | awk '/Astrid OS/{print substr($1,5,4)}' | xargs -rn1 efibootmgr -qBb; efibootmgr -qcd "$DISK" -p1 -L 'Astrid OS' -l '\EFI\systemd\systemd-bootx64.efi' || true
+# the computer opens its own disk; the phrase stays as the second way in
+f=$(mktemp -p /run); printf %s "$PHRASE" > "$f"; if [ -e /dev/tpmrm0 ] && systemd-cryptenroll --unlock-key-file="$f" --tpm2-device=auto --tpm2-pcrs=7 "${P}2" >/dev/null 2>&1; then echo '  This computer opens its disk by itself from now on.'; else echo '  No security chip was usable: the phrase is asked at every start.'; fi; shred -u "$f"
+btrfs -q subvolume snapshot -r $T $T/.snapshots/first; sync
+for _ in $(seq 10); do umount -R $T 2>/dev/null && break; sleep 1; done; mountpoint -q $T && umount -Rl $T; cryptsetup close astrid 2>/dev/null || true  # everything is written; the restart lets go of the rest
+say "Done${D:+: Astrid OS is on this $D}"; echo '  Take the stick out, then press Enter to restart.'; read -r; systemctl reboot

@@ -1,0 +1,9 @@
+# piece 1
+# says w: address can only be filled in from a Choice or a Field of text, number, date, time or minutes, not from {q}
+root = Card("x", [q, b, s])
+d = Source("disk", {})
+k = Keep({free: "number"})
+b = Button("Keep it", Do("keep.add", {keep: k, row: {free: d.free}}))
+q = Field("Name", "number", @Sum(k.rows, "free"))
+w = Source("web", {address: "https://api.example.org/?q={q}", pick: "value"}, 3600)
+s = Stat("Rate", w.value)

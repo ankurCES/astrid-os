@@ -1,0 +1,4 @@
+# piece 1
+# says a: there is no action constructor. The actions are piece.open, web.open, file.open, program.open, copy, ask, media.play, media.next, media.back, sound.volume, screen.light, power.mode, timer.start, timer.stop, list.add, keep.add, world.show, file.copy, file.trash, pictures.copy, picture.save, table.save, list.clear, keep.remove, program.end, service.restart, system.install, system.remove, system.update, system.service
+root = Card("x", [a])
+a = Button("F", Do("constructor", {}))

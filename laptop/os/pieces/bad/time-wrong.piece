@@ -1,0 +1,4 @@
+# piece 1
+# says a: value has to be a time: one that is read, or written "17:00" or "2027-06-05", "25:00" is text
+root = Card("x", [a])
+a = Time("Then", "25:00")

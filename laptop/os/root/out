@@ -1,0 +1,106 @@
+#!/bin/sh
+# Escape was held for a second: whoever came in from outside is put out, and nobody gets in until the person says so with Super+Y.
+#   out                   astrid-out.path starts it when a file lies in /run/astrid/out, in a unit of its own; the system does after each start of the firewall, which empties all its tables, and of Tailscale
+#   out again             lets everybody in again (rootd.py, let-again)
+#   out open NAME         the page for the person's own devices, https://NAME (rootd.py, door)
+#   out certificate NAME  has Tailscale make its certificate at once, or the first device would wait for it
+#   out close             undoes "open", also half of it. What Tailscale does not hear now it is told at its next start
+# It needs neither the person's session nor the door. If nobody was in, it shuts nothing. While /etc/astrid/nobody is there the wall stands:
+# the first line of it is what the Line says, the second how Tailscale was set before. While /etc/astrid/door is there the page is open: its address, and Tailscale's operator before
+N=/etc/astrid/nobody D=/etc/astrid/door W=/run/astrid-out.was H=/run/astrid-out.held P=unix:/run/astrid/door/page.sock DOOR='astrid-door.socket astrid-door.service'; export PATH=/usr/bin LC_ALL=C.UTF-8; umask 022
+note() { printf '%s\n%s\n' "$2" "$3" > $1.new && mv $1.new $1; }
+turn() { touch /run/astrid-out.lock && exec 9> /run/astrid-out.lock && flock -w "$1" 9; }  # only one at a time changes Tailscale. touch first, here and below: where "exec" or ":" cannot make its file, as when /run is full, sh ends
+shut() { timeout 1 systemctl stop $DOOR 2>/dev/null || systemctl kill -s KILL $DOOR 2>/dev/null; }
+
+# Everything that began outside is cut and nothing begins there, what this computer began goes on. The firewall itself lets in only what comes over the tailnet, but a person may have opened more
+wall() { nft -f - <<'EOF'
+destroy table inet astrid_nobody
+table inet astrid_nobody {
+  chain in {
+    type filter hook input priority filter - 10
+    iifname tailscale0 ct direction original drop
+    iifname != "lo" meta l4proto tcp ct direction original drop
+  }
+  chain through {
+    type filter hook forward priority filter - 10
+    iifname tailscale0 ct direction original drop
+    # a port that a container publishes. They go on reaching each other and the outside
+    iifname != { "lo", "podman*", "docker*", "br-*", "veth*", "virbr*" } ct status dnat ct direction original drop
+  }
+}
+EOF
+}
+
+# Some of it Tailscale answers by itself, before the kernel's rules see it: what it serves, and its own SSH. Its operator could turn that on again, so there is none for now
+# Each start of this does it again, as Tailscale may have refused the last time. How it was set before is asked only once: afterwards it would only say how this left it. If it gives no answer the second line stays empty, and the next start asks.
+# With a full disk nothing can be written down, so how it was before also stands in /run until that is done
+quiet() {
+  [ -e $N ] || [ "$all" ] || return 0  # all: Escape was held just now, and a disk that cannot be written took no file
+  [ -n "$(sed -n 2p $N)" ] || {
+    was=$(cat $W 2>/dev/null || timeout 1 tailscale debug prefs | sed -n 's/^\t"ShieldsUp": \(.*\),$/--shields-up=\1/p; s/^\t"RunSSH": \(.*\),$/--ssh=\1/p; s/^\t"OperatorUser": "\([a-z0-9_-]*\)",$/--operator=\1/p' | xargs)
+    [ -n "$was" ] || return; note $N "$(head -1 $N)" "$was" && sync $N ${N%/*} && rm -f $W || echo "$was" > $W; }
+  timeout 5 tailscale set --shields-up --ssh=false --operator=
+}
+
+# Takes our page away from Tailscale, and nothing else: all of it if there is only ours, also under a name that this computer had before. If the person has a page beside it, ours goes only from under
+# the name of today, as "off" knows no other. One that stays under an old name leads to a door that is shut
+unserve() {
+  s=$(timeout 5 tailscale serve status --json) || return; s=$(echo "$s" | tr -d ' \t\n') at=${s#*'"Web":{"'} at=${at%%'"'*} ours='{"Handlers":{"/":{"Proxy":"'$P'"}'
+  case $s in
+    '{"TCP":{"443":{"HTTPS":true}},"Web":{"'"$at\":$ours}}}}") timeout 9 tailscale serve reset;;
+    *"$ours"*) at=$(timeout 5 tailscale status --json --peers=false | sed -n 's/^.*"DNSName": *"\([^"]*\)\.".*$/\1/p' | head -1); [ -n "$at" ] || return
+      case $s in *"\"$at:443\":$ours"*) timeout 9 tailscale serve --yes --https=443 --set-path=/ off;; esac;;
+  esac
+}
+# What is left to do after the page was closed. Not while nobody gets in: Tailscale has no operator then either
+undo() {
+  [ -e $D.shut ] && [ ! -e $N ] || return 0
+  unserve && o=$(sed -n 2p $D.shut) && { [ -z "$o" ] || timeout 9 tailscale set "$o"; } && [ ! -e $N ] && rm $D.shut && sync ${D%/*}
+  quiet  # Escape may have been held meanwhile. Then this waits for "again"
+}
+stay() { quiet >/dev/null 2>&1; echo "$1"; exit 1; }  # Tailscale may do what it was told a moment after nobody waits for it any more
+close() { [ ! -e $D ] || mv $D $D.shut; sync ${D%/*}; shut; undo >/dev/null 2>&1; }
+
+case ${1:-} in
+again)
+  rm -f $H; turn 60; was=$(sed -n 2p $N) || exit 0; was=${was:-$(cat $W 2>/dev/null)}
+  [ ! -e $D ] || was=$(echo "$was" | sed 's/ *--operator=[^ ]*//')  # while the page is open no program of the person may put another one in its place
+  [ -z "$was" ] || ! command -v tailscale >/dev/null || timeout 9 tailscale set $was >/dev/null 2>&1 || stay 'Tailscale does not answer, so nobody was let in. Turn it on first: os-sys service start tailscaled'
+  held='Escape was held in the meantime, so nobody was let in'; [ ! -e $H ] || stay "$held"  # Tailscale may take its time
+  mv $N $N.old 2>/dev/null || stay 'The disk cannot be written, so nobody was let in'  # the wall goes only together with the file
+  nft destroy table inet astrid_nobody || { mv $N.old $N; stay 'The firewall does not answer, so nobody was let in'; }
+  [ ! -e $H ] || { mv $N.old $N; wall; stay "$held"; }; rm -f $N.old $W
+  undo; ! systemctl -q is-enabled astrid-door.socket || systemctl start astrid-door.socket; exit;;
+open)
+  turn 60 || exit; [ ! -e $N ] || { echo 'Nobody gets in right now, so nothing was changed'; exit 1; }
+  if [ -e $D ] || [ -e $D.shut ]; then was=$(cat $D $D.shut 2>/dev/null | sed -n 2p)  # only half of it was done, or undone: how it was before stands there
+  else was=$(timeout 5 tailscale debug prefs) || { echo 'Tailscale does not answer, so nothing was changed'; exit 1; }; was=$(echo "$was" | sed -n 's/^\t"OperatorUser": "\([a-z0-9_-]*\)",$/--operator=\1/p'); fi
+  mkdir -p ${D%/*} && note $D.shut "https://$2/" "$was" && sync $D.shut ${D%/*} && rm -f $D || exit  # open is what is open in full: if the power goes in the middle, the next start undoes the half
+  if say=$({ timeout 9 tailscale set --operator= && unserve && timeout 30 tailscale serve --bg "$P"; } 2>&1 </dev/null) && timeout 5 tailscale serve status --json | grep -qF "\"$P\"" && mv $D.shut $D && systemctl start astrid-door.socket; then sync $D ${D%/*}; echo 'The page is open'; exit; fi
+  close; [ ! -e $D.shut ] || { echo 'Tailscale does not answer, so the page stays closed'; exit 1; }
+  echo "Tailscale did not open the page, so everything is as before. $(echo "$say" | grep . | tail -1)"; exit 1;;
+certificate)
+  echo 'Tailscale makes the certificate, which can take a minute'
+  timeout 90 tailscale cert --cert-file=- --key-file=- "$2" >/dev/null 2>&1 && echo 'The page is open' || echo 'The page is open. Wait a few minutes before you open it on your phone'; exit 0;;
+close) turn 60; close; echo 'The page is closed. No device can look from outside'; exit 0;;
+esac
+
+set -- /run/astrid/out/*; [ -e "$1" ] || [ -L "$1" ] || set --
+[ $# = 0 ] || rm -f /run/astrid-root/left.json  # what the person left open behind the lock (rootd.py, leave-open): first of all, and also if nobody is in
+[ ! -e $N ] || wall
+[ $# != 0 ] || { turn 20 && undo; quiet; exit 0; }
+touch $H  # "again" may be waiting for Tailscale right now: then it lets nobody in, though nobody is here to be put out
+
+all=$(timeout 2 /usr/lib/astrid/uses now) || all='Everybody is out'        # when it cannot be counted, somebody is in
+if [ -n "$all" ]; then
+  say=$(echo "$all" | head -1) was=$(sed -n 2p $N 2>/dev/null); mkdir -p ${N%/*}; note $N "$say" "$was" || touch $N; wall; sync $N ${N%/*} &  # with a full disk nothing stands in it, but that it is there is what counts. On the disk at once: Tailscale may take its time, and the power may go
+  pkill -KILL --ns 1 --nslist pid -x "sshd-session|sshd-auth"        # first, or who is just signing in would have a session after these were ended. Not those in a container: whoever is there from outside is cut by the wall
+  for s in $(grep -lsx -D skip REMOTE=1 /run/systemd/sessions/*); do loginctl kill-session -s KILL "${s##*/}"; loginctl terminate-session "${s##*/}"; done 2>/dev/null
+  shut
+  echo "$all" | sed 1d | while read -r here there; do ss -K src "$here" dst "$there"; done >/dev/null        # the wall stops their packets, but the programs here would wait for them for hours
+fi
+turn 1; quiet || { sleep 1; quiet; }; [ ! -e $N ] || sync $N ${N%/*}
+
+# Only what lay there before the count: what comes later is a later press. The person's programs can put folders there and mount something in them. The unit has its mounts for itself, so nothing else can be taken away here
+clean() { printf '%s\0' "$@" | xargs -0 rm -rf --one-file-system --; }
+clean "$@" 2>/dev/null || { cut -d' ' -f5 /proc/self/mountinfo | grep '^/run/astrid/out/' | while read -r m; do umount -l -- "$(printf %b "$m")"; done; clean "$@"; }

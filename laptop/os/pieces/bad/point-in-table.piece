@@ -1,0 +1,5 @@
+# piece 1
+# says a: at is a point, only a Map draws it
+root = Card("x", [a])
+d = Source("devices")
+a = Table(d.rows, ["name", "at"])

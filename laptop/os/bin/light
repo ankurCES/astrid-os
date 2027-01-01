@@ -1,0 +1,19 @@
+#!/bin/sh
+# light up|down|NUMBER%|get. Steps of 5 that look alike: small ones in the dark, large ones in the light. Never below 1%, so never black
+for b in /sys/class/backlight/*; do grep -qsx enabled "$b/device/enabled" && break; done    # two graphics chips, one panel
+[ -e "$b/brightness" ] || { echo "The brightness of this screen cannot be changed" >&2; exit 1; }
+n=$(awk -v w="$1" -v r="$(cat "$b/brightness")" -v m="$(cat "$b/max_brightness")" '
+    function raw(p) { p = p < 1 ? 1 : p; return int(m * (.01 + .99 * ((p - 1) / 99) ^ 2) + .5) }
+    BEGIN {
+        least = int(m / 100 + .99)
+        p = r > least ? int(1.5 + 99 * sqrt((r / m - .01) / .99)) : 1    # what the eye sees, 1 to 100
+        if (w == "get") { print p "%"; exit }
+        if (w == "up") { n = raw(int(p / 5) * 5 + 5); if (n <= r) n = r + 1 }
+        else if (w == "down") { n = raw(int((p + 4) / 5) * 5 - 5); if (n >= r) n = r - 1 }
+        else if (w ~ /^[0-9][0-9]?[0-9]?%$/) n = raw(w + 0)
+        else exit 2
+        print (n < least ? least : n > m ? m : n)
+    }') || { echo "light up|down|NUMBER%|get" >&2; exit 2; }
+case $n in *%) echo "$n"; exit ;; esac
+busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight "${b##*/}" "$n" || exit 1
+/usr/lib/astrid/line show brightness >/dev/null || :

@@ -1,0 +1,5 @@
+# piece 1
+# says a: a Table has at most 8 fields
+root = Card("x", [a])
+t = Source("table", {file: "~/a.csv"})
+a = Table(t.rows, ["a", "b", "c", "d", "e", "f", "g", "h", "i"])

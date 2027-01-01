@@ -1,0 +1,4 @@
+# piece 1
+# says a: file has to come from the source files or from the person's own choice
+root = Card("x", [a])
+a = Button("C", Do("file.trash", {file: "~/Documents"}))

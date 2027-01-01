@@ -1,0 +1,6 @@
+// While hands free is on (Super+Shift+Space): all of config.kdl, and Escape ends it wherever the keyboard is. The shell has this read, and config.kdl again afterwards.
+// Without a shell that answers, the key gives itself back
+include "config.kdl"
+binds {
+    Escape repeat=false allow-inhibiting=false { spawn-sh "/usr/lib/astrid/line free off || niri msg action load-config-file --path /etc/niri/config.kdl"; }
+}

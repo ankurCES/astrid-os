@@ -1,0 +1,7 @@
+# piece 1
+# says w: address can only be filled in from a Choice or a Field of text, number, date, time or minutes, not from {q}
+root = Card("Rates", [q, a])
+f = Source("file", {file: "~/Documents/plan.txt"})
+q = Choice("Size", ["a", "b"], f.text == "yes" ? "a" : "b")
+w = Source("web", {address: "https://a.example.org/{q}", pick: "x"})
+a = Stat("Rate", w.value)

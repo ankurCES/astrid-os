@@ -1,0 +1,30 @@
+/* Astrid OS: our ground, our gold and square corners for GTK 3 programs. An update replaces this file as long as this line stands here. To have your own, take the line away */
+@define-color theme_bg_color #070709; @define-color theme_fg_color #f2f1ee; @define-color theme_base_color #0c0c10; @define-color theme_text_color #f2f1ee; @define-color theme_selected_bg_color #d8b56a; @define-color theme_selected_fg_color #111111; @define-color borders #26262f;
+@define-color theme_unfocused_bg_color #070709; @define-color theme_unfocused_fg_color #9b9aa3; @define-color theme_unfocused_base_color #0c0c10; @define-color unfocused_borders #26262f; @define-color accent_color #d8b56a; @define-color accent_bg_color #d8b56a;
+/* For Qt programs, if one day they do not take qt.json any more */
+@define-color insensitive_bg_color #070709; @define-color insensitive_fg_color #55545e; @define-color insensitive_base_color #0c0c10;
+* { border-radius: 0; text-shadow: none; -gtk-icon-shadow: none; outline-color: #d8b56a; }
+radio { border-radius: 100%; }
+decoration, .csd decoration { box-shadow: none; margin: 0; }
+window, .background, headerbar, .titlebar, menubar, toolbar, statusbar, notebook > header, actionbar > revealer > box { background: #070709; color: #f2f1ee; border-color: #26262f; box-shadow: none; }
+.view, treeview.view, textview text, iconview, list, notebook > stack:not(:only-child), .sidebar, placessidebar { background-color: #0c0c10; color: #f2f1ee; border-color: #26262f; }
+treeview.view header button { background: #070709; color: #9b9aa3; border-color: #26262f; }
+menu, .menu, .context-menu, popover, popover.background, tooltip, tooltip.background, combobox window.popup { background: #111116; color: #f2f1ee; border: 1px solid #26262f; box-shadow: none; }
+button, spinbutton, spinbutton button { background: #111116; color: #f2f1ee; border: 1px solid #26262f; box-shadow: none; }
+button.flat, headerbar button.flat, scrollbar button, notebook > header button { background: transparent; border-color: transparent; }
+entry, spinbutton { background: #0c0c10; color: #f2f1ee; border: 1px solid #26262f; box-shadow: none; }
+button:hover, menuitem:hover, modelbutton.flat:hover, row.activatable:hover { background: #1a1a21; }
+button:checked, button:active { background: #26262f; }
+entry:focus, spinbutton:focus, button:focus { border-color: #d8b56a; }
+button.suggested-action, button.default.suggested-action { background: #d8b56a; color: #111111; border-color: #d8b56a; }
+button.suggested-action:hover { background: #ecd08f; }
+button.destructive-action, entry.error { color: #f07a9a; border-color: #f07a9a; }
+infobar > revealer > box { background: #111116; border-bottom: 1px solid #26262f; }
+button:disabled, entry:disabled, label:disabled, menuitem:disabled { color: #55545e; }
+selection, *:selected, row:selected, treeview.view:selected, .view:selected, iconview:selected, entry selection, textview text selection, menuitem:selected { background-color: #d8b56a; color: #111111; }
+check, radio { background: #0c0c10; border: 1px solid #55545e; box-shadow: none; }
+check:checked, radio:checked, check:indeterminate, scale highlight, progressbar progress, levelbar block.filled { background: #d8b56a; border-color: #d8b56a; color: #111111; }
+switch { background: #26262f; border-color: #26262f; } switch:checked { background: #d8b56a; border-color: #d8b56a; } switch slider, scale slider { background: #f2f1ee; border-color: #26262f; box-shadow: none; } switch:not(:checked) slider { background: #9b9aa3; }
+scale trough, progressbar trough { background: #26262f; border: 0; }
+notebook > header tab { color: #9b9aa3; } notebook > header tab:checked { color: #f2f1ee; box-shadow: inset 0 -2px #d8b56a; }
+scrollbar { background: transparent; border: 0; } scrollbar slider { background: #55545e; border: 0; } separator { background: #26262f; } link, button.link { color: #d8b56a; }

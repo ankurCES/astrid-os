@@ -1,0 +1,182 @@
+#!/usr/bin/python3
+"""Works in Blender: in the window the person sees, and in the background for renders.
+
+blend open [FILE.blend]       opens Blender, or uses the one that is open
+blend run FILE.py | -         runs Python in it and prints what it printed. One undo step for the person     --seconds N    allows more than 100
+blend state                   file, frames, engine, camera, objects
+blend look OUT.png            a quick picture through the camera     --frame N    another frame    --sheet N    N frames of the animation in one picture    --frames A-B    only from this part
+blend save [FILE.blend]       --force replaces another file
+blend render OUT.mp4|.png     a film, or a picture. Goes on by itself, from a copy, and gives back a name
+                              --frames A-B    --size 1920x1080    --engine eevee|cycles    --samples N    --draft    half the size and few samples
+blend status | wait | stop [NAME]     of a render
+
+With several Blenders open it is the newest, or --pid N."""
+import argparse, glob, json, os, re, shutil, socket, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.realpath(__file__)); PARTS = os.environ.get('ASTRID_BLENDER', '/usr/share/astrid/blender')
+RUN = os.environ.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}'); JOBS = os.path.expanduser('~/.cache/astrid/renders')
+KEEP = [f'--setenv={k}' for k in os.environ if k == 'ASTRID_BLENDER' or k.startswith('BLENDER_')]
+# The fast power mode while it renders, and no sleep in the middle of it. Either may be refused, then it goes without
+HOLD = 'w=; for t in "powerprofilesctl launch --profile performance" "systemd-inhibit --what=sleep --who=Blender --why=Rendering"; do $t true 2>/dev/null && w="$w $t"; done; exec $w "$@"'
+
+PROC = '/proc'
+def stuck():
+    """Seen once: the NVIDIA driver locked up, and whatever touched it stood still, nvidia-smi too."""
+    def l():
+        for p in glob.glob(f'{PROC}/[0-9]*/wchan'):
+            try:
+                if open(p).read().startswith('os_acquire_rwlock'): yield p
+            except OSError: pass
+    a = {*l()}
+    if a: time.sleep(2)
+    return ' The driver of the NVIDIA chip does not answer any more. Only a restart of the computer helps.' if a & {*l()} else ''
+def systemctl(*a): return subprocess.run(['systemctl', '--user', *a], capture_output=True, text=True).stdout.strip()
+def start(unit, *a):
+    """As a service of the person's session: what Astrid starts herself would end with her."""
+    r = subprocess.run(['systemd-run', '--user', '--quiet', '--collect', f'--unit={unit}', *a], capture_output=True, text=True)
+    if r.returncode: sys.exit(f'It could not be started: {r.stderr.strip()}')
+
+def blenders():
+    """The newest first."""
+    found = []
+    for p in sorted(glob.glob(f'{glob.escape(RUN)}/astrid/blender-*.sock'), key=os.path.getmtime, reverse=True):
+        try:
+            with socket.socket(socket.AF_UNIX) as s: s.settimeout(2); s.connect(p)
+        except ConnectionRefusedError: os.unlink(p); continue        # left by one that crashed
+        except (TimeoutError, BlockingIOError): pass        # open, but it hangs and many wait already
+        found.append(int(re.search(r'(\d+)\.sock$', p)[1]))
+    return found
+def pick(o):
+    l = blenders()
+    if o.pid and o.pid not in l: sys.exit(f'There is no open Blender with the number {o.pid}. Open are: {", ".join(map(str, l)) or "none"}')
+    return o.pid or (l[0] if l else sys.exit('No Blender is open. First: blend open, or blend open FILE.blend'))
+def ask(pid, do, seconds=20, **q):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(seconds + 5)        # the bridge gives up first, if it can
+    try:
+        s.connect(f'{RUN}/astrid/blender-{pid}.sock'); s.sendall(json.dumps({'do': do, 'seconds': seconds, **q}).encode()); s.shutdown(socket.SHUT_WR)
+        a = json.loads(b''.join(iter(lambda: s.recv(65536), b'')))
+    except (TimeoutError, BlockingIOError): sys.exit(f'Blender did not answer for {seconds + 5} seconds. It is still busy and cannot be interrupted. Look again later: blend state.{stuck()}')
+    except (OSError, ValueError): sys.exit('Blender was closed, or crashed, before it had answered')
+    if 'error' in a: sys.exit(a['error'])
+    return a
+
+def window(o):
+    """The number of an open Blender. Starts one when there is none."""
+    if o.pid or (l := blenders()): return pick(o)
+    if not os.access('/usr/bin/blender', os.X_OK): sys.exit(subprocess.run([f'{HERE}/blender'], capture_output=True, text=True).stderr.strip())
+    if not re.search('^(WAYLAND_)?DISPLAY=', systemctl('show-environment'), re.M): sys.exit('Nobody is signed in at the screen, so Blender has no place for its window. Without one, Python still works on a file: blender -b FILE.blend --python FILE.py')
+    unit = f'blender-{time.time_ns() // 10**6}'; start(unit, *KEEP, '--setenv=ASTRID_OPENED=1', f'{HERE}/blender'); pid = 0
+    for _ in range(600):
+        pid = int(systemctl('show', '-p', 'MainPID', '--value', unit) or 0)
+        if not pid: sys.exit('Blender ended again at once. Its last words: ' + (subprocess.run(['journalctl', '--user', f'_SYSTEMD_USER_UNIT={unit}.service', '-o', 'cat', '-n', '2'], capture_output=True, text=True).stdout.strip() or 'none'))
+        if pid in blenders(): ask(pid, 'state'); return pid
+        time.sleep(.1)
+    sys.exit(f'Blender has not come up within a minute. See: desk windows.{stuck()}')
+
+def full(f, *ends):
+    f = os.path.abspath(os.path.expanduser(f))
+    if not f.lower().endswith(ends): sys.exit(f'The name has to end with {" or ".join(ends)}')
+    return f
+def room(f): os.makedirs(os.path.dirname(f), exist_ok=True); return f
+def size(b): return f'{b / 1e6:.1f} MB' if b >= 1e5 else f'{b / 1e3:.1f} KB'
+def span(s): return f'{s:.0f} s' if s < 90 else f'{s // 60:.0f} min {s % 60:02.0f} s' if s < 3600 else f'{s // 3600:.0f} h {s % 3600 // 60:02.0f} min'
+
+def write(name, j):
+    """Beside it first: on a full disk the old one stays."""
+    f = f'{JOBS}/{name}/job.json'
+    with open(f + '.new', 'w') as n: json.dump(j, n)
+    os.replace(f + '.new', f)
+def job(name):
+    try: return json.load(open(f'{JOBS}/{name}/job.json'))
+    except (OSError, ValueError): return {}
+def going(name): return 'ended' not in job(name) and systemctl('is-active', f'blend-render-{name}') in ('active', 'activating')
+def jobs(): return sorted((n for n in (os.listdir(JOBS) if os.path.isdir(JOBS) else []) if job(n)), key=lambda n: job(n)['asked'], reverse=True)
+def which(o):
+    """The render that is meant: the one named, or the newest, better one that still goes on."""
+    l = jobs()
+    if o.name and o.name not in l: sys.exit(f'There is no render with the name {o.name}. There are: {", ".join(l) or "none"}')
+    return o.name or next((n for n in l if going(n)), None) or (l[0] if l else sys.exit('Nothing was rendered yet. First: blend render OUT.mp4'))
+def finish(name, **end):
+    """Writes down the end, and takes away what only the render needed."""
+    write(name, {**job(name), 'ended': time.time(), **end})
+    for f in os.scandir(f'{JOBS}/{name}'): f.name in ('job.json', 'log') or (shutil.rmtree if f.is_dir(follow_symlinks=False) else os.unlink)(f.path)
+def report(name):
+    """A sentence, and whether it went well. None while it goes on."""
+    on = going(name); j = job(name); total = j['frames'][1] - j['frames'][0] + 1        # in this order: it may end in between
+    if on and 'ended' not in j:
+        done = j.get('done', 0); part = done / total; spent = time.time() - j.get('begun', time.time())
+        return f'{name}: {"frame " + str(min(int(done) + 1, total)) + " of " + str(total) + ", " if total > 1 else ""}{part:.0%}, {"about " + span(spent / part - spent) + " left" if part >= .01 and spent > 3 else "too early to say how long"}. {j.get("how", "Starting")}{stuck() if time.time() - os.path.getmtime(f"{JOBS}/{name}/job.json") > 60 else ""}', None
+    if 'ended' not in j and subprocess.run(['journalctl', '--user', '-q', f'--unit=blend-render-{name}', f'--since=@{j["asked"]:.0f}', '--grep=oom-kill'], capture_output=True).stdout: finish(name, error='The memory ran out, so Blender was stopped. Make it smaller: --draft, a smaller --size, or fewer and smaller things in the scene. Closing other big programs helps too'); j = job(name)
+    if 'ended' not in j: finish(name, error='Blender ended in the middle of it. Its last words: ' + ' '.join(open(f'{JOBS}/{name}/log', errors='replace').read().split('\n')[-3:]).strip()); j = job(name)
+    if 'error' in j: return f'{name} did not work. {j["error"]}', False
+    return f'{name} is done: {j["made"]}, {size(j["bytes"])}, {str(total) + " frames" if total > 1 else "1 picture"} in {span(j["ended"] - j["begun"])}. {j["how"]}', True
+
+def part(o):
+    if not (m := re.fullmatch(r'(\d+)(?:-(\d+))?', o.frames)): sys.exit('Frames are given like this: --frames 1-120, or --frames 30')
+    a, b = int(m[1]), int(m[2] or m[1])
+    return (a, b) if a <= b else sys.exit('The first frame has to come before the last')
+def files(out, a, b): return [out] if out.lower().endswith('.mp4') or a == b else [f'{out[:-4]}-{n:04}.png' for n in range(a, b + 1)]        # as render.py names them
+def render(o):
+    out = full(o.out, '.mp4', '.png'); name = re.sub(r'[^\w-]+', '-', os.path.splitext(os.path.basename(out))[0]).strip('-')[:40] or 'render'; d = f'{JOBS}/{name}'
+    if going(name): sys.exit(f'{name} is still rendering. Wait for it (blend wait {name}), stop it (blend stop {name}) or take another file name')
+    if o.size and not re.fullmatch(r'\d+x\d+', o.size): sys.exit('The size is given like this: --size 1920x1080')
+    pid = pick(o); s = ask(pid, 'state'); a, b = part(o) if o.frames else s['frames'] if out.lower().endswith('.mp4') else [s['now']] * 2
+    old = job(name); ours = files(old['out'], *old['frames']) if old else []; new = files(out, a, b)
+    if not o.force and (f := next((f for f in new if f not in ours and os.path.exists(f)), None)): sys.exit(f'{f} exists already and does not come from blend. Take another name, or --force to replace it')
+    if not os.access(os.path.dirname(room(out)), os.W_OK): sys.exit(f'Nothing can be written to {os.path.dirname(out)}. Take another folder')
+    systemctl('stop', f'blend-render-{name}')        # the one before may still be closing
+    n = f'{d}.new'; shutil.rmtree(n, ignore_errors=True); os.makedirs(n); open(f'{n}/log', 'w').close(); home = ask(pid, 'copy', 90, to=f'{n}/scene.blend')['home']
+    shutil.rmtree(d, ignore_errors=True); os.rename(n, d)
+    write(name, dict(out=out, home=home or os.path.dirname(out), frames=[a, b], size=o.size and [int(v) for v in o.size.split('x')], engine=o.engine, samples=o.samples, draft=o.draft, asked=time.time()))
+    start(f'blend-render-{name}', '--slice=app-blender.slice', f'--property=StandardOutput=file:{d}/log', '--property=StandardError=inherit', '--property=Nice=10', '--property=TimeoutStopSec=5', *KEEP, 'sh', '-c', HOLD, 'sh', f'{HERE}/on-nvidia', '/usr/bin/blender', '-b', f'{d}/scene.blend', '--python', f'{PARTS}/render.py', '--', d)
+    print(f'{name} renders {f"frames {a} to {b}" if a < b else f"frame {a}"}, to {new[0]}{" and so on" * (len(new) > 1)}. How far it is: blend status')
+
+class Plain(argparse.ArgumentParser):
+    def error(self, m): sys.exit(f'{m[0].upper()}{m[1:]}. All commands: blend')
+def main():
+    p = Plain('blend', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS); c = p.add_subparsers(dest='do', metavar='COMMAND', help=argparse.SUPPRESS)
+    def add(name, *a, pid=True):
+        q = c.add_parser(name)
+        for n, k in a: q.add_argument(n, **k)
+        if pid: q.add_argument('--pid', type=int)
+    n = dict(type=int); yes = dict(action='store_true'); maybe = dict(nargs='?')
+    add('open', ('file', maybe)); add('run', ('file', {}), ('--seconds', dict(type=int, default=100))); add('state'); add('look', ('out', {}), ('--frame', n), ('--sheet', n), ('--frames', {})); add('save', ('file', maybe), ('--force', yes))
+    add('render', ('out', {}), ('--frames', {}), ('--size', {}), ('--engine', dict(choices=['eevee', 'cycles'])), ('--samples', n), ('--draft', yes), ('--force', yes)); [add(w, ('name', maybe), pid=False) for w in ('status', 'wait', 'stop')]
+    o = p.parse_args()
+    if o.do == 'open':
+        f = o.file and full(o.file, '.blend')
+        if f and not os.path.exists(f): sys.exit(f'There is no file {f}. For a new one: blend open, and later blend save {o.file}')
+        there = blenders(); pid = window(o)
+        if f and ask(pid, 'state')['file'] != f: ask(pid, 'open', 90, file=f)
+        print('It was open already' if pid in there else 'Started'); print(ask(pid, 'state')['text'])
+    elif o.do == 'run':
+        code = (sys.stdin.buffer if o.file == '-' else open(o.file, 'rb')).read().decode('utf-8-sig', 'replace'); sys.stdout.reconfigure(errors='backslashreplace')
+        a = ask(window(o), 'run', o.seconds, code=code, name='<stdin>' if o.file == '-' else os.path.abspath(o.file)); print(a['out'], end=''); return not a['ok']
+    elif o.do == 'state':
+        pid = pick(o); print(ask(pid, 'state')['text']); others = [str(q) for q in blenders() if q != pid]
+        if others: print(f'Also open: --pid {", --pid ".join(others)}')
+    elif o.do == 'look':
+        out = full(o.out, '.png'); pid = pick(o); n = min(max(o.sheet or 12 * bool(o.frames), 0), 36)        # more would be too small to see
+        with tempfile.TemporaryDirectory() as t:
+            a = ask(pid, 'look', 100, to=t, frame=o.frame, sheet=n, part=o.frames and part(o)); l = a['files']
+            if n: subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{t}/%03d.png', '-vf', f'tile={a["cols"]}x{-(-len(l) // a["cols"])}:padding=4:color=0x707070', '-frames:v', '1', '-update', '1', f'{t}/all.png'], check=True, stdin=subprocess.DEVNULL)
+            shutil.copyfile(f'{t}/all.png' if n else l[0], room(out))
+        print(f'{out}: frame{"s" * (len(l) > 1)} {", ".join(map(str, a["frames"]))}')
+    elif o.do == 'save': print('Saved: ' + ask(pick(o), 'save', 90, file=o.file and room(full(o.file, '.blend')), force=o.force)['file'])
+    elif o.do == 'render': render(o)
+    elif o.do == 'status': l = [which(o)] if o.name else [n for n in jobs() if going(n)] or [which(o)]; print('\n'.join(report(n)[0] for n in l))
+    elif o.do == 'wait':
+        name = which(o)
+        while (r := report(name))[1] is None: time.sleep(1)
+        print(r[0]); return not r[1]
+    elif o.do == 'stop':
+        name = which(o)
+        if not going(name): sys.exit(f'{name} does not render any more')
+        systemctl('stop', f'blend-render-{name}'); 'ended' in job(name) or finish(name, error='It was stopped'); print(report(name)[0])
+    else: print(__doc__); return 2
+
+if __name__ == '__main__':
+    try: sys.exit(main())
+    except KeyboardInterrupt: sys.exit(130)
+    except subprocess.CalledProcessError as e: sys.exit(f'{e.cmd[0]} did not work')
+    except OSError as e: sys.exit(f'{e.strerror}: {e.filename}' if e.filename else str(e))

@@ -1,0 +1,4 @@
+# piece 1
+# says a: it is cut off in the middle
+root = Card("x", [a])
+a = Stat("Down", n.do

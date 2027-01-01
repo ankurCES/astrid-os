@@ -1,0 +1,5 @@
+# piece 1
+# says a: device has to be written, a part of the name of a camera
+root = Card("x", [a])
+m = Source("media")
+a = Camera("x", m.title)

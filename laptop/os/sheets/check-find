@@ -1,0 +1,260 @@
+#!/usr/bin/python3
+"""check-find [fast]    find.py and machines.py in a scratch home, as the clerk calls them: with made-up mail, tailnet, servers and boards, and with 200,000 files (not with "fast"). Half a minute. Needs Linux, fd, rg and picocom"""
+import atexit, hashlib, importlib, json, os, pty, re, select, shutil, socket, stat, subprocess, sys, tempfile, threading, time, tty, types, unicodedata
+HERE = os.path.dirname(os.path.realpath(__file__)); BASE = os.path.expanduser('~/.cache'); os.makedirs(BASE, exist_ok=True)
+T = tempfile.mkdtemp(prefix='cf-', dir=BASE); atexit.register(shutil.rmtree, T, True); H = T + '/home'; sys.path[:0] = [T + '/stand', HERE, HERE + '/../pieces']; sys.dont_write_bytecode = True
+for d in 'bin', 'r', 'dev', 'home', 'stand': os.makedirs(f'{T}/{d}')
+os.environ.update(HOME=H, XDG_RUNTIME_DIR=T + '/r', XDG_STATE_HOME=T + '/state', XDG_CONFIG_HOME=T + '/config', PATH=T + '/bin:' + os.environ['PATH'], T=T, SHELL='/bin/sh')
+def script(name, text): open(f'{T}/bin/{name}', 'w').write('#!/bin/sh\nfor a; do printf "%s\\n" "$a"; done >> $T/ran.' + name + '\n' + text); os.chmod(f'{T}/bin/{name}', 0o755)
+[script(n, 'exit 1') for n in ('tailscale', 'ssh')]        # from the first line to the last: nothing here ever asks the real ones
+def ran(name):
+    try: s = open(f'{T}/ran.{name}').read(); os.unlink(f'{T}/ran.{name}'); return s
+    except FileNotFoundError: return ''
+def put(path, text=''):
+    path = os.path.join(H, path) if type(path) is str else os.fsencode(H) + b'/' + path; os.makedirs(os.path.dirname(path), exist_ok=True); open(path, 'wb').write(text.encode() if type(text) is str else text)
+import clerk, find as f, machines as m, sources
+from sources import No, Over
+f.MAIL, f.MOUNTS = T + '/mail.sock', T + '/mounts'; open(T + '/mounts', 'w').close()
+def show(at, src=f, do='show', *a):
+    """One sheet with all its parts, each looked at as the clerk does."""
+    parts, when, t0 = [], [], time.monotonic()
+    def more(s): parts.append(clerk.sheet(s)); when.append(round(time.monotonic() - t0, 3))
+    s = clerk.sheet(getattr(src, do)(at, *a, more)); return s | {'parts': parts, 'when': when, 'took': round(time.monotonic() - t0, 3)}        # rounded, as a code of three digits is looked for in all of it
+class Open: sheets = {}        # what the clerk knows of the sheets that are open
+clerk.clerk = Open; f.SHEET, f.LINE = (9, 18), (9, 9)        # all in one part, so that it does not matter here what comes first. How it comes is looked at further down
+def typed(at, words): Open.sheets[at] = types.SimpleNamespace(words=words); return show(at, f, 'narrow', words)
+def ids(s): return [r['id'].removeprefix(H + '/') for r in s['rows'] if r['kind'] == 'row' and r['id'] != 'google']
+def text(s): return [' | '.join([r['kind']] * (r['kind'] != 'row') + [r[k] for k in ('text', 'note', 'end') if r.get(k)]) for r in s['rows']]
+def show_run(at): return f.show(at, None)
+def rows(w, front='', src=f): l = []; r = src.rows(w, front, l.extend); return clerk.hits(l + r)
+def no(g, *a):
+    try: r = g(*a)
+    except No as e: return str(e)
+    raise AssertionError(f'{a} gave {r}')
+def said(p):
+    try: return open(f'/proc/{p}/cmdline').read().replace('\0', ' ')
+    except OSError: return ''
+def none(what):
+    """No program goes on that is called like this."""
+    end = time.monotonic() + 3
+    while l := [x for p in filter(str.isdigit, os.listdir('/proc')) if re.search(what, x := said(p))]:
+        assert time.monotonic() < end, l
+        time.sleep(.05)
+    return True
+
+# ---- a mail service
+NOW = time.time(); MAILS = [{'id': '1/a1', 'who': 'Ana Reyes', 'subject': 'Rack 12', 'line': 'Port 14 loses its link every few hours. The door side is warm', 'when': NOW - 60, 'secret': False}, {'id': '1/b2', 'who': 'Bank', 'subject': 'Port 14 code 845 113', 'line': 'port 14 is 845 113', 'when': NOW - 90, 'secret': True}]
+OLD = [MAILS[0], {'id': '1/c3', 'who': 'Bo Lind', 'subject': 'Port 14 in 2019', 'line': 'It was the cable', 'when': NOW - 7 * 365 * 86400, 'secret': False}]; asked, post = [], {'accounts': [{'who': 'me'}], 'wait': 0, 'bad': None}
+def client(c):
+    with c:
+        for l in c.makefile(encoding='utf-8'):
+            q = json.loads(l); asked.append(q); time.sleep(1 if q.get('all') else post['wait']); hers = q.get('for') == 'astrid'
+            if post['bad'] == '': return        # it fell over
+            a = post['bad'] or {'accounts': post['accounts'], 'rows': []} if q['do'] == 'list' else post['bad'] or {'rows': OLD if q.get('all') else [x | ({'subject': '', 'line': 'A code or a sign-in link stands here. It is for the person only'} if x['secret'] and hers else {}) for x in MAILS if post['accounts'] and '14' in q['words']]}
+            try: c.sendall(json.dumps(a).encode() + b'\n')
+            except OSError: return
+def serve(s):
+    while True: threading.Thread(target=client, args=(s.accept()[0],), daemon=True).start()
+
+# ---- the drawing of the design
+put('Notes/2026-12-29-rack-12.md', '# Rack 12, Tuesday\n\n- Port 14 loses its link every few hours\n'); put('Notes/other.md', 'Nothing of it\n'); os.makedirs(H + '/Flares/field-notes/.git'); put('Flares/field-notes/ports.py', '\n' * 40 + 'PORTS[14] = "uplink"\n'); put('Downloads/rack 12 port 14.jpg', b'\xff\xd8\xff\0port 14')
+PIC = H + '/Downloads/rack 12 port 14.jpg'; s = show('find:port 14'); assert s['took'] < 3, 'without a mail service'
+assert text(s) == ['head | Notes', 'Rack 12, Tuesday | Port 14 loses its link every few hours | today', 'head | Code', 'ports.py, line 41 | PORTS[14] = "uplink" | field-notes', 'head | Files', f'rack 12 port 14.jpg | Downloads | {f.when(os.stat(PIC).st_mtime)}'], text(s)
+server = socket.socket(socket.AF_UNIX); server.bind(f.MAIL); server.listen(9); threading.Thread(target=serve, args=(server,), daemon=True).start()
+s = show('find:port 14'); print(*['   ' + l for l in [s['says']] + text(s)], sep='\n')
+assert s['road'] == [['Everything', 'find:'], ['port 14', 'find:port 14']] and s['says'] == "'port 14' stands in 5 places" and s['foot'] == ['Enter opens at the place', 'letters narrow it', 'Shift+Enter beside'] and not s['more'] and s['took'] < 3
+assert text(s)[2:5] == ['head | Mail', f'Ana Reyes | Port 14 loses its link every few hours. The door side is warm | {f.when(NOW - 60)}', f'Bank | A code or a sign-in link | {f.when(NOW - 90)}'] and text(s)[-1] == 'Ask Google for older mail', text(s)
+assert '845' not in json.dumps(s)        # others can look on
+assert s['rows'][1]['to'].endswith('/Notes/2026-12-29-rack-12.md:3') and s['rows'][3]['to'] == 'mail:1/a1' and s['rows'][6]['to'].endswith('ports.py:41')
+for q in 'PORT 14', '14 port', 'uplink ports', 'loses  14': assert len(show('find:' + q)['rows']) > 2, q
+s = show('find:harbr'); assert s['foot'] == ['Enter asks Google'] and s['says'] == "Nothing has 'harbr' in it" and text(s) == ['Ask Google for older mail'], (s['says'], text(s))
+
+# ---- older mail: Google is asked at the person's word, and at no other
+assert not any(q.get('all') for q in asked); calls = []; f.again = calls.append; at = 'find:port 14'
+assert no(f.word, at, 'open', ['google'], '', 'astrid') == 'Only the person does that' and no(f.word, at, 'bin', ['google'], '', 'person') and not calls
+[f.word(at, 'open', ['google'], '', 'person') for _ in 'ab']; assert text(show(at))[-1] == 'Asking Google'        # a second Enter does not ask twice
+while not calls: time.sleep(.02)
+assert text(show(at))[-2:] == ['Older mail, from Google', f'Bo Lind | Port 14 in 2019 | {f.when(OLD[1]["when"])}'] and [q['words'] for q in asked if q.get('all')] == ['port 14']; f.older.clear()
+typed('find:port', '14'); f.word('find:port', 'open', ['google'], '', 'person')        # what is typed into the sheet goes along
+while len(calls) < 2: time.sleep(.02)
+assert [q['words'] for q in asked if q.get('all')] == ['port 14'] * 2; f.older.clear()
+Open.sheets.clear(); post['bad'] = {'error': 'The mail server has numbered its mails anew. Try again in a moment'}; assert show('find:harbr')['says'] == "Nothing has 'harbr' in it. Not looked at: your mail does not answer" and show(at)['says'] == 'Not everything was looked at: your mail does not answer'; post['bad'] = ''; assert 'your mail' in show('find:harbr')['says'] and 'your mail' in show('find:harbr', do='for_astrid')['says']; post['bad'] = None
+f.MAIL += 'x'; assert 'your mail' in show('find:harbr')['says']; f.mail = False; assert show('find:harbr')['says'] == "Nothing has 'harbr' in it"; dead = socket.socket(socket.AF_UNIX); dead.bind(f.MAIL); dead.close(); assert 'your mail' in show('find:harbr')['says']; f.MAIL = f.MAIL[:-1]        # it was there, it never was, it does not come up any more
+
+# ---- a name, a text and what is typed are never an option, a pattern or a command
+for n in '-rf port 15', '--pre=touch hit', "$(touch hit) port 15 `touch hit`; touch hit'\"", '*port 15*', 'zwölf port 15': put('Documents/odd/' + n, f'one\nport 15 in {n}\n')
+put(b'Documents/odd/line\nbreak port 15', 'port 15 \x1b[31mred\u202e\n'); put(b'Documents/odd/bad \xff port 15', 'port 15 in a bad name\n'); put('Documents/odd/page', b'port 15 first\n' + b'x\n' * 90000 + b'\0\nport 15 after\n'); put('Documents/odd/long', 'port 15 ' + 'x' * 90000 + '\n'); put('Documents/odd/seventeen', 'port 15\n' * 17)
+s = show('find:port 15'); l = text(s); assert sum(', line 2 | port 15 in ' in x for x in l) == 5 and any(x.startswith('line break port 15, line 1 | port 15') for x in l) and not any('after' in x for x in l) and 'long, line 1 | In a very long line | odd' in l and '\x1b' not in str(l) + json.dumps(s, ensure_ascii=False), l
+assert 'seventeen, line 5 | port 15 | odd' in l and 'seventeen | and 12 more in it | odd' in l and 'line 6 ' not in str(l) and s['more'] and f.placed(next(r['id'] for r in s['rows'] if r['text'] == 'seventeen')) == (H + '/Documents/odd/seventeen', 6), l
+for r in s['rows']: r.get('to', '').startswith('/') and os.path.exists(clerk.whole(r['to'])[0]) or r['kind'] == 'head' or r['id'] == 'google' or '\ufffd' in r['to'] or sys.exit(f'leads nowhere: {r}')
+put('Documents/two/x', 'port 77\n' * 7); [put('Documents/two/' + n, 'port 77') for n in ('x:1', 'x:6', 'x:6 more', 'port 77:1', 'port 77')]; assert 'Documents/two/x:6//more' in ids(show('find:port 77'))        # each row has an id of its own
+for q in '--pre=touch hit', '-e', '--', '$(touch hit)', '`touch hit`', "'; touch hit; '", '*', '.*', '[', '\\', '(?i', '{', '!', '-', 'a' * 5000: show('find:' + q); rows(q)
+assert not [d for d in (T, H, HERE, '/', H + '/Documents/odd') if os.path.exists(d + '/hit')] and show('find:.*')['says'].startswith('Nothing has')
+for q in 'por', 'find port 15', 'look for port 15': assert rows(q), q
+assert rows('po') == rows('install port 15') == rows('note port 15') == rows('') == []
+put('Documents/spell/all', 'Die Straßenbahn ab Goethestraße\nİstanbul\nمی‌خواهم\n👩‍💻 at work\n❤️ red\n한국어 문장\nがつ\nΟδυσσεύς\nCrème fraîche\nCafe\u0301 noir\nStra\u00dfen\u00adfest\nupdate config\nsay "two words" here\nin /etc/fstab\n'.replace('한국어', unicodedata.normalize('NFD', '한국어'))); names = 'Résumé 2026.pdf', unicodedata.normalize('NFD', 'Zürich Rechnung.pdf'), 'firmware-4.2.zip'; [put('Documents/spell/' + n) for n in names]
+for q, n in ('straßenbahn', 1), ('GOETHESTRASSE', 1), ('İstanbul', 2), ('istanbul', 2), ('می‌خواهم', 3), ('👩‍💻', 4), ('❤️', 5), ('❤', 5), ('한국어', 6), ('がつ', 7), ('ΟΔΥΣΣΕΥΣ', 8), ('creme fraiche', 9), ('crème', 9), ('cafe noir', 10), ('CAFÉ', 10), ('straßenfest', 11), ('"two words"', 13), ('“two words”', 13), ('/etc/fstab', 14): assert ids(show('find:' + q))[:1] == [f'Documents/spell/all:{n}'], (q, text(show('find:' + q)))
+for q, n in ('resume', 0), ('Résumé 2026', 0), ('zürich', 1), ('ZURICH', 1), ('spell/firmware', 2): assert text(show('find:' + q))[1].startswith(names[n]) and [(h['name'], h['note'], h['at']) for h in rows(q)] == [(names[n], 'In ~/Documents/spell', f'{H}/Documents/spell/{names[n]}')], (q, rows(q))        # and in the Line, which does not find these by itself
+assert rows('firmware') == [] and [h['name'] for h in rows('update config')] == ['all, line 12'] and rows('update') == rows('get owner/app') == rows('update the system') == [] and all(show('find:' + q)['says'] for q in ('"', '\u0301', '\u200d'))
+
+# ---- what is left out
+for d in 'node_modules/x', '.venv/lib', 'code/target/debug', 'code/__pycache__', '.mozilla', '.local/share/keyrings': put(d + '/port 16', 'port 16\n')
+put('code/target/port 16', 'port 16\n'); put('code/.git/HEAD'); put('code/.gitignore', 'dist\n'); put('code/dist/port 16', 'port 16\n'); s = show('find:port 16')
+assert {r['id'][len(H) + 1:].split(':')[0] for r in s['rows'] if r['id'][0] == '/'} == {'code/target/port 16', 'code/dist/port 16'} and sum(':1' in r['id'] for r in s['rows']) == 1, text(s)        # what git ignores is found by its name
+
+# ---- what is kept from Astrid does not come out by looking for it
+SECRET = 'hunter2xyz'; token = 'gh' + 'p_' + 'a1B2' * 9        # made up
+for n in 'keys/id_rsa', 'keys/id_work', 'keys/site.pem', 'keys/web.key', 'keys/all.kdbx', '.env', 'app/.env.local', 'app/prod.env', 'app/web.env.local', '.ssh/id_ed25519', '.config/x/port 17', '.gnupg/port 17': put(n, f'port 17 {SECRET}\n')
+put('app/settings.py', f'A = 1\nPORT_17 = "port 17 {token}"\nB = "port 17 is open"\n'); put('app/port 17.pem', 'x'); os.symlink(H + '/.ssh', H + '/shortcut'); os.symlink(H + '/.ssh/id_ed25519', H + '/port 17 link')
+s = show('find:port 17', do='for_astrid'); b = json.dumps(s); assert SECRET not in b and token not in b and '.pem' not in b and 'port 17 is open' in json.dumps(text(s)), text(s)
+assert SECRET not in json.dumps(show('find:' + SECRET, do='for_astrid')['rows']); s = show('find:port 17'); assert SECRET not in json.dumps(s) and any('port 17.pem' in x for x in text(s)), text(s)
+s = show(at, do='for_astrid'); assert s['reads'] == "mail that has 'port 14' in it" and s['rows'][1]['text'] == '~/Notes/2026-12-29-rack-12.md:3' and 'Ask Google' not in str(text(s)) and '845' not in json.dumps(s) and asked[-1]['for'] == 'astrid' and not show('find:uplink', do='for_astrid').get('reads')
+b64 = 'QUJD' * 20; SECRETS = ['aws_secret_access_key = wJalrXUtnFEMIK7', 'sk_live_' '51H8xYzABCDEFGHIJKLMNOP', 'npm_' 'abcdefghijklmnopqrstuvwxyz0123456789', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0.dozjgNryP4', 'GOCSPX-' 'abcdefghijklmnopqrstuvwxyz12', 'https://hooks.slack.com/services/T000/B000/XXXX', 'POSTGRES_PASSWORD: hunter2', '"password": "hunter2"', 'https://sam:hunter2@example.org/x']        # all made up, and in two halves: whole ones would keep this file from GitHub
+put('app/all.txt', ''.join(f'zzq {x}\n' for x in SECRETS) + 'zzq token = next(words)\nzzq def f(password: str)\n'); KEEPS = 'Backup/cookies.txt', 'Backup/logins.json', 'app/env.local', 'app/prod.env.bak', 'app/server.key.old', 'Backup/mail.mbox', 'Documents/passwords.txt', 'Documents/recovery codes.txt'; [put(n, 'zzq 8391\n') for n in KEEPS]; put('Documents/key of the nas', f'{b64}\nxQzW8k==\n')
+s = show('find:zzq', do='for_astrid'); assert ids(s) == ['app/all.txt:10', 'app/all.txt:11'] and s['says'] == 'Not everything was looked at: what looks like a password or a key', text(s)
+s = show('find:zzq'); assert s['says'] == "'zzq' stands in 14 places" and set(KEEPS[-3:]) <= {i[:-2] for i in ids(s)}, (s['says'], ids(s)); assert not ids(show('find:QzW8', do='for_astrid')) and ids(show('find:QzW8')) == ['Documents/key of the nas:2']
+put('app/one.txt', 'the qqz ' + token); assert [(h['name'], h['at']) for h in rows('qqz')] == [("Look further for 'qqz'", 'find:qqz')] and 'hunter2' not in str(rows('zzq')) and '8391' not in str(rows('zzq'))        # Astrid may ask for the rows of the Line
+a = f.about(at, ['mail:1/b2', 'mail:1/a1']); clerk.checked(a, {'words': str, 'name': str, 'text': str}, 'about'); assert 'Ana Reyes' in a['text'] and '845' not in a['text'] and SECRET not in f.about('find:port 17', [])['text']
+assert no(f.for_astrid, 'find:', None) == 'Say what to look for'
+assert typed('find:', 'port 14')['says'] == "'port 14' stands in 5 places"; a = f.about('find:', []); assert a['name'] == 'port 14' and 'Ana Reyes' in a['text'] and '845' not in a['text'] and show('find:', do='for_astrid')['says'] == "'port 14' stands in 5 places", a; Open.sheets.clear(); assert no(f.about, 'find:', []) == 'Say what to look for'        # what is typed into the sheet goes along, as long as it is open
+
+# ---- the space key, and the words of a row
+n = H + '/Notes/2026-12-29-rack-12.md'; assert 'Port 14' in f.look('', n + ':3')['text'] and f.look('', 'mail:1/a1') is None; open(T + '/stand/files.py', 'w').write('def seen(p): return {"text": "seen " + p}\ndef handed(note): return [{"key": "files:send", "name": "Send by mail", "note": note, "word": "send"}]\nHANDS = {"send": lambda l, who: {"says": " ".join(l)}}\n'); importlib.invalidate_caches(); sys.modules.pop('files', None)
+for p in PIC, H + '/Documents', n: assert f.look('', p) == {'text': 'seen ' + p}        # as in a folder
+assert f.words('', [n + ':3'])[0]['at'] == H + '/Notes' and f.words('', ['google']) == f.words('', []) == []; clerk.hits(f.words('', [n + ':3']) + f.names())
+assert [h['name'] for h in f.words('', [n + ':3'])] == ['Show its folder', 'Send by mail'] and f.words('', [n, PIC])[0]['note'] == '2 chosen' and f.word('find:port', 'send', [n + ':3', n, PIC, 'mail:1/a1'], '', 'person') == {'says': f'{n} {PIC}'}        # a file that was found is handed on as in Files
+for d in 'one', 'two': put(f'Documents/{d}/twin.txt', 'qqtwin\n')
+assert {h['name'] for h in rows('qqtwin')} == {'twin.txt, line 1, in one', 'twin.txt, line 1, in two'}, rows('qqtwin')        # two of the same name can be told apart
+put('logs/switch.log', 'port 22 up\n' * 5 + 'x\n' * 700000 + 'the end of port 23\n' + 'port 21 is up\n' * 300000); s = show('find:port 21'); assert s['says'] == "'port 21' stands in more than 100 places" and text(s)[-2] == 'switch.log | and many more in it | logs' and s['more'] and 'more than' not in show('find:port 22')['says'], (s['says'], text(s))        # rg keeps in memory what it found in one file
+i = ids(show('find:port 23'))[0]; r = next(r for r in show('find:port 23')['rows'] if r['kind'] == 'row'); assert i == 'logs/switch.log:700006' and r['to'] == 'less:' + r['id'] == rows('port 23')[0]['at'] and clerk.checked(show_run(r['to']), {'run': list}, 'a program')['run'] == ['foot', '-T', 'switch.log', 'less', '+700006', '--', H + '/logs/switch.log'] and f.look('', r['id'])['text'].split('\n')[:9] == ['x'] * 7 + ['the end of port 23', 'port 21 is up'], r; os.unlink(H + '/logs/switch.log'); assert no(f.show, r['to'], None) == 'This file is not there any more'
+s = show('find:'); assert s['says'] == 'What are you looking for?' and s['more'] and text(typed('find:', 'port 14')) == text(show(at)) and len(typed('find:port', '14')['rows']) == len(show(at)['rows'])
+put('Notes/2026-10-11-gift-ideas.md', '# Gift ideas\n\n- Mara: a fountain pen, blue ink\n- gift paper\n'); put('Notes/2026-10-12-release-day.md', '# Release day\n' + 'after the release\n' * 5); put('Documents/release.txt', 'a release\n' * 5); s = show('find:gift mara'); assert text(s)[1:2] == [f"Gift ideas | Mara: a fountain pen, blue ink | today"] and len(ids(s)) == 1 and [h['name'] for h in rows('gift mara')] == ['Gift ideas'], text(s)        # what it is about counts
+s = show('find:release'); assert text(s)[:6] == ['head | Notes', 'Release day | today', 'Release day | after the release | today', 'Release day | and 4 more in it | today', 'head | Files', 'release.txt | Documents | ' + text(s)[5].rsplit(' | ')[-1]] and s['says'] == "'release' stands in 12 places", (s['says'], text(s))        # its name once, and not five rows of one note
+os.rename(H + '/Notes', H + '/Dropbox'); os.symlink('Dropbox', H + '/Notes'); s = show('find:fountain'); assert text(s)[:2] == ['head | Notes', 'Gift ideas | Mara: a fountain pen, blue ink | today'], text(s); os.unlink(H + '/Notes'); os.rename(H + '/Dropbox', H + '/Notes')
+
+# ---- what was meant does not drown
+put('work/long', 'released\n' * 50 + 'the end of the lease\n'); s = show('find:lease'); assert ids(s)[0] == 'work/long:51' and 'long | and 46 more in it | work' in text(s), text(s); os.unlink(H + '/work/long')
+[put(f'Pictures/IMG_{i:04}.jpg') for i in range(2600)]; put('zoo/flash.txt', 'IMG flash layout\n'); [put(f'work/a{i}', 'released\nfelease\n' * 45) for i in range(60)]; put('zoo/landlord.txt', 'Our lease ends in May\n'); put('zoo/Lease 2026.pdf')
+s = show('find:img'); assert ids(s).index('zoo/flash.txt:1') < 30 and s['says'] == "'img' stands in 2,601 places" and s['more'] and len(s['rows']) > 1990 and rows('img')[0]['name'] == 'flash.txt, line 1', (s['says'], ids(s)[:30])
+s = show('find:lease'); assert set(ids(s)[:4]) >= {'zoo/landlord.txt:1', 'zoo/Lease 2026.pdf'} and rows('lease')[0]['name'] == 'landlord.txt, line 1' and s['says'].endswith('in 5,414 places') and len({i.split(':')[0] for i in ids(s) if i.startswith('work/')}) == 60, (s['says'], ids(s)[:9]); [shutil.rmtree(f'{H}/{d}') for d in ('Pictures', 'work', 'zoo')]
+
+# ---- the Line
+l = rows('port 14'); assert [(h['name'], h['note']) for h in l] == [('Rack 12, Tuesday', 'Port 14 loses its link every few hours'), ('ports.py, line 41', 'PORTS[14] = "uplink"'), ("Show all 5 with 'port 14'", '')] and l[2]['at'] == at and len({h['key'] for h in l}) == 3, l
+assert [h['name'] for h in rows('uplink')] == ['ports.py, line 41'] and rows('port 14', H + '/Flares/field-notes')[0]['name'] == 'Rack 12, Tuesday' and show(at)['says'] == "'port 14' stands in 5 places" and rows('harbr') == []
+for d in H, '/', os.path.dirname(H), H + '/.config', 'x': rows('port 14', d); assert f.front == '', d
+
+# ---- slow, dead, closed, far and too much: nothing holds it up, nothing moves, and it is said
+RG = shutil.which('rg'); DISK = tempfile.mkdtemp(prefix='cf-', dir='/tmp'); atexit.register(shutil.rmtree, DISK, True)
+for d, k in ('dead', 1), ('slow', 3): [put(f'{d}/a{i}', 'port 18\n') for i in range(k)]
+put('Documents/quick', 'port 18\n'); put('slow/p/.git/HEAD'); put('slow/p/c', 'port 18\n'); script('rg', f'for a; do :; done; case $a in */dead) exec sleep 31.4;; */slow) sleep .6;; esac; exec {RG} "$@"')
+f.SHEET, f.LINE = (.12, 1.3), (.12, .9); s = show('find:port 18'); assert 1.2 < s['took'] < 1.7 and s['says'] == 'Not everything was looked at: ~/dead was too large' and s['fact'] == '5 places' and f.hung[-1][0] == H + '/dead', (s['took'], s['says'], s['fact'])
+assert s['when'][0] < .3 and s['parts'][0]['says'] == 'Looking' and [x for x in text(s) if x[0] == 'h'] == ['head | Files', 'head | Code', 'head | More files'], (s['when'], text(s))
+for a, b in zip(s['parts'], s['parts'][1:] + [s]): assert [r['id'] for r in b['rows']][:len(a['rows'])] == [r['id'] for r in a['rows']]
+t0 = time.monotonic(); l = rows('port 18'); assert time.monotonic() - t0 < 1.2 and l[-1]['note'] == 'Not everything was looked at: ~/dead was too large' and l[-1]['name'] == "Show all with 'port 18'" and l[0]['name'] == 'quick, line 1', l
+def over(_): raise Over
+for g in (f.show, 'find:port 18'), (f.rows, 'port 18', ''):
+    t0 = time.monotonic()
+    try: g[0](*g[1:], over); raise AssertionError('went on')
+    except Over: assert time.monotonic() - t0 < .6 and none('sleep 31.4')        # nobody waits for it any more
+os.unlink(T + '/bin/rg'); shutil.rmtree(H + '/dead'); post['wait'] = 9; s = show('find:port 18'); assert s['says'] == 'Not everything was looked at: your mail does not answer' and s['took'] < 1.7; post['wait'] = 0; f.SHEET, f.LINE = (.12, 18), (.12, 1.6)
+script('rg', f'for a; do :; done; case $a in */slow) sleep 1.4;; *) sleep .3;; esac; exec {RG} "$@"'); s = show('find:port 18'); first = next(w for w, x in zip(s['when'], s['parts']) if x['rows']); came, t0 = [], time.monotonic(); f.rows('port 18', '', lambda l: l and came.append(time.monotonic() - t0)); assert first < .9 and came and came[0] < .9, (first, came)        # a disk that wakes up: what comes later than the first look is shown at once, too
+open(T + '/mounts', 'w').write(f'1 2 0:1 / / rw - btrfs /dev/x rw\n3 1 0:2 / {H}/n\\040[a]s rw,nosuid shared:1 - fuse.sshfs nas:/ rw\n4 1 0:3 / {H}/stick rw - fuseblk /dev/y rw\n5 1 0:3 / {DISK} rw - nfs4 nas:/ rw\n'); os.symlink(DISK, H + '/disk'); open(DISK + '/x', 'w').write('port 18\n'); put('n [a]s/x', 'port 18\n'); put('stick/x', 'port 18\n'); script('rg', f'exec {RG} "$@"')
+s = show('find:port 18'); assert s['says'] == f'Not everything was looked at: ~/n [a]s, {DISK} are on another computer' and not any('[a]' in r['id'] for r in s['rows']) and any('/stick/' in r['id'] for r in s['rows']) and not re.search(r'/n .a.s\n|' + DISK, ran('rg')), s['says']; open(T + '/mounts', 'w').close(); os.unlink(T + '/bin/rg'); shutil.rmtree(H + '/n [a]s')
+assert any(r['id'] == DISK + '/x:1' for r in show('find:port 18')['rows']); os.unlink(H + '/disk')        # a second disk of theirs, by its link
+os.symlink('/', H + '/all'); os.symlink(H + '/.ssh', DISK + '/keys'); os.symlink(DISK + '/keys', H + '/two steps'); os.symlink('loop', H + '/loop'); l = f.folders('', H + '/Notes', [])[0]; assert '/' not in l and not any(DISK in p or '.ssh' in p for p in l), l; [os.unlink(f'{H}/{n}') for n in ('all', 'two steps', 'loop')]
+put('phone/x', 'port 18\n'); put('vault/x', 'port 18\n'); open(T + '/mounts', 'w').write(f'3 1 0:2 / {H}/phone rw - fuse.jmtpfs x rw\n4 1 0:2 / {H}/vault rw - fuse.gocryptfs x rw\n'); s = show('find:port 18'); assert s['says'] == 'Not everything was looked at: ~/phone is on another computer' and 'vault/x:1' in ids(s) and 'phone/x:1' not in ids(s); open(T + '/mounts', 'w').close()
+class Stuck: poll = staticmethod(lambda: None)        # a program that waits for a dead disk: not even killing ends it
+f.hung.append((H + '/vault', time.monotonic() - 3, Stuck)); f.hung.append((H + '/phone', time.monotonic(), Stuck)); s = show('find:port 18'); assert s['says'] == 'Not everything was looked at: ~/vault does not answer' and 'vault/x:1' not in ids(s) and 'phone/x:1' in ids(s), s['says']; f.hung.clear(); [shutil.rmtree(f'{H}/{d}') for d in ('phone', 'vault')]
+script('fd', 'exec sleep 30'); f.SHEET = .12, .8; s = show('find:port 18'); assert s['says'] == 'Not everything was looked at: there are too many names' and s['fact']; f.SHEET = .12, 18; os.unlink(T + '/bin/fd')
+if os.getuid():
+    for d in 'Documents/closed', 'shut', 'Documents/c2': os.makedirs(f'{H}/{d}'); os.chmod(f'{H}/{d}', 0)
+    put('Documents/shy', 'port 18\n'); os.chmod(H + '/Documents/shy', 0)
+    s = show('find:port 18'); assert s['says'] == 'Not everything was looked at: 3 folders are closed, one file cannot be read' and s['fact'], s['says']; s = show('find:harbr'); assert s['says'] == "Nothing has 'harbr' in it. Not looked at: 3 folders are closed, one file cannot be read", s['says']
+    for d in 'Documents/closed', 'shut', 'Documents/c2': os.chmod(f'{H}/{d}', 0o700)
+    os.unlink(H + '/Documents/shy')
+else: print('   Not checked: closed folders. root may read them all')
+f.no_mail = 0; post['accounts'] = []; s = text(show(at)); assert 'Google' not in str(s) and 'Mail' not in str(s); k = len(asked); show(at); assert len(asked) == k and f.no_mail - time.monotonic() <= 30; f.no_mail, f.mail, post['accounts'] = 0, False, [1]        # nobody is woken for nothing
+[put(f'many/d{i % 40}/p{i}', 'port 19\n' * 9) for i in range(900)]; s = show('find:port 19'); assert s['says'] == "'port 19' stands in 8,100 places" and len(s['rows']) <= 2000 and s['more'] and rows('port 19')[-1]['name'] == "Show all 8,100 with 'port 19'", s['says']; f.ALL = 3000; s = show('find:port 19'); assert re.fullmatch("'port 19' stands in more than [3-7],000 places", s['says']) and rows('port 19')[-1]['name'] == "Show all with 'port 19'", s['says']; f.ALL = 20000; shutil.rmtree(H + '/many')
+path = os.environ['PATH']; os.environ['PATH'] = T + '/bin'; assert no(f.show, 'find:x', None) == 'Search needs fd. Type "install fd"'; os.environ['PATH'] = path
+
+# ---- machines. ssh here is made up, and nothing but Enter starts it
+put('.ssh/config', 'Include more/*.conf\nInclude ~/.ssh/config\nHost nas "big box" n2   # mine\n  HostName=nas.tail.example.ts.net\n  User sam\nHost *.example.org !not -oProxyCommand=touch\\ hit $(touch${IFS}hit) we?rd\n User x\nHost github.com\n  User git\nMatch host x\n  HostName wrong\nhost=pi\nHOSTNAME = %h.local\nHost "open\n'); put('.ssh/more/a.conf', 'Host build\n  HostName 10.0.0.7\n'); put('.ssh/more/b', 'Host never\n'); os.mkfifo(H + '/.ssh/more/pipe.conf')
+def lists(): return {n: (hashlib.sha256(open(p, 'rb').read()).hexdigest(), os.stat(p).st_mtime_ns) for n in ('config', 'more/a.conf', 'more/b', 'id_ed25519') for p in [H + '/.ssh/' + n]} | {'': sorted(os.listdir(H + '/.ssh'))}
+def peer(n, ip, on=True, kind='linux'): return {'DNSName': n + '.tail.example.ts.net.', 'HostName': n, 'TailscaleIPs': [ip], 'Online': on, 'OS': kind}
+before = lists(); open(T + '/tail', 'w').write(json.dumps({'BackendState': 'Running', 'Self': peer('me', '100.1.1.1'), 'Peer': {'a': peer('nas', '100.1.1.2'), 'b': peer('phone', '100.1.1.3', kind='android'), 'c': peer('attic', '100.1.1.4', False, 'windows'), 'd': peer('-bad', '100.1.1.5'), 'e': peer('evil', '-oProxyCommand=x')}})); script('tailscale', 'cat $T/tail'); script('ssh', 'exit 0')
+l = clerk.hits(m.names()); print(*[f'   {h["name"]:26} {h["note"]}' for h in l], sep='\n'); by = {h['key']: h for h in l}
+assert [h['name'] for h in l if ':' not in h['name']] == ['build', 'nas', 'n2', 'pi', 'attic'], [h['name'] for h in l]
+assert [(by['ssh:nas' + p]['name'], by['ssh:nas' + p]['note']) for p in ('', '/logs', '/screen')] == [('nas', 'Opens its shell, tailnet'), ('nas: logs', 'Follows them in a terminal'), ('nas: its screen', 'Remmina' + ', not installed yet' * (not shutil.which('remmina')))] and by['ssh:attic']['note'] == 'Opens its shell, tailnet, not online now' and by['ssh:pi']['note'] == 'Opens its shell' and l[0]['name'] == 'Machines: your list'
+assert ran('ssh') == '' and ran('tailscale') == 'status\n--json\n'        # nobody out there heard anything
+def cmd(at): r = m.show(at, None); clerk.checked(r, {'run': list}, 'a program'); assert all(type(x) is str for x in r['run']); return r['run']
+c = cmd('ssh:nas'); assert c[:4] == ['foot', '--title=nas', '--term=xterm-256color', 'sh'] and c[-5:] == ['tmux new -A -s astrid || $SHELL -l; exit 0', 'ssh', '-t', '--', 'nas'] and cmd('ssh:nas/logs')[-5:-1] == c[-4:] and cmd('ssh:attic')[-9:] == ['255', 'ssh', '-t', '-o', 'HostName=100.1.1.4', '-o', 'HostKeyAlias=attic', '--', 'attic'], cmd('ssh:attic')        # attic has Windows, and that has no tmux
+for x in 'ssh:-oProxyCommand=x', 'ssh:evil', 'ssh:never', 'ssh:$(touch hit)', 'ssh:nas/x', 'ssh:', 'ssh:github.com': assert no(m.show, x, None).startswith('There is no machine called'), x
+for w in 'sleep 5; echo x', 'exit 1', 'echo "{"', 'echo "{}"': script('tailscale', w); t0 = time.monotonic(); assert len(m.names()) == 13 and time.monotonic() - t0 < 1.2, w        # four machines and the list
+path = os.environ['PATH']; os.environ['PATH'] = T + '/bin'; os.unlink(T + '/bin/tailscale'); assert [h['key'] for h in m.names()][1:2] == ['ssh:build']; script('tailscale', 'exit 1'); os.environ['PATH'] = path        # a computer without a tailnet
+script('remmina', ''); assert cmd('ssh:pi/screen') == ['remmina', '-c', 'vnc://pi.local']; os.unlink(T + '/bin/remmina')
+
+class Term:
+    """A terminal with the program in it, instead of foot."""
+    def __init__(t, run):
+        t.out = b''; t.pid, t.fd = pty.fork()
+        if not t.pid: os.chdir(H); os.execvp('sh', run[3:])
+    def hear(t):
+        if select.select([t.fd], [], [], .05)[0]:
+            try: t.out += os.read(t.fd, 9999)
+            except OSError: time.sleep(.02)
+    def wait(t, what):
+        end = time.monotonic() + 5
+        while what not in t.out and time.monotonic() < end: t.hear()
+        assert what in t.out, (what, t.out); t.out = t.out.split(what, 1)[1]
+    def key(t, b): os.write(t.fd, b)
+    def end(t):
+        end = time.monotonic() + 5
+        while not os.waitpid(t.pid, os.WNOHANG)[0]: t.hear(); assert time.monotonic() < end, ('goes on', t.out)
+        os.close(t.fd)
+script('ssh', '[ -e $T/up ] && { echo "at $(tty)"; exit 3; }; exit 255'); t = Term(cmd('ssh:nas')); t.wait(b'nas does not answer, or did not let you in. Enter tries again, Ctrl+C leaves'); assert ran('ssh').startswith('-t\n--\nnas\ntmux'); open(T + '/up', 'w').close(); t.key(b'\r'); t.wait(b'at /dev/pts'); t.end()        # the lid was closed and is open again
+script('ssh', '[ $# = 4 ] && { sleep 3.2; echo "% Invalid input"; exit 1; }; echo "sw-rack12>"; read x; echo "you typed $x"'); t = Term(cmd('ssh:nas')); t.wait(b'sw-rack12>'); t.key(b'show ver\r'); t.wait(b'you typed show ver'); t.end(); script('ssh', 'exit 255')        # a switch, which refuses every command, also after a password that took its time
+assert subprocess.run(['/bin/sh', '-c', m.SHELL], env={'PATH': '/nowhere', 'SHELL': '/bin/false'}, stderr=-3).returncode == 0        # and a server, where the last command failed
+os.unlink(T + '/up'); t = Term(cmd('ssh:nas/logs')); t.wait(b'Ctrl+C leaves'); assert 'journalctl' in ran('ssh'); t.key(b'\x03'); t.end(); assert lists() == before, 'the lists of the person were touched'
+if shutil.which('ssh', path='/usr/bin'): G = subprocess.run(['/usr/bin/ssh', '-G', '-F', HERE + '/../etc/ssh/ssh_config.d/astrid.conf', 'nas'], capture_output=True, text=True).stdout; assert all(x in G for x in ('serveraliveinterval 15\n', 'serveralivecountmax 3\n', 'connecttimeout 15\n')), G
+else: print('   Not checked: astrid.conf. There is no ssh here')
+
+# ---- the list
+s = show('machines:', m); assert s['body']['file'] == H + '/.ssh/config' and s['body']['asked'] and s['road'][-1][0] == 'Your list' and no(m.word, 'machines:', 'open', ['begin'], '', 'astrid') == 'Only the person does that'
+try: m.word('machines:', 'open', ['begin'], '', 'person'); raise AssertionError('it wrote over the list')
+except FileExistsError: assert lists() == before
+os.rename(H + '/.ssh', H + '/.kept'); s = show('machines:', m); assert s['says'] == 'You have no list yet' and [r['text'] for r in s['rows']] == ['Begin one'] and [h['name'] for h in m.names()] == ['Machines: your list'], 'names from somewhere else'; assert m.word('machines:', 'open', ['begin'], '', 'person') == {'to': 'machines:list'}
+assert stat.S_IMODE(os.stat(H + '/.ssh/config').st_mode) == 0o600 and stat.S_IMODE(os.stat(H + '/.ssh').st_mode) == 0o700 and 'body' in show('machines:list', m) and len(m.names()) == 1
+put('.ssh/config', 'User sam\nHost outer\n  Include inner\n  HostName 10.0.0.77\nHost web1 web2\nHost web* !web2\n  HostName %h.example.org\nHost code1 code2\nHost code?\n  User git\nInclude many/*\n'); put('.ssh/inner', 'Host inner\n  User in\n'); l = m.machines(); assert {n: x.host for n, x in l.items()} == {'outer': '10.0.0.77', 'inner': 'inner', 'web1': 'web1.example.org', 'web2': 'web2', 'code1': 'code1', 'code2': 'code2'} and l['code1'].user == 'sam', l        # as ssh reads it
+[put(f'.ssh/many/{i:03}', f'Host rack{i:03}\n  HostName 10.0.0.1\n') for i in range(400)]; l = m.names(); assert len(l) == 301 and l[0]['key'] == 'machines:' and [h['key'] for h in rows('rack399', src=m)] == ['ssh:rack399', 'ssh:rack399/logs', 'ssh:rack399/screen'] and [h['key'] for h in rows('logs rack007', src=m)] == ['ssh:rack007/logs'] and cmd('ssh:rack200'), len(l); shutil.rmtree(H + '/.ssh'); assert len(m.names()) == 1 and rows('rack399', src=m) == []
+
+# ---- boards
+sources.SYS, sources.SERIAL = T + '/sys', T + '/dev'; assert [h['name'] for h in rows('serial', src=m)] == ['No board is plugged in'] and rows('serial number', src=m) == [] and no(m.show, 'serial:ttyUSB0', None) == 'ttyUSB0 is not plugged in' and no(m.show, 'serial:../sda', None) == 'A device is called ttyUSB0 or ttyACM0'
+def board(name, usb, **about):
+    d = f'{T}/sys/devices/{usb}'; own = f'{d}/{usb}:1.0' + f'/{name}' * ('USB' in name); os.makedirs(own); os.makedirs(f'{T}/sys/class/tty/{name}'); os.symlink(own, f'{T}/sys/class/tty/{name}/device'); [open(f'{d}/{k}', 'w').write(v + '\n') for k, v in {'idVendor': '1', **about}.items()]
+board('ttyUSB0', '1-1', product='CP2102 USB to UART Bridge Controller', manufacturer='Silicon Labs', serial='0001'); board('ttyUSB10', '1-2', product='USB Serial'); board('ttyACM0', '1-3', product='USB JTAG/serial debug unit', manufacturer='Espressif', serial='24:0A'); board('ttyACM1', '1-4'); os.makedirs(T + '/sys/class/tty/ttyS0')
+assert m.names()[1]['at'].startswith('serial:'); l = [(h['name'], h['note']) for h in clerk.hits(m.names()) if h['key'].startswith('serial')]; print(*['   %-36s %s' % h for h in l], sep='\n'); assert l == [('USB JTAG/serial debug unit, ttyACM0', 'Opens its line, Espressif, number 24:0A'), ('A board, ttyACM1', 'Opens its line'), ('CP2102, ttyUSB0', 'Opens its line, Silicon Labs, number 0001'), ('USB Serial, ttyUSB10', 'Opens its line')], l
+assert rows('serial', src=m) == []
+if shutil.which('picocom'):
+    class Board:
+        """A cable with a board at its other end."""
+        def __init__(b): b.fd, near = pty.openpty(); tty.setraw(near); at = T + '/dev/ttyUSB0'; os.path.lexists(at) and os.unlink(at); os.symlink(os.ttyname(near), at); os.close(near)
+        def says(b, x): os.write(b.fd, x)
+        def out(b): os.close(b.fd)
+    b = Board(); r = cmd('serial:ttyUSB0'); assert r[1] == '--title=CP2102, ttyUSB0'; t = Term(r); t.wait(b'faster or slower than 115,200'); time.sleep(.4); b.says(b'ready, port 14 up\r\n'); t.wait(b'port 14 up'); log = T + '/r/astrid/serial/ttyUSB0.log'
+    t.key(b'hello'); assert select.select([b.fd], [], [], 2)[0] and os.read(b.fd, 5) == b'hello'; [time.sleep(.02) for _ in range(100) if b'up' not in open(log, 'rb').read()]; assert b'ready, port 14 up' in open(log, 'rb').read() and stat.S_IMODE(os.stat(T + '/r/astrid/serial').st_mode) == 0o700        # so Astrid can answer what the board says
+    assert no(m.show, 'serial:ttyUSB0', None) == 'ttyUSB0 is open already'; b.out(); t.wait(b'ttyUSB0 is gone or taken. Enter tries again, Ctrl+C leaves'); b = Board(); t.key(b'\r'); time.sleep(.5); b.says(b'back again\r\n'); t.wait(b'back again'); t.key(b'\x01\x18'); t.end(); assert none('picocom.*' + T)
+    p = subprocess.Popen(['cat', T + '/dev/ttyUSB0'], stdout=-3); time.sleep(.2); assert no(m.show, 'serial:ttyUSB0', None) == 'A piece is reading ttyUSB0. Close it first'; p.kill(); p.wait()
+    r = cmd('serial:ttyUSB0'); r[5] = r[5].replace('sleep 60', 'sleep .2').replace('20000000', '2000').replace('5000000', '500'); t = Term(r); t.wait(b'115,200'); time.sleep(.3); assert re.search(rb'back again\r\n\n--- \w+ \d+, \d+:\d\d [AP]M ---\n$', open(log, 'rb').read()); b.says(b'x' * 3000 + b'\r\n'); time.sleep(.6); b.says(b'the end\r\n'); t.wait(b'the end'); time.sleep(.2); l = open(log, 'rb').read(); assert len(l) < 600 and l.endswith(b'the end\r\n') and b'\0' not in l, len(l); t.key(b'\x01\x18'); t.end()
+else: print('   Not checked: the serial line. There is no picocom here')
+
+# ---- 200,000 files
+if sys.argv[1:] != ['fast']:
+    n = 0
+    for i in range(1000):
+        d = f'{H}/{("Documents", "Flares/p", "work", "Pictures", "archive")[i % 5]}/d{i % 37}/e{i}'; os.makedirs(d)
+        for _ in range(200): n += 1; open(f'{d}/{"port" if n % 5000 == 14 else "file"} {n}', 'w').write(f'line {n}\nsome words of number {n * 7}\n' + ('port 20 is here\n' if n % 10000 == 1 else 'port\n'))
+    for q, least in ('port 20', 20), ('nothing like it', 0), ('port', 1500):
+        s = show('find:' + q); first = next((w for w, x in zip(s['when'], s['parts']) if x['rows']), s['took']); t0 = time.monotonic(); rows(q); line = time.monotonic() - t0
+        print(f"   {n:,} files, '{q}': first rows {250 + first * 1000:.0f} ms after the last key (400), end after {s['took'] * 1000:.0f} ms, in the Line {250 + line * 1000:.0f} ms (2,000)"); assert sum(r['kind'] == 'row' for r in s['rows']) >= least, (q, len(s['rows']))
+        if least and first > .15 or line > 1.75: print('   WRONG: too slow. Try it again alone'); sys.exit(1)
+print('All fine')

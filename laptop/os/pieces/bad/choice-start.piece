@@ -1,0 +1,4 @@
+# piece 1
+# says a: start has to be one of its options, 1700 is not
+root = Card("x", [a])
+a = Choice("Side", ["1600", "2048"], "1700")

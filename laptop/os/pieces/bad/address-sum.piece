@@ -1,0 +1,5 @@
+# piece 1
+# says a: to holds a mark that no address has
+root = Card("x", [q, a])
+q = Field("H", "text")
+a = Link("Go", "https://a.example.org/{q == 1}")

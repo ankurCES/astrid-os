@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""airy FONT.ttf SIZE HEIGHT OUT.ttf: the same letters, but a line of them at SIZE px is HEIGHT px high.
+
+Qt's editor has no word for the height of a line, it takes that of the font. So os/install makes two copies for the sheets.
+They have a name of their own, and nobody else sees them: only the window that loads the file."""
+import struct, sys
+NAMES = {'JetBrains Mono': 'JetBrains Code', 'Schibsted Grotesk': 'Schibsted Letters'}        # as long as the old one, so nothing in the file moves
+path, size, height, out = sys.argv[1:]; size, height = int(size), int(height); b = bytearray(open(path, 'rb').read())
+at = {bytes(b[i:i + 4]): struct.unpack_from('>II', b, i + 8) for i in range(12, 12 + 16 * struct.unpack_from('>H', b, 4)[0], 16)}
+em, (up, down) = struct.unpack_from('>H', b, at[b'head'][0] + 18)[0], struct.unpack_from('>hh', b, at[b'hhea'][0] + 4)
+top = round((height + (up + down) / em * size) / 2); up, down = int(top / size * em), int((height - top) / size * em)        # as much room above as below, in whole pixels
+struct.pack_into('>hhh', b, at[b'hhea'][0] + 4, up, -down, 0); struct.pack_into('>hhhHH', b, at[b'OS/2'][0] + 68, up, -down, 0, up, down)
+n, long = at[b'name']; names = bytes(b[n:n + long])
+for a, z in NAMES.items():
+    for code in 'utf-16-be', 'latin-1': names = names.replace(a.encode(code), z.encode(code))
+b[n:n + long] = names; open(out, 'wb').write(b)

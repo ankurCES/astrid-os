@@ -1,0 +1,5 @@
+# piece 1
+# says a: to has to be written out, nothing read may be an address
+root = Card("x", [a])
+f = Source("file", {file: "~/a.txt"})
+a = Link("Go", f.text)

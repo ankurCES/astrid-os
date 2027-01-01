@@ -1,0 +1,155 @@
+#!/usr/bin/python3
+"""check-ears [free|long]   Tries os/bin/ears with recorded sentences, noise and accidents, and no microphone: a stand-in plays the sounds. On the Predator, about two minutes.
+free: hands free, what goes on listening until it is ended or nobody speaks. Two minutes
+long: five minutes held, and five minutes each of silence, a fan and more, side by side. Six minutes
+The sounds are not in the repository: ./make-sounds FOLDER on a Mac, then FOLDER to ~/.cache/speech/work/sounds"""
+import fcntl, json, os, re, shutil, signal, statistics as st, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+from hold import *
+SMALL = {w: i for i, w in enumerate('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split())} | {w: 10 * (i + 2) for i, w in enumerate('twenty thirty forty fifty sixty seventy eighty ninety'.split())}
+def plain(t):      # what counts as the same: 40 and forty, % and percent, 2.15 and 2:15, no marks
+    t = re.sub(r'(\d),(\d{3})', r'\1\2', re.sub(r'(\d)[.:](\d\d)\b', r'\1\2', t.lower().replace('wi-fi', 'wifi').replace('%', ' percent ')))
+    out = []
+    for w in re.sub(r"[^a-z0-9 ]", ' ', t).split():
+        if w in SMALL and out and re.fullmatch('[2-9]0', out[-1]) and SMALL[w] < 10: out[-1] = str(int(out[-1]) + SMALL[w])
+        elif w not in ('dollar', 'dollars'): out.append(str(SMALL.get(w, w)))
+    return out
+def wrong(want, got):      # how many words have to be put right, and out of how many
+    a, b = plain(want), plain(got); d = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        e = [i]
+        for j, y in enumerate(b, 1): e.append(min(d[j] + 1, e[-1] + 1, d[j - 1] + (x != y)))
+        d = e
+    return d[-1], len(a)
+def ok(what, good, more=''): bad.append(what) if not good else 0; print('ok  ' if good else 'BAD ', what, more, flush=True)
+def times(v): v = sorted(v); return f'middle {st.median(v):.2f} s, 9 of 10 within {v[int(len(v) * .9 - .01)]:.2f}, longest {v[-1]:.2f}'
+def alive(pid):
+    try: return open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[0] != 'Z'
+    except OSError: return False
+def recorder(h): return next(int(l.split()[2]) for l in open(h.log) if l.startswith('open'))
+def gone(pid, since, most=3):      # after how many seconds a program was gone, or never
+    while alive(pid):
+        if time.time() - since > most: return 99
+        time.sleep(.005)
+    return time.time() - since
+def whole(name, **k): return Hold(name, **k).play().end()
+def nothing(h): return h.last.get('no') == 'silent' and not any(m.get('heard') for _, m in h.lines), str(h.last if h.last.get('no') != 'silent' else [m['heard'] for _, m in h.lines if m.get('heard')] or '')
+def other(name, *changes):      # ears with other numbers, to see what else would take ten minutes
+    s = open(HERE + '/../bin/ears').read()
+    for old, new in changes: assert s.count(old) == 1, old; s = s.replace(old, new)
+    f = f'{COPIES}/{name}'; open(f, 'w').write(s); os.chmod(f, 0o755); return f
+def hangs(room):      # the shell lives and reads nothing any more, and the key never goes up. The ten minutes are 5 s here, the last way out 9
+    ears = other(f'hangs{room}', ('now - began > 600', 'now - began > 5'), ('signal.alarm(630)', 'signal.alarm(9)')); r, w = os.pipe(); fcntl.fcntl(w, fcntl.F_SETPIPE_SZ, 4096); os.write(w, b' ' * (4096 - room)); log = f'{COPIES}/log{room}'
+    p = subprocess.Popen([ears, NAMES, MODEL], stdin=subprocess.PIPE, stdout=w, stderr=subprocess.DEVNULL, env=around('l90a', log)); start = time.time(); os.close(w)
+    try:
+        while not os.path.exists(log) or 'open' not in open(log).read(): time.sleep(.02)
+        mic = gone(int(open(log).read().split('open ')[1].split()[1]), start, 14)
+        try: p.wait(max(.1, start + 14 - time.time()))
+        except subprocess.TimeoutExpired: return mic, 99
+        return mic, time.time() - start
+    finally: p.kill(); p.wait(); p.stdin.close(); os.close(r)
+
+def wakes():      # a microphone that wakes gives nothing at all for a moment, then the room with its fan: that is no voice, but a voice after it is
+    ears = {'__name__': 'ears'}; s = open(HERE + '/../bin/ears').read(); exec(s[:s.index('\ntry: main()')], ears); level, heard = ears['level'], []; level += [-120.] * 15
+    for i in range(200): level.append(-35 + i % 3); heard.append(ears['voice']())
+    level += [-15.] * 30; return not any(heard) and ears['voice']() == 245
+
+def right(name='clean', n=30, at_once=6):
+    with ThreadPoolExecutor(at_once) as p: all = list(p.map(whole, [f'{name}{i:02}' for i in range(n)]))
+    e = [wrong(WANT[f'{name}{i:02}'], h.said) for i, h in enumerate(all)]; return sum(a == 0 for a, _ in e), 100 * sum(a for a, _ in e) / sum(b for _, b in e), [(WANT[f'{name}{i:02}'], h.said or h.last) for i, h in enumerate(all) if e[i][0]]
+
+def main():
+    print('load', os.getloadavg()[0]); began = time.time()
+    # Alone, one after the other: the time from letting go to the last word. The files end 0.15 s after the last sound, "early" right with it
+    a = [whole(f'clear{i:02}') for i in range(0, 30, 5)]; b = [whole(f'early{i:02}') for i in range(2, 30, 5)]; took = [h.took for h in a + b]
+    ok('from letting go to the last word', st.median(took) <= .4 and sorted(took)[int(len(took) * .9 - .01)] <= .8, f'{times(took)}   (let go 0.15 s after it: {times([h.took for h in a])}; with it: {times([h.took for h in b])})')
+    first = [next(t for t, m in h.lines if m.get('heard')) - h.lines[0][0] - .25 for h in a]; ok('the first word while one speaks', max(first) < 1.2, times(first) + f' after it began; it hears {st.median([h.lines[0][0] - h.began for h in a]):.2f} s after its start')
+
+    pool = ThreadPoolExecutor(20); long, longer = pool.submit(whole, 'l30a'), pool.submit(whole, 'l90b'); many = 'Astrid, Wi-Fi, Bluetooth, Ark, Audacity, Blender, Boxes, Calculator, Calendar, Cheese, Chromium, Clocks, Contacts, Files, Firefox'
+    think = {n: pool.submit(whole, n) for n in 'think60x17 think05x02 think05x06 think05x07 think07x11 think11x17 think11x20 gap10x17 gap25x17 single01'.split()}; stuck = [pool.submit(hangs, room) for room in (0, 200)]
+    still = {n: pool.submit(whole, n) for n in 'zero still fanonly50 fanonly35 fanonly22 hum keys music bumps breath'.split()} | {n + ', with as many names as there can be': pool.submit(whole, n, names=many) for n in ('fanonly35', 'fanonly22', 'breath')}
+    ok('a microphone that wakes: the room after it is no voice', wakes()); n, w, miss = right(); ok('thirty sentences', n >= 26 and w < 8, f'{n} of 30 right, {w:.1f}% of the words wrong')
+    for want, got in miss: print('       ', want, '=>', got)
+
+    h = Hold('clean07'); h.wait(lambda: h.noted('sound')); time.sleep(.1); h.tell('stop'); h.end(); ok('let go after 0.1 s', h.last == {'no': 'silent', 'words': ''} and h.took < .5, f'{h.last} after {h.took:.2f} s')
+    h = Hold('clean07', EARS_MIC='slow'); time.sleep(.1); h.tell('stop'); h.p.wait(5); opened = h.noted('open'); h.end(); ok('the key is up before the microphone is open: it stays closed', h.last == {'no': 'silent', 'words': ''} and not opened, str(h.last))
+    h = Hold('l30a'); h.wait(lambda: len(h.lines) > 2); h.tell('drop'); t = gone(recorder(h), h.told); n = len(h.lines); h.end(); ok('dropped: the microphone is let go, no word more', t < .5 and not h.said and 'no' not in h.last and len(h.lines) <= n + 1, f'after {t:.2f} s')
+    for mic, why in ('muted', 'muted'), ('none', 'microphone'): h = Hold('clean07', EARS_MIC=mic); h.p.wait(5); opened = h.noted('open'); h.end(); ok(f'microphone {mic}', h.last.get('no') == why and not opened, str(h.last))
+    for model, what in ('/nowhere/model.bin', 'the model is not there'), (HERE + '/hold.py', 'the model is broken'): h = Hold('clean07', model=model); h.p.wait(8); h.end(); ok(what, h.last.get('no') == 'failed', str(h.last))
+    for k in 'EARS_GONE', 'EARS_DEAF':
+        h = Hold('l30a', **{k: '4'}); h.end(); ok({'EARS_GONE': 'the microphone is unplugged', 'EARS_DEAF': 'the microphone falls silent for ever'}[k], h.last.get('no') == 'microphone' and 'garden' in h.last['heard'], str(h.last))
+    h = whole('clean07', ears=other('error', ('p.audio_ctx = 512', 'p.audio_ctx = 9999'))); ok('whisper gives an error: it is said, not swallowed', h.last.get('no') == 'failed' and 'whisper says' in h.err, str(h.last))
+    # Nobody must go on listening: the shell gone or stuck, ears itself killed
+    for what, kill in ('the shell is gone', lambda h: h.p.stdin.close()), ('ears is killed', lambda h: h.p.kill()):
+        h = Hold('l30a'); h.wait(lambda: len(h.lines) > 2); pid = recorder(h); t = time.time(); kill(h); t = gone(pid, t); h.p.wait(2); ok(what + ': the microphone is let go', t < 1, f'after {t:.2f} s'); os.unlink(h.log)
+    g, h = Hold('clear24'), Hold('clear09'); g.play(); h.play(); g.end(); h.end(); ok('two at once', 'editor' in g.said and 'download' in h.said, f'{g.said!r}, {h.said!r}')
+    # Where the sound is: in no file, in no socket, closed to other programs, and it leaves no core file
+    h = Hold('l30a'); h.wait(lambda: len(h.lines) > 4); pid = h.p.pid; rec = recorder(h); top = next(l for l in open(f'/proc/{pid}/status') if l.startswith('VmRSS')).split()[1]; ok('its memory is closed to other programs', os.stat(f'/proc/{pid}/mem').st_uid == 0)
+    try: os.close(os.open(f'/proc/{rec}/fd/1', os.O_RDONLY | os.O_NONBLOCK)); ok('nobody can listen along between the recorder and ears', False)
+    except OSError as e: ok('nobody can listen along between the recorder and ears', True, e.strerror)
+    ok('the recorder leaves no picture of its memory either', next(l for l in open(f'/proc/{rec}/limits') if 'core' in l).split()[4:6] == ['0', '0']); ok('it does not stand back behind other work', os.getpriority(os.PRIO_PROCESS, pid) == os.getpriority(os.PRIO_PROCESS, 0))
+    try: links = os.listdir(f'/proc/{pid}/fd'); ok('nobody can look at what it has open', False)
+    except PermissionError: pass
+    k = Hold('l30a'); k.wait(lambda: len(k.lines) > 2); k.p.send_signal(signal.SIGABRT); k.p.wait(5); time.sleep(1); found = subprocess.run(['coredumpctl', 'list', '--no-pager', '-q', str(k.p.pid)], capture_output=True, text=True).stdout; ok('it falls: no picture of its memory on the disk', not found, found[-200:]); os.unlink(k.log)
+    h.tell('drop'); h.end(); print('      memory while it listens', int(top) // 1024, 'MB')
+    h = Hold('clear09'); h.wait(lambda: h.noted('open')); subprocess.run(['prlimit', f'--pid={h.p.pid}', '--fsize=0'], check=True); h.play().end(); ok('it works where no file can be written', 'download' in h.said, repr(h.said))      # a single byte into a file would end it
+
+    h = long.result(); e, n = wrong(WANT['l30a'], h.said); ok('dictation of 22 s', e / n < .08, f'{100 * e / n:.1f}% of {n} words wrong, last word after {h.took:.2f} s'); h = longer.result(); e, n = wrong(WANT['l90b'], h.said); ok('dictation of 66 s', e / n < .08, f'{100 * e / n:.1f}% of {n} words wrong, last word after {h.took:.2f} s')
+    H = {n: f.result() for n, f in think.items()}; e = {n: wrong(WANT[n], h.said) for n, h in H.items()}; far = [f'{n}: {h.said[:80]}' for n, h in H.items() if len(plain(h.said)) > e[n][1] + 2]; a, b = map(sum, zip(*e.values()))
+    ok('who thinks for 5 to 60 s, before or in the middle, says it once', not far and a / b < .15, f'{sum(not x for x, _ in e.values())} of {len(e)} right, {100 * a / b:.1f}% of {b} words wrong, last word after 60 s of thinking {H["think60x17"].took:.2f} s ' + str(far or ''))
+    (m0, e0), (m1, e1) = (f.result() for f in stuck); ok('the shell hangs: the microphone is let go at the limit (here 5 s), ears ends', m0 < 10 and e0 < 10 and m1 < 6.5 and e1 < 10, f'nothing could be said: {m0:.1f} s; stuck while thinking: {m1:.1f} s, ears gone after {e1:.1f} s')
+    for n, f in still.items(): ok('nothing out of ' + n, *nothing(f.result()))
+    print(f'{time.time() - began:.0f} seconds'); sys.exit(f'{len(bad)} BAD: ' + '; '.join(bad) if bad else 0)
+def long():
+    print('load', os.getloadavg()[0]); pool = ThreadPoolExecutor(8)
+    def held(name): h = Hold(name, EARS_AGAIN='1'); h.wait(lambda: h.noted('sound')); time.sleep(300); h.tell('stop'); return h.end()
+    def talks():
+        h = Hold('l300'); start = h.wait(lambda: h.noted('sound')); mb = []
+        while time.time() < start + 300: time.sleep(20); mb.append(int(next(l for l in open(f'/proc/{h.p.pid}/status') if l.startswith('VmRSS')).split()[1]) // 1024)
+        h.tell('stop'); return h.end(), mb
+    t = pool.submit(talks); still = {n: pool.submit(held, n) for n in ('still', 'fanonly35', 'keys', 'breath', 'music', 'bumps')}
+    h, mb = t.result(); e, n = wrong(WANT['l300'], h.said); ok('held for five minutes, 233 s of them spoken', e / n < .08, f'{100 * e / n:.1f}% of {n} words wrong, last word after {h.took:.2f} s, memory {mb[0]} to {mb[-1]} MB')
+    for n, f in still.items(): ok('five minutes of ' + n, *nothing(f.result()))
+    sys.exit(f'{len(bad)} BAD: ' + '; '.join(bad) if bad else 0)
+def used(h): t = open(f'/proc/{h.p.pid}/stat').read().rsplit(')', 1)[1].split(); return (int(t[11]) + int(t[12])) / os.sysconf('SC_CLK_TCK')
+def said(h): return [(t, m['said']) for t, m in h.lines if m.get('said')]
+def free():
+    print('load', os.getloadavg()[0]); pool = ThreadPoolExecutor(20)
+    # A minute in which nobody speaks, while nothing else runs here: what it costs, that no word comes, and that it ends by itself
+    def minute(name): h = Hold(name, EARS_AGAIN='1').free(); start = time.time(); rec = recorder(h); time.sleep(5); a, mb = used(h), rss(h); time.sleep(50); b, more = used(h), rss(h); h.reader.join(20); t = time.time() - start; left = gone(rec, time.time()); return h.end(), (b - a) / 50 * 100, more - mb, t, left
+    def rss(h): return int(next(l for l in open(f'/proc/{h.p.pid}/status') if l.startswith('VmRSS')).split()[1]) / 1024
+    all = {n: pool.submit(minute, n) for n in 'still fanonly35 fanonly22 hum keys bumps breath music'.split()}
+    for n, f in all.items(): h, cpu, mb, t, left = f.result(); ok('a minute of ' + n, not said(h) and h.last == {'no': 'silent', 'words': 'Nobody spoke for a minute', 'heard': ''} and 59 < t < 63 and left < 1 and (cpu < 2 or n not in ('still', 'fanonly35', 'fanonly22')), f'{cpu:.1f}% of one core, {mb:+.0f} MB, over after {t:.0f} s {said(h) or ""}')
+
+    # Sentences one after the other, with one microphone, and not a byte into a file
+    ok('what is over is gone', *forgets()); h = Hold('chain'); start = h.wait(lambda: h.noted('sound')); subprocess.run(['prlimit', f'--pid={h.p.pid}', '--fsize=0'], check=True); h.free(); rec = recorder(h); time.sleep(max(0, start + h.length + 2 - time.time())); h.tell('drop'); t = gone(rec, h.told); h.end(); want = WANT['chain'].split('|'); got = [w for _, w in said(h)]
+    ok('eight sentences, one by one', len(got) == len(want) and sum(not wrong(a, b)[0] for a, b in zip(want, got)) >= len(want) - 1 and t < .5, f'{got}, the microphone is let go {t:.2f} s after "drop"')
+    def one(name): h = Hold(name).free(); start = h.wait(lambda: h.noted('sound')); time.sleep(max(0, start + h.length + 2.5 - time.time())); h.tell('drop'); return h.end(), start
+    name = re.compile(re.search(r'flat\.match\(/(.*?)/i\)', open(HERE + '/../shell/Ears.qml').read())[1], re.I)      # as the shell looks for it
+    N = [f'named{i:02}' for i in range(30) if i != 16]; heard = [' / '.join(w for _, w in said(h)) for h, _ in pool.map(one, N)]; lost = [w for w in heard if not name.match(w)]; ok('her name before a sentence', len(lost) <= 2, f'{len(N) - len(lost)} of {len(N)}, not in {lost}')
+    C = [f'clean{i:02}' for i in range(30)]; all = list(pool.map(one, C)); called = [n for n, (h, _) in zip(C, all) if n != 'clean16' and any(name.match(w) for _, w in said(h))]; ok('and nowhere else, and each is one sentence', not called and all_one(all), str(called))
+    a = list(pool.map(one, [f'over{i}' for i in range(10)])); print('      over music and a film, with her name:', sum(any(name.search(w) for _, w in said(h)) for h, _ in a), 'of 10 heard it')
+
+    # Its other ends. The minute is 4 s here, the last way out 7
+    short = other('short', ('KEEP, STAY = 50, 30, 60', 'KEEP, STAY = 50, 30, 4'), ('signal.alarm(STAY + 15)', 'signal.alarm(STAY + 3)'))
+    h = Hold('l30a', ears=short).free(); rec = recorder(h); t = gone(rec, h.told, 12); h.end(); ok('the shell says nothing any more while somebody speaks', 3.5 < t < 5.5 and h.last['no'] == 'silent' and 'garden' in h.last['heard'], f'after {t:.1f} s {h.last}')
+    r, w = os.pipe(); fcntl.fcntl(w, fcntl.F_SETPIPE_SZ, 4096); log = f'{COPIES}/log'; p = subprocess.Popen([short, NAMES, MODEL], stdin=subprocess.PIPE, stdout=w, stderr=subprocess.DEVNULL, env=around('l90a', log)); start = time.time()
+    while not os.path.exists(log) or 'sound' not in open(log).read(): time.sleep(.02)
+    time.sleep(.3); os.set_blocking(w, False); os.write(w, b' ' * 3000); os.set_blocking(w, True); os.close(w); p.stdin.write(b'{"do":"stay"}\n'); p.stdin.flush(); at = time.time(); mic = gone(int(open(log).read().split('open ')[1].split()[1]), at, 14)
+    try: p.wait(5); ended = True
+    except subprocess.TimeoutExpired: ended = False; p.kill(); p.wait()
+    os.close(r); p.stdin.close(); ok('the shell hangs and reads nothing', mic < 9 and ended, f'the microphone is let go after {mic:.1f} s')
+    for what, kill in ('the shell is gone', lambda h: h.p.stdin.close()), ('ears is killed', lambda h: h.p.kill()):
+        h = Hold('l30a').free(); h.wait(lambda: len(h.lines) > 2); rec = recorder(h); t = time.time(); kill(h); t = gone(rec, t); h.p.wait(2); ok(what, t < 1, f'the microphone is let go after {t:.2f} s'); os.unlink(h.log)
+    for k in 'EARS_GONE', 'EARS_DEAF': h = Hold('l30a', **{k: '4'}).free(); h.end(); ok({'EARS_GONE': 'the microphone is unplugged', 'EARS_DEAF': 'the microphone falls silent for ever'}[k], h.last.get('no') == 'microphone' and 'garden' in h.last['heard'], str(h.last))
+    left = subprocess.run(['pgrep', '-f', HERE + '/stand-in/pw-record'], capture_output=True, text=True).stdout.split(); ok('nothing is left open', not left, str(left)); sys.exit(f'{len(bad)} BAD: ' + '; '.join(bad) if bad else 0)
+def forgets():      # after ten minutes of it
+    ears = {'__name__': 'ears'}; s = open(HERE + '/../bin/ears').read(); exec(s[:s.index('\ntry: main()')], ears); n = 0
+    for _ in range(600): ears['level'] += [-60.] * 50; ears['sound'].extend(b'1' * 50 * 1280); ears['done'].append('x'); ears['forget'](); n = max(n, len(ears['sound']))
+    return n <= 30 * 1280 and len(ears['level']) <= 1530 and not ears['done'], f'{n / 64000:.1f} s of sound are there at most'
+def all_one(all): many = [said(h) for h, _ in all if len(said(h)) != 1]; print('      in more than one part:', many) if many else 0; return not many
+bad = []
+if __name__ == '__main__':
+    COPIES = tempfile.mkdtemp(prefix='ears-')
+    try: long() if 'long' in sys.argv else free() if 'free' in sys.argv else main()
+    finally: shutil.rmtree(COPIES)

@@ -1,0 +1,20 @@
+[Unit]
+Description=What was open comes back after signing in
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+Slice=session.slice
+# It says when the outlines stand. What starts by itself waits for that, but not for ever
+Type=notify
+TimeoutStartSec=20
+# as in /etc/niri/config.kdl, for the programs that it brings back
+Environment=QT_QPA_PLATFORMTHEME=gtk3 QT_GUI_GTK_JSON=/usr/share/astrid/look/qt.json
+ExecStart=/usr/lib/astrid/flares
+# It ends by itself when the window engine does. After a fault it begins again with what still waited
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

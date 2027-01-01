@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""FIELD=ENGINE check-eye   The eye against the real engine, as a hidden screen of 2560x1600 that gives its picture away (tests::boxhost::box_host with a bus and the Intel chip), with stand-ins for the door,
+for root's helper and for Astrid's core under the real bin/pipe. Real windows of foot, real PipeWire of its own, the real chain on the real chip; what comes out is decoded and looked at.
+Nothing of the person's is touched: own home, own bus, own sound system, and of the chips only renderD128. Needs the laptop: foot, bwrap, pipewire, ffmpeg. Half a minute
+PLUGINS=FOLDER  where libgstpipewire.so and libgstva.so are, if they are not installed.   PICTURES=FOLDER  keeps what the guest saw.   EYE=FILE  another eye.py, to see this check fail"""
+import atexit, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+HERE = os.path.dirname(os.path.abspath(__file__)); OS = os.path.dirname(os.path.dirname(HERE)); GST = '/usr/lib/gstreamer-1.0'
+def wait(what, test, seconds=6):
+    stop = time.monotonic() + seconds
+    while not (got := test()):
+        if time.monotonic() > stop: raise AssertionError(what() if callable(what) else what)
+        time.sleep(.01)
+    return got
+
+CORE = '''"""A stand-in for Astrid's core. It plays one run as the real one sends it, and writes down what it is asked"""
+import json, os, threading, time
+T = os.environ["STAGE"]; here = None; stop = threading.Event(); answered = threading.Event(); yes = None; busy = ""
+def running(): return {"pid": 1}
+def emit(name, **d): here.on_event(name, d, 1)
+def run(sid, text, mode):
+    global busy, yes
+    busy = sid; stop.clear(); emit("chat:user", session=sid, text=text)
+    for w in ("Looking", " at", " it."): emit("chat:delta", session=sid, text=w); time.sleep(.03)
+    if "remove" in text and mode == "ask":
+        args = json.dumps({"command": "rm -rf ~/old\\u202e && echo done", "description": "Removes the old films"}); answered.clear(); yes = None
+        emit("chat:tool", session=sid, tool="bash", args=args, id="1"); emit("chat:approve", session=sid, tool="bash", args=args, destructive=True, nonce=7, why="This cannot be undone")
+        while not answered.wait(.02) and not stop.is_set(): pass
+        emit("chat:approve-resolved", session=sid); emit("chat:result" if yes else "chat:denied", session=sid, id="1"); emit("chat:delta", session=sid, text="They are gone." if yes else "I left them.")
+    if "install" in text: emit("chat:tool", session=sid, tool="bash", args='{"command":"os-sys install x"}', id="2"); open(T + "/pending", "w").close(); stop.wait(.6); emit("chat:result", session=sid, id="2")
+    if "long" in text: stop.wait(20)
+    busy = ""; emit("chat:done", session=sid, reason="done")
+class Client:
+    def __init__(self, **_): global here; here = self
+    def close(self): pass
+    def call(self, m, *a, timeout=0): return "x"
+    def send(self, m, a, done):
+        global yes
+        if m != "GetFleet": print(json.dumps([m, *a]), file=open(T + "/calls", "a"))
+        mode = open(T + "/mode").read()
+        if m in ("SendMessage", "SendAlone"): threading.Thread(target=run, args=(a[0], a[1], mode if m == "SendMessage" else a[2])).start()
+        if m == "CancelRun": stop.set()
+        if m == "AnswerApproval" and a[2] == 7: yes = a[1]; answered.set()
+        done(mode if m == "GetMode" else {"runs": []} if m == "GetFleet" else True, None)
+'''
+
+class Stage:
+    """The hidden desktop with its door. Used by the measurements too."""
+    def __init__(s, field, scale='1.5'):
+        s.T = T = tempfile.mkdtemp(prefix='eye-', dir=os.environ.get('STAGES')); s.ran, s.heard, s.guests, s.got, s.eye, s.w, s.acts = [], [], {}, True, None, None, []; atexit.register(s.end); signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+        for d in ('run', 'home/.config/astrid', 'door', 'bin', 'py/astrid', 'plugins'): os.makedirs(f'{T}/{d}', 0o700)
+        s.R = T + '/run'; s.env = {k: v for k, v in os.environ.items() if k in ('USER', 'LOGNAME')} | dict(HOME=T + '/home', PATH=T + '/bin:/usr/bin', LANG='C.UTF-8', STAGE=T, PYTHONPATH=T + '/py', PYTHONDONTWRITEBYTECODE='1',
+            XDG_RUNTIME_DIR=s.R, XDG_CONFIG_HOME=T + '/home/.config', XDG_DATA_HOME=T + '/home/data', XDG_STATE_HOME=T + '/home/state', XDG_CACHE_HOME=T + '/home/cache', DBUS_SESSION_BUS_ADDRESS=f'unix:path={s.R}/bus', DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nowhere',
+            __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/50_mesa.json', GST_PLUGIN_SYSTEM_PATH_1_0=T + '/plugins', GST_REGISTRY_1_0=T + '/parts', RUST_LOG=os.environ.get('RUST_LOG', 'niri=warn'), QS_DISABLE_CRASH_HANDLER='1', **{k: os.environ[k] for k in ('CAST_COST', 'GST_DEBUG') if k in os.environ})
+        for n, at in {'coreelements': GST, 'app': GST, 'pipewire': os.environ.get('PLUGINS', GST), 'va': os.environ.get('PLUGINS', GST)}.items(): os.symlink(f'{at}/libgst{n}.so', f'{T}/plugins/libgst{n}.so')        # as os/install does
+        s.log = open(T + '/log', 'w'); s.write('py/aiohttp.py', 'class ClientSession:\n    def ws_connect(self, **k): pass\n'); s.write('py/astrid/__init__.py', ''); s.write('py/astrid/core.py', CORE); s.write('py/astrid/daemon.py', 'from .core import running'); s.write('py/astrid/client.py', 'from .core import Client'); s.write('mode', 'ask'); s.write('calls', '')
+        for n, what in {'let-go': '', 'halt': '', 'systemd-inhibit': 'exec cat', 'pipe': f'exec python3 {OS}/bin/pipe'}.items(): s.write('bin/' + n, f'#!/bin/sh\n{what}\n', 0o755)
+        s.write('home/.config/astrid/niri.kdl', 'window-rule { match title="^Diary"; block-out-from "screen-capture"; }\n')        # the person's own rule counts too
+        t = re.sub(r'(?ms)^spawn-sh-at-startup [^\n]*|^binds \{.*?^\}', '', open(OS + '/etc/niri/config.kdl').read()).replace('/usr/lib/astrid', T + '/bin').replace('\ndebug {', '\ndebug { dbus-interfaces-in-non-session-instances;'); s.write('niri.kdl', re.sub('(?m)^include .*$', '', t) + open(f'{T}/home/.config/astrid/niri.kdl').read() + f'\noutput "headless-1" {{ scale {scale}; }}\n'); s.write('rules.kdl', t)
+        s.write('bus.conf', f'<busconfig><type>session</type><listen>unix:path={s.R}/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+        s.write('sound.conf', 'context.properties = { core.daemon = true core.name = pipewire-0 support.dbus = false }\ncontext.spa-libs = { support.* = support/libspa-support }\ncontext.modules = [ ' + ' '.join('{ name = libpipewire-module-' + m + ' }' for m in ('protocol-native', 'metadata', 'client-node', 'access', 'link-factory')) + ' ]\n')
+        s.start('dbus-daemon', '--nofork', '--nopidfile', '--config-file', T + '/bus.conf'); s.sound = s.start('pipewire', '-c', T + '/sound.conf'); wait('the bus and the sound system', lambda: os.path.exists(s.R + '/bus') and os.path.exists(s.R + '/pipewire-0'))
+        s.host = s.start(field, '--ignored', '--nocapture', '--exact', 'tests::boxhost::box_host', env=s.env | {'BOX_CONFIG': T + '/niri.kdl', 'BOX_OUT': T + '/out'}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); os.mkdir(T + '/out')
+        l = next(l for l in s.host.stdout if 'ready ' in l).split(); s.env.update(WAYLAND_DISPLAY=l[-2], NIRI_SOCKET=l[-1]); threading.Thread(target=lambda: [s.log.write(l) for l in s.host.stdout], daemon=True).start()
+        threading.Thread(target=s.links, daemon=True).start(); s.door = s.listen('door/door.sock', s.serve); s.root = []; s.listen('root.sock', s.helper); s.listen('niri.sock', s.relay)
+        t = open(os.environ.get('EYE', HERE + '/eye.py')).read()
+        for a, b in {"'/run/astrid/door'": f"'{T}/door'", "'/run/astrid/root.sock'": f"'{T}/root.sock'", "'/usr/lib/astrid/pipe'": f"'{T}/bin/pipe'", "'/etc/niri/config.kdl'": f"'{T}/rules.kdl'"}.items(): assert a in t, a; t = t.replace(a, b)
+        s.write('eye.py', t, 0o755)
+    def write(s, name, text, mode=0o644): open(f'{s.T}/{name}', 'w').write(text); os.chmod(f'{s.T}/{name}', mode)
+    def start(s, *a, **k):
+        chip = ['bwrap', '--dev-bind', '/', '/', '--tmpfs', '/dev/dri', '--dev-bind', '/dev/dri/renderD128', '/dev/dri/renderD128', *(x for p in ('/run/astrid', '/run/astrid-root') if os.path.isdir(p) for x in ('--tmpfs', p)), '--die-with-parent']        # nothing here can open another chip, and this engine cannot call the person's own door
+        s.ran.append(subprocess.Popen([*chip, *a], **({'env': s.env, 'stdout': s.log, 'stderr': s.log, 'stdin': subprocess.DEVNULL} | k))); return s.ran[-1]
+    def end(s):
+        for p in reversed(s.ran): p.poll() is None and p.terminate()
+        for p in s.ran:
+            try: p.wait(3)
+            except subprocess.TimeoutExpired: p.kill()
+        if os.environ.get('KEEP'): print('kept:', s.T)
+        else: shutil.rmtree(s.T, True)
+
+    def links(s):
+        """What the session manager does on a real desktop: joins who asks for a picture with the node that it named."""
+        p = subprocess.Popen(['pw-dump', '-m', '-N'], env=s.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); s.ran.append(p); text, all, done, read = '', {}, set(), json.JSONDecoder()
+        for l in p.stdout:
+            text += l
+            if l.rstrip() != ']': continue
+            for o in json.loads(text): all[o['id']] = o if o.get('info') else all.pop(o['id'], None) and None
+            text = ''; o = [x for x in all.values() if x]; props = lambda x: x['info'].get('props', {}); ports = lambda node, way: next((x['id'] for x in o if x['type'].endswith(':Port') and props(x).get('node.id') == node and x['info'].get('direction') == way), None)
+            for n in o:
+                if n['type'].endswith(':Node') and (to := props(n).get('node.target')) is not None and props(n)['object.serial'] not in done:
+                    a = next((x['id'] for x in o if x['type'].endswith(':Node') and x['id'] == to), None); a, b = a is not None and ports(a, 'output'), ports(n['id'], 'input')
+                    if a and b: done.add(props(n)['object.serial']); subprocess.Popen(['pw-link', str(a), str(b)], env=s.env, stderr=subprocess.DEVNULL)
+
+    # ---- the engine
+    def niri(s, m):
+        with socket.socket(socket.AF_UNIX) as c: c.settimeout(5); c.connect(s.env['NIRI_SOCKET']); c.sendall(json.dumps(m).encode() + b'\n'); return json.loads(c.makefile().readline())['Ok']
+    def do(s, name, /, **a): return s.niri({'Action': {name: a}})
+    def tell(s, words): s.host.stdin.write(words + '\n'); s.host.stdin.flush()
+    def windows(s): return s.niri('Windows')['Windows']
+    def foot(s, id, title, color='204080', script='sleep 1000'):
+        """A window whose color says which one it is. Gives back its number."""
+        was = {w['id'] for w in s.windows()}; s.start('foot', '-c', '/dev/null', '-a', id, '-T', title, '-o', 'locked-title=no', '-o', f'colors-dark.background={color}', '-o', 'main.font=monospace:size=12', 'sh', '-c', script)
+        return wait('a window of foot', lambda: [w['id'] for w in s.windows() if w['id'] not in was])[0]
+
+    # ---- the door: one line at a time as door.py speaks, and what came of it for each guest
+    def listen(s, name, then):
+        c = socket.socket(socket.AF_UNIX); c.bind(f'{s.T}/{name}'); c.listen()
+        def run():
+            while True: threading.Thread(target=then, args=(c.accept()[0],), daemon=True).start()
+        threading.Thread(target=run, daemon=True).start(); return c
+    def serve(s, c):
+        with c, c.makefile('rb') as f:
+            for l in f:
+                m = json.loads(l); t = time.monotonic(); s.heard.append(m)
+                if m.get('do') == 'eye': s.w = c
+                if 'picture' in m:
+                    d = f.read(m['picture']); g = s.guests.setdefault(m['guest'], []); n = int.from_bytes(d[1:9], 'big'); g.append((t, d[0], n, d[9:]))
+                    if s.got: s.say(guest=m['guest'], got=n)
+        s.w = None
+    def say(s, **m): s.w.sendall(json.dumps(m).encode() + b'\n')
+    def opens(s): s.eye = s.start(s.T + '/eye.py', env=s.env | {'NIRI_SOCKET': s.T + '/niri.sock'}); wait('the eye calls the door', lambda: s.w, 10); return s.eye
+    def lines(s, guest, key): return [m[key] for m in s.heard if m.get('guest') == guest and key in m]
+    def says(s, guest, words, seconds=6): wait(lambda: f'{words!r}, but: {s.lines(guest, "says")}', lambda: words in s.lines(guest, 'says'), seconds)
+    def list(s): return next((m for m in reversed(s.heard) if 'list' in m), {'list': []})
+    def helper(s, c): s.root.append(c); [s.heard.append({'root': json.loads(l)}) or c.sendall(b'{"ok":true}\n') for l in c.makefile('rb')]
+
+    def relay(s, c):
+        """Between the eye and the engine: so the check can say that there are new settings, which this hidden engine never reads."""
+        with c, socket.socket(socket.AF_UNIX) as e:
+            try:
+                e.connect(s.env['NIRI_SOCKET']); l = c.makefile('rb').readline(); b'Action' in l and s.acts.append(json.loads(l)); e.sendall(l); f = e.makefile('rb'); c.sendall(f.readline())
+                if b'EventStream' in l: s.events = c; [c.sendall(x) for x in f]
+            except OSError: pass
+    def settings(s, text): s.write('rules.kdl', text); s.events.sendall(b'{"ConfigLoaded":{"failed":false}}\n')
+
+    def decoded(s, guest):
+        """What the page would show: (width, height, bytes in RGB) of the last picture, decoded from the last whole one on, with the colors that the page names too: the stream does not say them."""
+        l = s.guests[guest]; a = max(i for i, x in enumerate(l) if x[1]); p = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'h264', '-i', '-', '-vf', 'scale=in_color_matrix=bt709', '-y', '-update', '1', s.T + '/last.ppm'], input=b''.join(x[3] for x in l[a:]), capture_output=True)
+        assert not p.returncode, p.stderr.decode()[-300:]; d = open(s.T + '/last.ppm', 'rb').read(); _, size, _, rest = d.split(b'\n', 3); w, h = map(int, size.split())
+        if os.environ.get('PICTURES'): open(f"{os.environ['PICTURES']}/{guest}.ppm", 'wb').write(d)
+        return w, h, rest
+def color(p, x, y):
+    w, h, d = p; i = (int(y * h) * w + int(x * w)) * 3; return tuple(d[i:i + 3])
+def near(a, b): return all(abs(x - y) < 6 for x, y in zip(a, bytes.fromhex(b)))
+
+
+def main():
+    began = time.time(); s = Stage(os.environ.get('FIELD') or sys.exit(__doc__))
+    def ok(what): print(f'{time.time() - began:5.1f} s  {what}', flush=True)
+    films = s.foot('org.example.Films', 'secret film', 'a03020', 'while read -r x; do echo $x; done < /dev/tty & while [ ! -e $STAGE/more ]; do sleep .05; done; for i in $(seq 70); do echo line $i; sleep .02; done; sleep 1000')
+    term = s.foot('foot', 'a secret letter', '204080', 'while :; do if [ -e $STAGE/draw ]; then rm $STAGE/draw; echo "a line $(date +%N)"; fi; if [ -e $STAGE/diary ]; then rm $STAGE/diary; printf "\\033]2;Diary of a year\\007"; fi; sleep .05; done')
+    s.foot('foot', 'another secret', '208040'); hidden = [s.foot(*x, 'ff00ff') for x in (('org.keepassxc.KeePassXC', 'secret safe'), ('astrid-sheet', 'Mail, secret inbox'), ('firefox', 'secret page — Mozilla Firefox Private Browsing'), ('foot', 'Diary, secret day'), ('astrid-sheet', 'World'))]
+    s.foot('astrid-sheet', 'secret budget, Documents'); time.sleep(.3)
+    s.opens(); names = lambda: [x['name'] for x in s.list()['list']]
+    wait(lambda: f'the list: {s.list()}', lambda: sorted(names()) == ['Films', 'Sheet', 'Terminal', 'Terminal 2']); assert set(s.list()['list'][0]) == {'id', 'name', 'flare'} and not {x['id'] for x in s.list()['list']} & set(hidden); assert 'private pages' in s.list()['says']
+    ok('the list names programs, no title, and nothing that is private')
+
+    s.say(guest='a', look=term, size=None); a = s.guests.setdefault('a', []); wait('a first picture', lambda: a, 4); assert a[0][1] == 1, 'the first one is no whole one'
+    size = next(w for w in s.windows() if w['id'] == term)['layout']['window_size']; time.sleep(.5); w, h, d = p = s.decoded('a'); real = [round(n * 1.5) & ~1 for n in size]
+    assert abs(w - real[0]) <= 2 and abs(h - real[1]) <= 2, (w, h, size); assert near(color(p, .9, .9), '204080'), color(p, .9, .9); ok(f'one window, {w}x{h}, in its own color')
+    n, k = len(a), len(s.heard); time.sleep(3.2); assert len(a) - n <= 1, f'{len(a) - n} pictures of a window that stands still'; assert s.heard[k:].count({'here': True}) in (3, 4), s.heard[k:]; ok('a still window sends nothing, and a word each second says that it is the window that stands still')
+    s.say(guest='a', look=term, size=[402, 4000]); wait('a small picture', lambda: len(a) > n and a[-1][1]); time.sleep(.3); w2, h2, _ = p = s.decoded('a'); assert w2 <= 402 and abs(w2 / h2 - w / h) < .02 and near(color(p, .9, .9), '204080'), (w2, h2)
+    s.say(guest='a', look=term, size=[8000, 8000]); time.sleep(.5); assert s.decoded('a')[:2] == (w, h), 'larger than the window'; ok(f'as large as the page, {w2}x{h2}, and never larger than the window')
+    n = len(a); s.say(guest='a', look=term, size=[8000, 8000]); wait('a decoder that begins anew gets a whole picture', lambda: len(a) > n and a[-1][1]); ok('asked again: a whole picture though nothing changed')
+    n = len(a); s.say(guest='b', look=term, size=None); b = s.guests.setdefault('b', []); wait('the second guest', lambda: b, 4); time.sleep(.2); assert b[0][1] == 1 and all(not x[1] for x in a[n:]); ok('a second guest begins with a whole picture of its own')
+    s.say(guest='b', gone=True); n = len(b); s.write('draw', ''); n2 = len(a); wait('a change is seen', lambda: len(a) > n2); time.sleep(.2); assert len(b) == n and not a[-1][1], 'who is gone still gets pictures'; ok('who is gone gets nothing more')
+
+    here = next(x for x in s.list()['list'] if x['id'] == term)['flare']; s.do('MoveWindowToWorkspace', window_id=term, reference={'Index': 9}, focus=False); wait('another Flare', lambda: next(w for w in s.windows() if w['id'] == term)['workspace_id'] != next(w for w in s.windows() if w['id'] == films)['workspace_id'])
+    n = len(a); s.write('draw', ''); wait('a window on another Flare goes on', lambda: len(a) > n); assert not s.lines('a', 'state'); ok('a window that moves to another Flare goes on')
+
+    s.say(guest='slow', look=films, size=None); slow = s.guests.setdefault('slow', []); wait('the slow one', lambda: slow, 4); time.sleep(.6); s.got = False; n = len(slow); s.write('more', ''); time.sleep(2); held = len(slow) - n; assert 0 < held < 25, f'{held} pictures without an answer'
+    s.got = True; last = slow[-1][2]; s.say(guest='slow', got=last); wait('the newest one after the answer, though nothing changes any more', lambda: slow[-1][2] > last); wait('the last one comes too', lambda: near(color(s.decoded('slow'), .98, .02), 'a03020')); ok(f'a page that does not answer gets {held} pictures and no queue, then the newest')
+    s.say(guest='slow', gone=True)
+
+    for id in (*hidden, 99999): s.say(guest=f'h{id}', look=id, size=None); s.says(f'h{id}', 'This window is not here any more'); s.say(guest=f'h{id}', gone=True)
+    assert not any(f'h{id}' in s.guests for id in hidden); ok('a private window and one that does not exist say the same')
+    s.say(guest='all', look='all', size=None); wait('everything', lambda: s.guests.get('all'), 4); time.sleep(.5); p = s.decoded('all'); assert p[:2] == (2560, 1600), p[:2]
+    d = p[2]; pink = sum(1 for i in range(0, len(d) - 3, 300) if d[i] > 200 and d[i + 1] < 60 and d[i + 2] > 200); assert not pink, f'{pink} points of a private window'; ok('everything, 2560x1600, and what is private is black')
+    rules = open(s.T + '/rules.kdl').read(); blind = {'list': [], 'says': 'The laptop cannot tell what is private, so it shows nothing', 'blind': True}; s.settings(rules + 'include "/nowhere.kdl"\n'); s.says('all', blind['says']); s.says('a', blind['says']); wait('an empty list', lambda: s.list() == blind); wait('no cast', lambda: not s.niri('Casts')['Casts'])
+    n = {'all': len(s.guests['all']), 'a': len(a)}; s.settings(rules); wait('the list again', lambda: s.list()['list'] and 'blind' not in s.list()); s.say(guest='all', look='all', size=None); s.say(guest='a', look=term, size=None); wait('looking on', lambda: all(len(s.guests[g]) > k for g, k in n.items()), 4); ok('settings that cannot be read: nothing is shown until they can')
+    s.write('diary', ''); s.says('a', 'This window is not here any more'); n = len(a); s.write('draw', ''); time.sleep(.4); assert len(a) == n and 'Diary' not in json.dumps(s.heard, default=str); ok('a window that becomes private ends')
+
+    k = s.foot('xdg-desktop-portal-gtk', 'x', '806020'); wait('it is in the list', lambda: any((x['id'], x['name']) == (k, 'Dialog') for x in s.list()['list'])); s.say(guest='c', look=k, size=None); wait('one more', lambda: s.guests.get('c'), 4); s.do('CloseWindow', id=k); s.says('c', 'This window is not here any more'); assert s.lines('c', 'state') == ['waits']; ok('a window that is closed says so')
+    s.say(guest='c', look=films, size=None); n = len(s.guests['c']); wait('and another one', lambda: len(s.guests['c']) > n, 4); cast = [c for c in s.niri('Casts')['Casts']]; assert len(cast) == 2, cast
+    if 'STOP' in os.environ: s.tell('down 1')        # an engine that ends every shared picture while Escape is held
+    else: [s.do('StopCast', session_id=c['session_id']) for c in cast]
+    s.says('c', 'This picture was ended at the laptop'); s.says('all', 'This picture was ended at the laptop'); s.tell('up 1'); time.sleep(1); assert not s.niri('Casts')['Casts'], 'it asked again by itself'; ok('ended at the laptop: it says so and does not begin again')
+
+    calls = lambda: [json.loads(l) for l in open(s.T + '/calls')]; answers = lambda g: s.lines(g, 'answer')
+    s.say(guest='c', ask='remove the films'); wait('an answer', lambda: False in s.lines('c', 'more'), 10); assert answers('c')[-1] == 'Looking at it.' and [c[0] for c in calls()] == ['SetSessionWorkspace', 'SendAlone'] and calls()[1][3] == 'plan' and not s.lines('c', 'question'), calls(); ok('who may only ask gets an answer and no change')
+    s.say(guest='d', ask='remove the films', work=True); q = wait('a question', lambda: next((x for x in s.lines('d', 'question') if x), None)); assert q['words'].split('\n') == ['Removes the old films', 'This cannot be undone', 'rm -rf ~/old\\u202e && echo done'], q
+    s.say(guest='d', yes='other'); s.say(guest='c', yes=q['id']); time.sleep(.3); assert not [c for c in calls() if c[0] == 'AnswerApproval'], 'a yes to something else counted'
+    s.say(guest='d', yes=q['id']); wait('she goes on', lambda: s.lines('d', 'more')[-1:] == [False]); assert [c for c in calls() if c[0] == 'AnswerApproval'][-1][2:] == [True, 7] and answers('d')[-1] == 'Looking at it.\n\nThey are gone.' and s.lines('d', 'question')[-1] is None, answers('d')[-1]; ok('who may also work is asked, with the exact command, and only that yes counts')
+    s.say(guest='d', ask='remove the films', work=True); wait('a second question', lambda: (s.lines('d', 'question') or [None])[-1]); n = len(s.lines('d', 'question')); s.say(guest='d', no=s.lines('d', 'question')[-1]['id']); wait('no', lambda: answers('d')[-1].endswith('I left them.')); ok('a no is a no')
+    def pending():
+        wait('she runs it', lambda: os.path.exists(s.T + '/pending')); wait('the eye looks at root', lambda: s.root); s.root[-1].sendall(b'{"pending":{"id":"q","title":"secret package"}}\n')
+    s.root.clear(); s.say(guest='d', ask='install it', work=True); pending(); s.says('d', 'This waits at the laptop'); assert 'secret' not in json.dumps([m for m in s.heard if 'guest' in m and 'picture' not in m]), 'a title left'; ok('what needs Super+Y waits at the laptop')
+    wait('done', lambda: s.lines('d', 'more')[-1] is False); s.write('mode', 'auto'); s.say(guest='d', ask='remove the films', work=True); wait('she reads', lambda: any('only reads' in x for x in s.lines('d', 'says'))); wait('done', lambda: calls()[-1][0] == 'SendAlone'); s.write('mode', 'ask'); ok('when she is not set to ask, she changes nothing from here')
+    s.say(guest='d', key=[1, True]); s.says('d', 'This does not exist from outside'); s.say(lost='nDEVICE'); wait('root hears of a lost device', lambda: {'root': {'do': 'propose', 'action': 'let-go', 'args': {'id': 'nDEVICE'}}} in s.heard); ok('keys are refused with a sentence, and a lost device reaches root')
+
+    s.say(guest='c', look=films, size=None); n = len(s.guests['c']); wait('looking again', lambda: len(s.guests['c']) > n, 4); time.sleep(.5); s.say(guest='c', ask='a long one', work=True); wait('she works', lambda: s.lines('c', 'more')[-1:] == [True]); files = [os.readlink(f'/proc/{pid}/fd/{f}') for pid in eyes(s) for f in os.listdir(f'/proc/{pid}/fd') if os.path.exists(f'/proc/{pid}/fd/{f}')]
+    assert {f for f in files if 'dri' in f or 'nvidia' in f} == {'/dev/dri/renderD128'}, files; ok('it holds the Intel chip and no other')
+    s.acts.clear(); s.say(hand=True); wait('the engine is called', lambda: s.acts == [{'Action': {'Field': {'what': 'guest'}}}]); n = len(s.guests['c']); s.write('draw', ''); s.say(guest='c', look=term, size=None); s.say(guest='c', look=films, size=None); wait('and pictures go on', lambda: len(s.guests['c']) > n, 4); ok('the engine is called for a guest that may work, whether it knows that word or not')
+    s.write('run/astrid-locked', 'locked'); wait('locked', lambda: {'locked': True} in s.heard); wait('she stops', lambda: calls()[-1][0] == 'CancelRun'); time.sleep(.3); assert s.niri('Casts')['Casts'], 'the picture ended'; n = len(s.guests['c']); s.say(guest='c', look=films, size=[600, 600]); wait('another size of it', lambda: len(s.guests['c']) > n, 4); s.say(guest='c', ask='x'); s.says('c', 'Astrid does not answer right now'); assert calls()[-1][0] == 'CancelRun', calls()[-1]
+    n = len(s.heard); k = s.foot('foot', 'y', '806020'); wait('a new window is in the list', lambda: any('list' in m and any(x['id'] == k for x in m['list']) for m in s.heard[n:])); s.do('CloseWindow', id=k); s.say(guest='c', gone=True); wait('until the door says that it is over', lambda: not s.niri('Casts')['Casts']); ok('behind the lock only Astrid ends. List and pictures go on as the door wants them')
+    s.say(end=True); s.eye.wait(5); s.w = None; n = len(s.heard); s.opens(); wait('a list', lambda: any('list' in m for m in s.heard[n:])); assert next(m for m in s.heard[n:] if 'list' in m or 'locked' in m) == {'locked': True}, s.heard[n:]; ok('one that begins behind the lock says that it is locked, before any name')
+    s.write('run/astrid-locked', ''); time.sleep(.3); s.say(guest='f', look=films, size=None); wait('a picture', lambda: s.guests.get('f'), 4); ok('and back')
+    s.say(guest='f', ask='a long one'); wait('she works', lambda: s.lines('f', 'more')[-1:] == [True]); s.say(end=True); s.eye.wait(5); assert calls()[-1][0] == 'CancelRun' and s.eye.returncode == 0, s.eye.returncode; wait('no cast is left', lambda: not s.niri('Casts')['Casts']); ok('after the last guest it ends, and she with it')
+    log = lambda: open(s.T + '/log').read(); clean = lambda l: None if not re.search(r'Traceback|CRITICAL|Error:', l) else sys.exit(l[-3000:]); clean(log()); eye = open(s.T + '/eye.py').read(); bad = eye.replace('= 400, 5,', '= 60, 5,').replace('format=NV12', 'format=Y444'); assert bad.count('Y444') == bad.count('= 60, 5,') == 1; s.write('eye.py', bad, 0o755); s.w = None; s.opens(); s.say(guest='y', look=films, size=None); s.says('y', 'The laptop gives no picture of this right now'); s.say(end=True); s.eye.wait(5); s.write('eye.py', eye, 0o755); at = len(log()); ok('when the chip makes no H.264 it says so')
+    s.w = None; n = len(s.heard); s.opens(); wait('its list', lambda: any('list' in m for m in s.heard[n:])); s.say(guest='z', look=films, size=None); wait('a last picture', lambda: s.guests.get('z'), 4); time.sleep(.3); s.sound.terminate(); s.says('z', 'This picture was ended at the laptop'); ok('without PipeWire: it says so')
+    s.w.shutdown(socket.SHUT_RDWR); s.eye.wait(5); ok('when the door hangs up it ends')
+    clean(log()[at:]); print('The eye does what it promises.')
+def eyes(s):
+    out = []
+    for p in filter(str.isdigit, os.listdir('/proc')):
+        try: s.T + '/eye.py' in open(f'/proc/{p}/cmdline').read().split('\0')[1:3] and out.append(int(p))
+        except OSError: pass
+    return out
+if __name__ == '__main__': main()

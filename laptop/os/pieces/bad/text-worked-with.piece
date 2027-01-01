@@ -1,0 +1,5 @@
+# piece 1
+# says a: c.mode is text and 2 is a number: * does not go with them
+root = Card("x", [a])
+c = Source("cpu")
+a = Stat("S", c.mode * 2)

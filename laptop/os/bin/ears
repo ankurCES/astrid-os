@@ -1,0 +1,154 @@
+#!/usr/bin/python3 -I
+"""ears [NAMES] [MODEL]   Listens, and gives words. One process for each time the key is held, or for as long as hands free is on: it listens from its start, and what it heard is gone when it ends.
+The sound is only in the memory of this process. It is in no file, no other program may look into it, and nothing of it is written down if this should crash.
+NAMES: what may be said here and is in no dictionary, "Firefox, Blender". Not sentences: out of silence Whisper would say them.
+
+in    {"do":"stop"}   the key is up: finish             {"do":"drop"}   forget it. The same when the shell is gone
+      {"do":"stay"}   after "on". Hands free: each sentence ends by itself in a pause, its sound is gone, and it listens for the next one. For a minute from now, so a shell that hangs can not keep it going
+out   {"on":true}   now it hears                        {"heard":TEXT,"sure":N}   so far, and how many letters of it will hardly change
+      as the last one of these, hands free after each sentence, "" when it was none: {"said":TEXT}   {"no":"muted|microphone|silent|failed","words":OURS,"heard":TEXT}      heard: what there was until then, never to be sent by itself"""
+import ctypes as C, glob, json, math, os, re, resource, select, signal, socket, subprocess, sys, threading, time
+from ctypes import c_bool as B, c_char_p as S, c_float as F, c_int as I, c_void_p as P
+
+NAMES, MODEL = (sys.argv[1:] + ['', '/usr/share/astrid/ears/ggml-base.en-q5_1.bin'][len(sys.argv) - 1:])[:2]
+FRAME = 320                     # samples in 20 ms, at 16,000 a second
+MOST = 700                      # frames one pass gets at most, 14 s
+THREADS = max(2, min(6, os.cpu_count() // 2))      # with 12 a pass is hardly shorter and costs half as much again
+EVERY = 25                      # frames from one pass to the next while one speaks, 0.5 s
+BEFORE, AFTER, GAP = 12, 25, 150      # frames that stay before and after speech where a silence is cut out, and from what length on it is. With 75, music became "and and and"
+PAUSE, KEEP, STAY = 50, 30, 60      # hands free: frames without a voice that end a sentence, how many of them stay as the next word may have begun in them, and seconds until it ends by itself
+REST = 8                        # a last sound fades away: only what is this far from the end of a pass was heard whole
+
+def out(**m): print(json.dumps(m), flush=True)
+def end(**m):
+    if recorder: recorder.kill()
+    try: out(**m) if m else None
+    except OSError: pass
+    os._exit(0)
+def failed(why, words='Speech does not work right now'): print(why, file=sys.stderr); end(no='failed', words=words, heard=text())
+def text(): return ' '.join(done + before)
+def sentence(): t = text().rstrip(','); return t[:-1] if t[-1:] == '.' and not re.search(r'[.!?] ', t) else t      # "Firefox." is no name of a program
+
+# ---- whisper: the library itself, in this process. So there is no port, no file and no second copy of the sound, and a pass can be broken off
+class Params(C.Structure):      # whisper_full_params in whisper.h. open_whisper() looks whether it still fits
+    _fields_ = [(n, t) for t, names in ((I, 'strategy n_threads n_max_text_ctx offset_ms duration_ms'), (B, 'translate no_context no_timestamps single_segment print_special print_progress print_realtime print_timestamps token_timestamps'),
+        (F, 'thold_pt thold_ptsum'), (I, 'max_len'), (B, 'split_on_word'), (I, 'max_tokens'), (B, 'debug_mode'), (I, 'audio_ctx'), (B, 'tdrz_enable'), (S, 'suppress_regex initial_prompt'), (B, 'carry_initial_prompt'), (P, 'prompt_tokens'), (I, 'prompt_n_tokens'),
+        (S, 'language'), (B, 'detect_language suppress_blank suppress_nst'), (F, 'temperature max_initial_ts length_penalty temperature_inc entropy_thold logprob_thold no_speech_thold'), (I, 'best_of beam_size'), (F, 'patience'),
+        (P, 'on_segment on_segment_ on_progress on_progress_ on_encoder on_encoder_ abort_callback abort_data on_logits on_logits_ grammar_rules n_grammar_rules i_start_rule'), (F, 'grammar_penalty'), (B, 'vad'), (S, 'vad_model_path'),
+        (F, 'vad_threshold'), (I, 'vad_speech vad_silence'), (F, 'vad_longest'), (I, 'vad_pad'), (F, 'vad_overlap'), (C.c_char * 64, 'later')) for n in names.split()]      # later: what a newer whisper adds at the end comes along as it is
+
+libc = C.CDLL(None); halt = C.create_string_buffer(2)      # what is in halt breaks a pass off
+hush = C.CFUNCTYPE(None, I, S, P)(lambda *a: None)
+def open_whisper():
+    global W, mind, p
+    os.environ['GGML_NO_BACKTRACE'] = '1'      # or it calls the debugger when it falls
+    W, g = C.CDLL('libwhisper.so.1'), C.CDLL('libggml.so'); W.whisper_log_set(hush, None)
+    # Only the part for this processor. "All" would also open the graphics cards, and wake one that sleeps
+    g.ggml_backend_load.argtypes = [S]; g.ggml_backend_load.restype = W.whisper_init_from_file.restype = P; W.whisper_init_from_file.argtypes = [S]
+    cpu = max(glob.glob('/usr/lib/ggml/libggml-cpu-*.so'), key=lambda f: C.CDLL(f).ggml_backend_score()); g.ggml_backend_load(cpu.encode())
+    W.whisper_full_default_params_by_ref.restype = C.POINTER(Params); W.whisper_full.argtypes = [P, Params, P, I]
+    W.whisper_full_n_segments.argtypes = [P]; W.whisper_full_get_segment_text.argtypes = [P, I]; W.whisper_full_get_segment_text.restype = S
+    p = W.whisper_full_default_params_by_ref(0).contents
+    if [round(x, 2) for x in (p.no_context, p.print_progress, p.print_timestamps, p.thold_pt, p.entropy_thold, p.logprob_thold, p.no_speech_thold, p.grammar_penalty, p.vad_threshold, p.vad_pad, p.vad_overlap)] != [1, 1, 1, .01, 2.4, -1, .6, 100, .5, 30, .1] or p.language != b'en': raise OSError('whisper has changed: compare Params with whisper.h')
+    mind = W.whisper_init_from_file(MODEL.encode())
+    if not mind: raise OSError(MODEL + ' can not be read')
+    p.n_threads, p.no_context, p.no_timestamps, p.single_segment, p.print_progress, p.temperature_inc = THREADS, True, True, True, False, 0
+    # Asked before each step of a pass. The length of the text in halt is the answer: 0 goes on. A function of Python would have all threads wait for each other
+    p.abort_callback, p.abort_data = C.cast(libc.strlen, P), C.cast(halt, P)
+
+def words(a, b):      # the frames a to b as words, without the seconds in which nobody speaks: next to them it says a sentence again and again
+    if not (f := loud(a, b)): return []
+    drop = {i for y, z in zip([a - AFTER] + [y for _, y in f], [x for x, _ in f] + [b + BEFORE]) if z - y >= GAP for i in range(y + AFTER, z - BEFORE)}; f = [i for i in range(a, b) if i not in drop]; n = len(f) * FRAME
+    s = b''.join(sound[(i - base) * FRAME * 4:(i - base + 1) * FRAME * 4] for i in f); p.max_tokens = 16 + len(f) // 6      # it can fall into saying one word for ever
+    p.initial_prompt = ' '.join([NAMES + '.'] * bool(NAMES) + done[-40:]).encode()      # without the full stop, and with a blank at the end, it leaves out first words
+    p.audio_ctx = 512 if len(f) <= 480 else 768      # how far it hears, 10 or 15 s. Its full 30 s take two and three times as long and are no better
+    if bad := W.whisper_full(mind, p, (F * n).from_buffer_copy(s), n):
+        if halt.value: return []      # broken off
+        raise OSError(f'whisper says {bad}')
+    t = b''.join(W.whisper_full_get_segment_text(mind, i) for i in range(W.whisper_full_n_segments(mind))).decode(errors='replace')
+    t = re.sub(r'\[[^\]]*\]?|\([^)]*\)?|\*[^*]*\*?|♪|\bshh+\b', ' ', t, flags=re.I)      # "[Music]", "(keyboard clicking)": what is no speech it puts in brackets, and breath is "Shh"
+    if 3 * len(t) > len(f): t = re.sub(r'\b([^\W\d].*?)(?:\W+\1\b){2,}', r'\1', t, flags=re.I)      # more than one says in that time: what comes three times was said once
+    return t.split() if re.search(r'\w', t) else []
+
+# ---- what was heard. Frames are counted from the start. The sound of those before `base` is words already, and thrown away
+sound, level, base, done, before, seen, thinking, recorder = bytearray(), [], 0, [], [], 0, None, None
+
+def room(): l = sorted(v for v in level[-1500:] if v > -100) or [0]; return max(l[len(l) // 10] + 8, -60)      # what is louder than this is not the room. A microphone that wakes gives nothing at all first: that is no room
+def loud(a, b):      # where one speaks: louder than the room for 80 ms at a stretch, which the click of a key is not, and for 0.2 s in all
+    r = room(); f = [(a + m.start(), a + m.end()) for m in re.finditer('x{4,}', ''.join('x' if v > r else ' ' for v in level[a:b]))]; return f if sum(y - x for x, y in f) >= 10 else []
+def voice(): f = loud(base, len(level)); return f[-1][1] if f else 0      # where the last voice ends, 0 if there is none
+def cut(to, last):      # where to cut what is long, 0 if not yet: in the quietest 0.24 s, once that is a pause, or at the latest when it gets too much for one pass
+    if to - base <= (MOST if last else 400): return 0
+    at = min(range(base + 200, min(to, base + MOST) - 40), key=lambda i: sum(level[i:i + 12])); return at + 6 if to - base > MOST or max(level[at:at + 12]) < room() else 0
+def forget():      # what is over, but not the last 30 s of loudness, by which a voice is told from the room
+    global base, seen, done, before
+    n = len(level) - KEEP; del sound[:(n - base) * FRAME * 4]; old = max(0, n - 1500); del level[:old]; base = seen = n - old; done, before = [], []
+def think(to, last=False):
+    global base, done, before
+    while at := cut(to, last):      # settled, so that what is left stays short, however long the key is held
+        w = words(base, at)
+        if halt.value: return
+        n = (at - base) * FRAME * 4; done += w; before = []; base = at; del sound[:n]
+    w = words(base, to)
+    if halt.value: return
+    same, key = 0, lambda t: re.sub(r'\W', '', t.lower())
+    while same < min(len(w), len(before)) and key(w[same]) == key(before[same]): same += 1
+    before = w
+    if (w or done) and not last: out(heard=text(), sure=len(' '.join(done + w[:same])))
+def thinks(to):
+    try: think(to)
+    except Exception as e: failed(repr(e))
+
+def main():
+    global recorder, seen, thinking
+    signal.alarm(630)      # whatever hangs, also the shell: nobody listens longer than this
+    libc.prctl(4, 0)       # nobody looks into this process, and it leaves no picture of its memory when it falls
+    if gone := [f for f in (MODEL, '/usr/lib/libwhisper.so.1') if not os.path.exists(f)]: failed(gone[0] + ' is not there', 'Speech is not set up on this computer')
+    mic = subprocess.run(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@'], capture_output=True, text=True, timeout=3).stdout
+    if 'MUTED' in mic: end(no='muted', words='The microphone is muted')
+    if 'Volume' not in mic: end(no='microphone', words='There is no microphone')
+    if select.select([0], [], [], 0)[0]: end(no='silent', words='')      # the key is up already: then no microphone
+    began = fresh = time.monotonic(); stay = 0; hear, theirs = socket.socketpair()      # no pipe: others could read that along through /proc
+    recorder = subprocess.Popen(['pw-record', '--raw', '--format=f32', '--rate=16000', '--channels=1', '--latency=20ms', '-P', '{ application.name = "Astrid" }', '-'], stdin=subprocess.DEVNULL, stdout=theirs,
+        preexec_fn=lambda: (libc.prctl(1, signal.SIGKILL), resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))); theirs.close()      # it ends with this process, however that ends, and leaves no picture of its memory either
+    open_whisper()
+    poll, rest, up, closing = select.poll(), b'', 0, 0; poll.register(0, select.POLLIN); poll.register(hear, select.POLLIN)
+    while True:
+        for fd, _ in poll.poll(100):
+            data = os.read(fd, 1 << 16)
+            if fd == 0:
+                if not data or b'"drop"' in data: end()
+                if b'"stop"' in data: up = up or time.monotonic()
+                if b'"stay"' in data: stay = time.monotonic(); signal.alarm(STAY + 15)
+            elif data:
+                if not level and not rest: out(on=True)
+                fresh = time.monotonic(); rest += data
+                while len(rest) >= FRAME * 4: f, rest = rest[:FRAME * 4], rest[FRAME * 4:]; sound.extend(f); f = memoryview(f).cast('f').tolist(); level.append(10 * math.log10(math.sumprod(f, f) / FRAME + 1e-12))
+            elif up: return finish()
+            else: finish('microphone', 'The microphone is gone')
+        now, at, last = time.monotonic(), len(level), voice(); idle = not (thinking and thinking.is_alive())
+        if closing: now - closing < .5 or recorder.kill()
+        elif up:
+            if at - last >= 6 or now - up > .25: closing = now; recorder.send_signal(signal.SIGINT)      # with the last sound still on the lips it hears a moment more
+        elif now - fresh > (1 if level else 4): recorder.kill()
+        elif stay and now - stay > STAY: finish('silent', 'Nobody spoke for a minute')
+        elif not stay and now - began > 600: finish('failed', 'That was longer than ten minutes')
+        elif idle and last > seen and (at - last >= REST or at - seen >= EVERY + REST): seen = at - REST; thinking = threading.Thread(target=thinks, args=(at,), daemon=True); thinking.start()      # in a pause at once: it may be the end
+        elif stay and idle and at - max(last, base) >= PAUSE:
+            if last or done or before: out(said=sentence())
+            forget()
+
+def finish(why='', words=''):
+    recorder.kill()      # first of all: nothing is heard while this waits and thinks
+    last = voice()
+    if last > seen: halt.value = b'x'      # this pass did not hear the end
+    if thinking: thinking.join()
+    halt.value = b''
+    if last > seen: think(len(level), True)
+    if why: end(no=why, words=words, heard=text())
+    if t := sentence(): end(said=t)
+    # A tap is no attempt to speak
+    end(no='silent', words='' if len(level) < 50 else 'The microphone gives no sound at all. Is it switched off on the computer itself?' if max(level) < -119 else 'Nothing was heard')
+
+try: main()
+except Exception as e: failed(repr(e))
