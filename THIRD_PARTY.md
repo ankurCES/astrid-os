@@ -13,6 +13,7 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 | stb_image | `os/src/stb_image.h` | Sean Barrett and others | Public domain or MIT |
 | The laptop's window engine: our changes to [niri](https://github.com/niri-wm/niri) 26.12 | `laptop/field/` | Ivan Molodetskikh and the other authors of niri, Astrid contributors | GPL-3.0-or-later, `laptop/field/LICENSE` |
 | The way the piece language is parsed and changed | `laptop/os/shell/language.js` | From [FreeHand](https://github.com/microsoft/FreeHand), `canvas.js`, rewritten. MIT License, Copyright (c) Microsoft Corporation. The language is a small part of [OpenUI Lang](https://github.com/thesysdev/openui), MIT | MIT, the text stands below |
+| The way the wallpaper describes a thing and picks the letter for its light | `laptop/os/wallpaper/` | Carried over from [gen-ascii-game](https://github.com/ankurCES/gen-ascii-game), rewritten. MIT License, Copyright (c) 2026-2027 ankurCES and the Astrid contributors | MIT |
 | Kinesis | `deck/band/kinesis/` | [callbacked](https://github.com/callbacked/kinesis) and contributors | MIT, `deck/band/kinesis/LICENSE` |
 | Schibsted Grotesk | `deck/fonts`, `vela-rs/vela-gfx/fontsrc`, `cardputer/assets` | Schibsted | SIL Open Font License 1.1 |
 | JetBrains Mono | `deck/fonts`, `vela-rs/vela-gfx` | JetBrains | SIL Open Font License 1.1 |
@@ -22,7 +23,7 @@ The project's own code is under the [MIT licence](LICENSE). The parts below keep
 
 The hand control was built after reading [air-gestures](https://github.com/896kb/air-gestures). How a phone and a car talk was learned from [aasdk](https://github.com/f1xpl/aasdk) and other public descriptions of the protocol. No code, keys or certificates were taken from them.
 
-The notice of FreeHand, for `laptop/os/shell/language.js`:
+The notice of FreeHand, for `laptop/os/shell/language.js`. The one of gen-ascii-game, for `laptop/os/wallpaper/`, is the same with "Copyright (c) 2026-2027 ankurCES and the Astrid contributors":
 
 ```
 MIT License
@@ -120,6 +121,14 @@ Astrid OS for laptops is put together by `laptop/iso` from [Arch Linux](https://
 | --- | --- |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [ggml](https://github.com/ggml-org/ggml), from Arch | MIT |
 | Whisper "base.en" speech model (OpenAI), as `ggml-base.en-q5_1.bin` from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | MIT, Copyright (c) 2022 OpenAI |
+
+For the face that opens the lock. The two networks are not in the repository:
+
+| Part | Licence |
+| --- | --- |
+| [YuNet](https://huggingface.co/opencv/face_detection_yunet), finds a face, as `face_detection_yunet_2023mar.onnx` | MIT |
+| [SFace](https://huggingface.co/opencv/face_recognition_sface), tells faces apart, as `face_recognition_sface_2021dec.onnx` | Apache-2.0 |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime), runs both, from Arch | MIT |
 
 For the sheets of the laptop (mail, files, notes, code) and what stands beside them, from Arch:
 

@@ -1,0 +1,2 @@
+# The infrared camera that is built in belongs to the service that knows the person's face, and to nobody else: no program of the person sees it. After 70-uaccess and before 73-seat-late, which would hand it out
+SUBSYSTEM=="video4linux", KERNEL=="video*", ATTR{name}=="* IR *|*nfrared*", ATTRS{removable}=="fixed", TAG-="uaccess", OWNER:="root", GROUP:="astrid-face", MODE:="0660", TAG+="systemd", ENV{SYSTEMD_WANTS}+="astrid-face.socket", RUN+="/usr/bin/setfacl -b $devnode"

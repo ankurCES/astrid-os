@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""The wallpaper. Anywhere, in twenty seconds: every thing from eight seeds (SEEDS=100 for more), what a description may hold, and the command in a home that is thrown away.
+With FIELD, the engine without a screen, also whether it is drawn, moves, changes, and leaves the ground plain when it is off: FIELD=… PICTURES=… check-wallpaper"""
+import json, os, pathlib, random, re, shutil, signal, struct, subprocess, sys, tempfile, time, zlib
+from concurrent.futures import ProcessPoolExecutor
+HERE = pathlib.Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); sys.dont_write_bytecode = True; import forms, things
+ALL = things.THINGS | things.INVENTED; bad = []; N = int(os.environ.get('SEEDS', 8)); T = tempfile.mkdtemp(prefix='wp-', dir='/tmp')
+def ok(good, what): print('ok   ' if good else 'WRONG', what); good or bad.append(what)
+def one(q):
+    n, s = q
+    try: png, m = forms.points(ALL[n](random.Random(s)))
+    except Exception as e: return f'{n} {s}: {e!r}'
+    i = png.index(b'IDAT'); raw = zlib.decompress(png[i + 4:i + 4 + struct.unpack('>I', png[i - 4:i])[0]]); rows = (m['count'] + 399) // 400; flat = b''.join(raw[k * 6001 + 1:(k + 1) * 6001] for k in range(rows)); at = [struct.unpack_from('>3H', flat, k * 15) for k in range(0, m['count'], 50)]; xyz = [[v / 16384 - 2 for v in p] for p in at]
+    if not 15000 < m['count'] <= forms.MOST or len(m['moves']) > 4 or len(raw) != rows * 6001: return f'{n} {s}: {m["count"]} points, {len(m["moves"])} moves'
+    if not max(p[1] for p in xyz) > .5 or max(abs(v) for p in xyz for v in p) > 1.7: return f'{n} {s}: does not fit'
+    if max(flat[k * 15 + 12] // 4 for k in range(0, m['count'], 7)) > len(m['moves']): return f'{n} {s}: a part that moves with nothing'
+EXAMPLE = json.loads(re.search(r"<<'X'\n(.*?)\nX", (HERE / '../skills/wallpaper/SKILL.md').read_text(), re.S)[1])
+def refused(o):
+    try: forms.checked(o)
+    except ValueError: return True
+BALL = ['ball', '#ffffff']; wrong = {'a word': 'x', 'a list': [], 'no parts': {'name': 'A'}, 'none': {'name': 'A', 'parts': []}, 'too many': {'name': 'A', 'parts': [BALL] * 301}, 'a name with a path': {'name': '../a', 'parts': [BALL]}, 'a name with a dot': {'name': 'a.b', 'parts': [BALL]}, 'a long name': {'name': 'a' * 41, 'parts': [BALL]},
+    'another shape': {'name': 'A', 'parts': [['cube', '#ffffff']]}, 'a color by name': {'name': 'A', 'parts': [['ball', 'red']]}, 'endless': {'name': 'A', 'parts': [['ball', '#ffffff', [0, float('inf'), 0]]]}, 'no number': {'name': 'A', 'parts': [['ball', '#ffffff', [0, float('nan'), 0]]]}, 'true for a number': {'name': 'A', 'parts': [['ball', '#ffffff', [0, True, 0]]]}, 'far away': {'name': 'A', 'parts': [['ball', '#ffffff', [0, 99, 0]]]},
+    'a move that is not there': {'name': 'A', 'parts': [BALL + [[0, 0, 0], [1, 1, 1], [0, 0, 0], {'move': 1}]]}, 'five moves': {'name': 'A', 'parts': [BALL], 'moves': [{'axis': [0, 1, 0]}] * 5}, 'a move without an axis': {'name': 'A', 'parts': [BALL], 'moves': [{}]}, 'a word nobody knows': {'name': 'A', 'parts': [BALL], 'run': 'ls'}, 'another in a part': {'name': 'A', 'parts': [BALL + [[0, 0, 0], [1, 1, 1], [0, 0, 0], {'path': [[0, 0, 0], [1, 1, 1]]}]]}, 'a path of one': {'name': 'A', 'parts': [['tube', '#ffffff', [0, 0, 0], [1, 1, 1], [0, 0, 0], {'path': [[0, 0, 0]]}]]}}
+
+def command():
+    e = {'PATH': T + '/bin:' + os.environ['PATH'], 'HOME': T, 'XDG_CONFIG_HOME': T + '/c', 'XDG_RUNTIME_DIR': T + '/r'}; os.makedirs(T + '/bin'); open(T + '/bin/systemctl', 'w').write(f'#!/bin/sh\necho "$*" >> {T}/did\n'); os.chmod(T + '/bin/systemctl', 0o755); os.makedirs(T + '/r')
+    def w(*a, text=None): return subprocess.run([sys.executable, '-I', str(HERE / '../bin/wallpaper'), *a], env=e, capture_output=True, text=True, input=text)
+    now = lambda: json.load(open(T + '/r/astrid/wallpaper.json')); was = [json.loads(w('draw').stdout)['name'] for _ in range(8)]; ok(all(n not in was[max(0, i - 6):i] for i, n in enumerate(was)), 'one after the other, and none comes back soon: ' + ', '.join(was)); ok(len([f for f in os.listdir(T + '/r/astrid') if f.endswith('.png')]) == 2, 'only the last two pictures are kept')
+    n = now(); w('keep'); w('draw'); ok((now()['name'], now()['seed']) == (n['name'], n['seed']), 'the one that shall stay stays, the very same'); w('cherry tree'); w('draw'); ok(now()['name'] == 'Cherry tree', 'by its name'); ok(w('Nonsense').returncode and 'There is no' in w('Nonsense').stderr, 'a name that is not there')
+    r = w('make', '-', text=json.dumps(EXAMPLE)); w('draw'); ok(not r.returncode and 'hangs there now' in r.stdout and now()['name'] == 'Lighthouse' and 'Lighthouse' in now()['all'], 'the example of the skill is made and hangs there'); ok(json.loads(w('text', 'Lighthouse').stdout) == EXAMPLE, 'and comes back as it was written')
+    for t in '{', '[' * 9000, json.dumps({'name': 'Cello', 'parts': [BALL]}), json.dumps({'name': 'B', 'parts': [['cube', '#ffffff']]}): r = w('make', '-', text=t); ok(r.returncode == 1 and 'Not good' in r.stderr and 'Traceback' not in r.stderr, 'refused in words: ' + r.stderr.strip()[:80])
+    open(T + '/c/astrid/wallpapers/Lighthouse.json', 'w').write('{"name": 1}'); r = w('draw'); ok(not r.returncode and now()['name'] != 'Lighthouse', 'one of their own that was broken later: another one hangs there'); w('forget', 'Lighthouse'); ok('Lighthouse' not in w().stdout and w('forget', 'Cello').returncode, 'theirs can go, ours can not')
+    w('next'); ok(json.load(open(T + '/c/astrid/wallpaper.json'))['stay'] is None, 'next: they take turns again'); ok(not w('wanted').returncode, 'it is wanted'); w('off'); ok(w('wanted').returncode == 1 and not os.path.exists(T + '/r/astrid/wallpaper.json') and open(T + '/did').read().split('\n')[-2].startswith('--user stop'), 'off: the lock has none either'); os.makedirs(T + '/c/astrid', exist_ok=True); open(T + '/c/astrid/theme', 'w').write('dark glass\n'); ok(not w('wanted').returncode, 'glass wants its light also then'); os.unlink(T + '/c/astrid/theme'); w('on'); ok(not w('wanted').returncode, 'on')
+
+def drawn():
+    """On the engine, with the lines of our own settings that matter here"""
+    R = T + '/run'; os.makedirs(R, 0o700); ran = []; kdl = (HERE / '../etc/niri/config.kdl').read_text(); mine = re.findall(r'(?m)^(?:layer-rule \{ match namespace="\^astrid-wallpaper.*|overview .*)$', kdl); ok(len(mine) == 2, 'the lines for it in config.kdl')
+    open(T + '/field.kdl', 'w').write('output "headless-1" { scale 1.5; }\nhotkey-overlay { skip-at-startup; }\nlayout { background-color "transparent"; }\n' + '\n'.join(mine)); env = {k: v for k, v in os.environ.items() if k in ('USER', 'LOGNAME')} | dict(HOME=T + '/home', PATH='/usr/bin', XDG_RUNTIME_DIR=R, XDG_CONFIG_HOME=T + '/conf', LANG='C.UTF-8', QS_DISABLE_CRASH_HANDLER='1', ASTRID_WALLPAPER=str(HERE / '../bin/wallpaper'), __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/50_mesa.json')
+    intel = [n for n in os.listdir('/dev/dri') if n.startswith(('card', 'renderD')) and open(f'/sys/class/drm/{n}/device/vendor').read().strip() == '0x8086']; log = open(T + '/log', 'w')
+    try:
+        e = subprocess.Popen(['bwrap', '--dev-bind', '/', '/', '--tmpfs', '/dev/dri', *(x for n in intel for x in ('--dev-bind', '/dev/dri/' + n, '/dev/dri/' + n)), '--die-with-parent', os.environ['FIELD'], 'box_host', '--ignored', '--nocapture', '--test-threads', '1'], env=env | {'BOX_CONFIG': T + '/field.kdl'}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True); ran.append(e)
+        for line in e.stdout:
+            if 'wayland-' in line: break
+        env['WAYLAND_DISPLAY'] = [f for f in os.listdir(R) if f.startswith('wayland-') and not f.endswith(('.lock', '-restricted'))][0]
+        def put(**k): os.makedirs(T + '/conf/astrid', exist_ok=True); open(T + '/conf/astrid/new', 'w').write(json.dumps(k)); os.replace(T + '/conf/astrid/new', T + '/conf/astrid/wallpaper.json')
+        def see(name): subprocess.run(['grim', '-t', 'ppm', T + '/p.ppm'], env=env); raw = open(T + '/p.ppm', 'rb').read(); os.environ.get('PICTURES') and subprocess.run(['grim', '-l', '1', os.environ['PICTURES'] + f'/{name}.png'], env=env); return raw[-2560 * 1596 * 3:]        # without the first rows, which at 1.5 are half above the screen
+        def view(): p = subprocess.Popen(['quickshell', '-n', '--no-color', '-p', str(HERE / 'wallpaper.qml')], env=env, stdout=log, stderr=log); ran.append(p); return p
+        colors = lambda raw: len({raw[i:i + 3] for i in range(0, len(raw) - 3, 3 * 7)})
+        put(stay={'name': 'Cherry tree', 'seed': 3}, n=1); v = view(); time.sleep(6); a = see('1-tree'); time.sleep(.5); b = see('2-tree'); ok(colors(a) > 200, f'it is drawn: {colors(a)} colors'); ok(a != b, 'it moves'); ok(max(a) < 190, f'and is faint: the brightest is {max(a)} of 255')
+        put(stay={'name': 'Cello', 'seed': 3}, n=2); time.sleep(3.2); c = see('3-goes'); time.sleep(4); d = see('4-cello'); ok(json.load(open(R + '/astrid/wallpaper.json'))['name'] == 'Cello' and colors(d) > 200 and len({a, b, c, d}) == 4, 'another one takes its place')
+        open(T + '/conf/astrid/theme', 'w').write('light\n'); time.sleep(1); x = see('5-day'); ok(x[:3] == bytes.fromhex('e6e9ef') and min(x) > 90, f'by day on a light ground, faint too: the darkest is {min(x)}')
+        open(T + '/conf/astrid/theme', 'w').write('light glass\n'); time.sleep(2.2); x = see('5-glass'); ok(x[:3] != bytes.fromhex('e6e9ef') and colors(x) > 2000 and min(x) > 90, f'of glass there is light behind it by day: {colors(x)} colors, the darkest is {min(x)}'); open(T + '/conf/astrid/theme', 'w').write('dark glass\n'); time.sleep(2.2); x = see('5-glass-night'); ok(colors(x) > 1000 and max(x) < 200, f'and by night: {colors(x)} colors, the brightest is {max(x)}')
+        put(on=False, n=2); time.sleep(2.2); x = see('5-glass-alone'); ok(colors(x) > 500 and max(x) < 100, f'also where nothing hangs: {colors(x)} colors, the brightest is {max(x)}'); time.sleep(.5); ok(x == see('5-glass-alone'), 'and that stands still'); put(stay={'name': 'Cello', 'seed': 3}, n=3, on=True); time.sleep(6); ok(colors(see('5-again')) > colors(x), 'the thing comes back')
+        open(R + '/astrid-locked', 'w').write('locked'); time.sleep(1); x = see('6-locked'); time.sleep(.6); ok(x == see('7-locked'), 'it stands still behind the lock')
+        v.terminate(); v.wait(3); time.sleep(.5); x = see('8-off'); ok(colors(x) == 1, 'without it the ground is plain'); said = [l for l in open(T + '/log') if re.search(r'WARN|ERROR', l) and 'built against Qt' not in l]; ok(not said, 'nothing in its log ' + ''.join(said)[:300])
+    finally:
+        for p in reversed(ran): p.terminate()
+        for p in ran:
+            try: p.wait(4)
+            except subprocess.TimeoutExpired: p.kill()
+if __name__ == '__main__':
+    try:
+        with ProcessPoolExecutor(6) as p: r = list(filter(None, p.map(one, [(n, s) for n in ALL for s in range(N)], chunksize=5)))
+        ok(not r, f'{len(ALL)} kinds, {N} of each: {"; ".join(r[:5])}'); ok(all(refused(o) for o in wrong.values()), 'what a description may not hold: ' + ', '.join(k for k, o in wrong.items() if not refused(o))); c = forms.made(random.Random(1), forms.checked(EXAMPLE)); ok(len(c.moves) == 1 and len(c.all) > 15000, 'the example of the skill'); command()
+        if os.environ.get('FIELD'): drawn()
+    finally: shutil.rmtree(T, ignore_errors=True)
+    print(f'{len(bad)} wrong' if bad else 'wallpaper: everything is right'); sys.exit(bool(bad))

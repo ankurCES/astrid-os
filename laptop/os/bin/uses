@@ -17,7 +17,7 @@ import ctypes, datetime, functools, glob, json, os, re, select, socket, struct, 
 
 inotify = ctypes.CDLL(None); ear, bell = (inotify.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK) for _ in range(2))
 OPEN, CHANGE = 0x38, 0x304      # opened or closed; a device came, went or may now be read
-OFF = '/var/lib/astrid/camera-off'        # root/camera
+OFF, LOOKS = '/var/lib/astrid/camera-off', '/run/astrid-face/looks'        # root/camera; there while the face service looks (face/faced.py), whose files nobody else can see
 QUICK = .2                      # a camera needs 0.3 s for its first picture. What is shorter, only looked which cameras there are
 
 def read(path, most=1 << 16):
@@ -42,7 +42,7 @@ def cameras(uses):
         try:
             if os.readlink(f).startswith(('/dev/video', '/dev/media')): pids.append(f.split('/')[2])
         except OSError: pass
-    own = pipewire(); return sorted({called(p) for p in pids if p not in own} | ({''} if uses > len(pids) else set()), reverse=True)
+    own = pipewire(); return sorted({called(p) for p in pids if p not in own} | ({'Face unlock' if os.path.exists(LOOKS) else ''} if uses > len(pids) else set()), reverse=True)
 
 # ---- guests
 SESSIONS, DOOR, SHUT, GUESTS, RUN = '/run/systemd/sessions', '/run/astrid/door', '/etc/astrid/nobody', '/home/.astrid-guests/guests.json', os.environ.get('XDG_RUNTIME_DIR', '/run')

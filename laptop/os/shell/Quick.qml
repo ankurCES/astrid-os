@@ -39,6 +39,10 @@ Column {
     component Label: Item { property string text; property string note; width: q.width; height: 36; Text { x: 2; anchors { bottom: parent.bottom; bottomMargin: 6 } text: parent.text; color: Tokens.soft; font { family: Tokens.mono; pixelSize: 12 } } Text { anchors { right: parent.right; rightMargin: 2; bottom: parent.bottom; bottomMargin: 6 } text: parent.note; color: Tokens.soft; font { family: Tokens.mono; pixelSize: 12 } } }
     Label { text: "Theme" }
     Seg { width: q.width; what: "Theme"; list: ["Dark", "Light"]; at: Tokens.light ? 1 : 0; onChosen: i => Quickshell.execDetached(["/usr/lib/astrid/theme", i ? "light" : "dark"]) }
+    Item { width: 1; height: 8 }
+    Seg { width: q.width; what: "Glass"; list: ["Solid", "Glass"]; at: Tokens.glass ? 1 : 0; onChosen: i => Quickshell.execDetached(["/usr/lib/astrid/theme", "glass", i ? "on" : "off"]) }
+    Label { text: "Wallpaper"; note: Facts.wall.on ? Facts.wall.name : "" }
+    Seg { width: q.width; what: "Wallpaper"; list: ["Another", "Keep this", "Off"]; at: !Facts.wall.on ? 2 : Facts.wall.stays ? 1 : 0; onChosen: i => Facts.hang(["next", "keep", "off"][i]) }
     Label { text: "Stay awake"; note: Awake.on ? Awake.says : "" }
     Seg { width: q.width; what: "Stay awake"; readonly property var all: [0, 1, 3, -1]; list: ["Off", "1 hour", "3 hours", "Always"]; at: all.indexOf(Awake.hours); onChosen: i => Awake.keep(all[i]) }
     Label { text: "Performance" }

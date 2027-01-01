@@ -1,0 +1,15 @@
+// Glass, by day and by night. bin/theme puts a link to this file in ~/.config/astrid, where etc/niri/config.kdl looks for it
+// Behind a window lies what hangs on the wall, blurred once for all of them
+layout { field { line "#ffffff2e"; }; }
+blur { passes 4; offset 5; noise 0.03; saturation 1.25; }
+window-rule { background-effect { blur true; xray true; }; popups { background-effect { blur true; }; }; }
+// These are clear by themselves, and their letters stay full. All others know nothing of glass, and are made clear as they are
+window-rule {
+    exclude app-id="^(foot|astrid-sheet|astrid-piece|org\\.quickshell)$"
+    // whose work is pictures and films, in their own colors
+    exclude app-id="(?i)^(mpv|imv|blender|gimp.*|org\\.gimp\\..*|krita|org\\.kde\\.(krita|kdenlive)|darktable|rawtherapee|inkscape|org\\.inkscape\\..*|com\\.obsproject\\.studio|resolve|gamescope|steam_app_.*|vlc|org\\.videolan\\..*|org\\.gnome\\.(Loupe|eog|Showtime|Totem))$"
+    exclude title="^Picture.in.[Pp]icture$"
+    opacity 0.84
+}
+// What floats shows what is right below it
+layer-rule { match namespace="^astrid-"; background-effect { xray false; }; }

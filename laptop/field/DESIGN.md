@@ -210,7 +210,7 @@ drop on a resting window after holding 750 ms (layout/mod.rs:2663), Flares moved
 | src/backend/headless.rs, tty.rs, src/tests/client.rs | 129; 1773, 1941; 340 | draw; lost and direct frames; coloured clients | 9 |
 | src/lib.rs, tests/mod.rs, layout/tests.rs, Cargo.toml | | modules; build only (Cargo.lock too) | 7 |
 
-Not touched: `scrolling.rs`, `tile.rs`, `mapped.rs`, `closing_window.rs`, transactions, shaders, blur. Screen sharing and the lock only so far: from the moment that a lock is asked for every shared picture is black but what was left open for one device (section 5), a screenshot too or it is not taken, no color is picked, and the lock alone hears the keys, holding Escape ends all sharing, and a window that stands still comes at once to whoever begins to look.
+Not touched: `scrolling.rs`, `mapped.rs`, `closing_window.rs`, transactions, shaders. Glass changes a little in `tile.rs` and in niri's blur (6.9). Screen sharing and the lock only so far: from the moment that a lock is asked for every shared picture is black but what was left open for one device (section 5), a screenshot too or it is not taken, no color is picked, and the lock alone hears the keys, holding Escape ends all sharing, and a window that stands still comes at once to whoever begins to look.
 
 **Stored as** `laptop/field/`: `src/` (own files in niri's tree), `field.patch` (against a clean v26.12), `build.sh` (fetches it by checksum, copies, `git apply --3way`, all tests with the field off, ours with it on, builds).
 The result is an Arch package named `niri` with `epoch=1`, so an ordinary system update never puts the stock one back. `laptop/pack` takes it along, `os/install` puts it in place. GPL-3 like niri.
@@ -312,7 +312,7 @@ It works locked, in fullscreen, at every distance. Today's Super+Escape goes thr
 - Above half size: drawn directly. The same rule holds during a glide, so nothing switches at its end.
 - niri knows windows drawn this way: `set_offscreen_data` as for its own fades (layout/tile.rs:1337-1383), read in `update_primary_scanout_output` (niri.rs:4738, 4795-4806). So they still count as visible and get their signals.
 
-**6.3 What moves is what costs.** In a swap only two things and what they cross are redrawn. The zoom to all Flares redraws everything: that is the hard case, and the kept pictures are for it. No blur and no shadows on windows. Round edges are drawn with the one clipping shader that niri has, and the line around them is one more (`field/ring.rs`). Edges are 1 px lines, left out below a quarter; "12% darker" is one see-through rectangle over the thing.
+**6.3 What moves is what costs.** In a swap only two things and what they cross are redrawn. The zoom to all Flares redraws everything: that is the hard case, and the kept pictures are for it. No shadows on windows, and blur only with glass (6.9). Round edges are drawn with the one clipping shader that niri has, and the line around them is one more (`field/ring.rs`). Edges are 1 px lines, left out below a quarter; "12% darker" is one see-through rectangle over the thing.
 
 **6.4 Pace.** A program draws when it gets a frame signal. niri sends one per frame to every visible window (niri.rs:5056-5063), so eleven resting programs could draw at 240 Hz against us.
 
@@ -337,6 +337,14 @@ It works locked, in fullscreen, at every distance. Today's Super+Escape goes thr
 - The surface `astrid-mark` is there whenever something is in use, also when nothing is fullscreen, except on the screen where the Line is open. The engine keeps it in front of every other surface, so that no program can cover it. The lock screen shows the same, from the file `astrid-used`.
 
 **6.8 Memory.** Eleven resting programs with up to three full pictures each are up to 310 MB of graphics memory that we do not control. That is the price of "no resize". The limit of 1.2 GB is measured after sign-in, where only the last Flare starts.
+
+**6.9 Glass.** With the theme "glass" each window lies over the blurred ground, which niri keeps once for all windows (`xray`). The first try lost a quarter of the frames of a zoom with 12 windows. Now:
+- The ground is not in the kept pictures (6.2). It moves with each step of a zoom, and all pictures were drawn again in each frame. It is drawn below them (`Tile::render_behind_glass`).
+- The blur ends at a quarter of the size. The steps back to full size were five sixths of its cost, and the chip smooths the rest when it draws (`BlurOptions::halved`).
+- While something moves the glass keeps the ground that it has, also when the wallpaper changes. The last frame of the movement brings what is new (`EffectBuffer::keep`).
+- What lies under glass is not drawn: `XrayElement` says where nothing shines through.
+
+Measured with 12 windows at 240 Hz and a wallpaper that changes six times a second, frames that came late: zoom 0 of 960 (before 252), swaps 4 to 9 of 960 (before 46, without glass 1). While nothing moves, a frame in which the wallpaper changes takes 5 ms instead of 11.
 
 ## 7. IPC, and what changes in laptop/os
 

@@ -8,6 +8,7 @@ os-sys service VERB NAME    start stop restart enable disable            bluetoo
 os-sys hostname NAME        os-sys timezone ZONE                         such as America/Chicago
 os-sys states               what one can go back to                      os-sys keep NAME        os-sys goback NAME
 os-sys camera off|on        off: no program finds any camera, at once and without a question. on needs Super+Y
+os-sys face on|off          your face opens the lock. on needs Super+Y and your password once, off forgets it at once. on again adds to what it knows, such as your glasses
 os-sys door open|close      a page on which your own devices can look at this laptop. Closing asks nothing
 os-sys let-in [ask] [work]  lets in the device that asks right now; ask: it may ask Astrid too, work: it may type and click here
 os-sys may NAME [ask] [work]   all that it may do from now on besides looking. Less asks nothing            os-sys let-go NAME          puts it out for good
@@ -38,7 +39,7 @@ def may(words): return {w: w in words for w in ('ask', 'work')} if len(set(words
 def main(what='', *rest):
     if what in ('install', 'remove') and rest: args = {'names': list(rest)}
     elif what in ARGS and len(rest) == len(ARGS[what]): args = dict(zip(ARGS[what], rest))
-    elif what == 'camera' and rest in (('on',), ('off',)): args = {'on': rest[0] == 'on'}
+    elif what in ('camera', 'face') and rest in (('on',), ('off',)): args = {'on': rest[0] == 'on'}
     elif what == 'door' and rest in (('open',), ('close',)): args = {'open': rest[0] == 'open'}
     elif what == 'let-in' and may(rest): args = {'id': (read(ASKS, {}).get('asks') or {}).get('id', '-')} | may(rest)
     elif what == 'let-go' and len(rest) == 1 or what == 'may' and rest and may(rest[1:]):

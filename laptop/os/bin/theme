@@ -1,20 +1,31 @@
 #!/bin/sh
-# theme light|dark|toggle|get   The whole desktop by day or by night, and the programs that run with it. The word stands in ~/.config/astrid/theme, which the shell watches. No file means dark
+# theme light|dark|toggle|get         The whole desktop by day or by night, and the programs that run with it
+# theme glass on|off|toggle|get       Every window a pane of glass, by day and by night
+# The words stand in ~/.config/astrid/theme, "dark", "light glass", which the shell watches. No file means dark
 C=${XDG_CONFIG_HOME:-$HOME/.config}/astrid
-now() { [ "$(cat "$C/theme" 2>/dev/null)" = light ] && echo light || echo dark; }
+word() { cat "$C/theme" 2>/dev/null; }
+now() { case $(word) in light|'light glass') echo light ;; *) echo dark ;; esac; }
+clear() { case $(word) in 'light glass'|'dark glass') echo on ;; *) echo off ;; esac; }
 put() { cat > "$C/.$1" && mv -f "$C/.$1" "$C/$1"; }      # in one step: whoever reads it meanwhile finds the old one or the new one, never half of it
-case $1 in get) now; exit ;; light|dark|toggle) ;; *) echo 'theme light|dark|toggle|get' >&2; exit 2 ;; esac
+case $* in get) now; exit ;; 'glass get') clear; exit ;; light|dark|toggle|'glass on'|'glass off'|'glass toggle') ;; *) echo 'theme light|dark|toggle|get, theme glass on|off|toggle|get' >&2; exit 2 ;; esac
 mkdir -p "$C" && exec 9< "$C" && flock 9 || exit 1      # of two at once the second waits until the first has told everybody, or some programs would keep the word of the first
-w=$1; [ "$w" != toggle ] || case $(now) in light) w=dark ;; *) w=light ;; esac
+w=$(now) g=$(clear)
+case $* in light|dark) w=$1 ;; toggle) [ $w = light ] && w=dark || w=light ;; 'glass toggle') [ $g = on ] && g=off || g=on ;; *) g=$2 ;; esac
 
-# The engine's settings and the terminal's are those of the night. These two files, which both of them read if they are there, make it day
-if [ "$w" = light ]; then s=USR2 t=Astrid; ln -sfn /usr/share/astrid/look/day.kdl "$C/theme.kdl"; echo initial-color-theme=light | put foot.ini
-else s=USR1 t=Astrid-dark; rm -f "$C/theme.kdl" "$C/foot.ini"; fi
-echo "$w" | put theme || exit 1
+# The engine's settings and the terminal's are those of the night. These files, which both of them read if they are there, make it day, or glass
+if [ $w = light ]; then s=USR2 t=Astrid b='fbfcfe' c='[69]#f7f9fc'; ln -sfn /usr/share/astrid/look/day.kdl "$C/theme.kdl"
+else s=USR1 t=Astrid-dark b='12141a' c='[55]#2a2d34'; rm -f "$C/theme.kdl"; fi
+if [ $g = on ]; then ln -sfn /usr/share/astrid/look/glass.kdl "$C/glass.kdl"; else c="#$b"; rm -f "$C/glass.kdl"; fi
+if [ $w$g = darkoff ]; then rm -f "$C/foot.ini"
+else { [ $w = dark ] || echo initial-color-theme=light; [ $g = off ] || printf '[colors-dark]\nbackground=2a2d34\nalpha=0.55\n[colors-light]\nbackground=f7f9fc\nalpha=0.69\n'; } | put foot.ini; fi
+v=$w; [ $g = off ] || v="$w glass"
+echo "$v" | put theme || exit 1
 d=${XDG_DATA_HOME:-$HOME/.local/share}/themes; mkdir -p "$d" && ln -sfn /usr/share/themes/$t "$d/Astrid-now"      # for programs on X11: etc/gtk-3.0/settings.ini
-[ ! -w /var/lib/astrid/theme ] || echo "$w" > /var/lib/astrid/theme      # for the screen where one signs in, which cannot read a home
+[ ! -w /var/lib/astrid/theme ] || echo "$v" > /var/lib/astrid/theme      # for the screen where one signs in, which cannot read a home
 {   timeout 5 niri msg action load-config-file &
-    pkill -H -$s -u "$(id -u)" -x foot &      # -H: a terminal that has only just begun does not know the signal yet, and would end
+    # -H: a terminal that has only just begun does not know the signal yet, and would end. How clear it is a terminal hears only by what is written into it
+    { pkill -H -$s -u "$(id -u)" -x foot; sleep .15; for p in $(pgrep -u "$(id -u)" -x foot); do for y in $(ps -o tty= --ppid "$p" | sort -u); do [ "$y" = '?' ] || printf '\033]11;%s\033\\' "$c" > "/dev/$y"; done; done; } &
     g='timeout 5 gsettings set org.gnome.desktop.interface'
     $g gtk-theme $t; $g color-scheme "prefer-$w"      # GTK 3 goes by the first, everybody else by the second: GTK 4, Qt, Firefox, Chromium, and what runs in a Flatpak
+    [ "$1" != glass ] || { /usr/lib/astrid/wallpaper wanted && y=start || y=stop; systemctl --user $y astrid-wallpaper.service; }      # the light behind the glass, also where no wallpaper hangs
 } > /dev/null 2>&1 &

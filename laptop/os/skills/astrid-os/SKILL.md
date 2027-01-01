@@ -28,7 +28,8 @@ Arch Linux with a window engine of its own, made from niri, and Astrid's Line. T
 ## What needs no question
 
 Reading anything about the system (`systemctl status`, `journalctl --user`, `pacman -Q`, `df -h`, `nmcli device`). Sound: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%`. Light: `brightnessctl set 60%`. Power: `powerprofilesctl set balanced`.
-Light or dark: `/usr/lib/astrid/theme light`, or dark; every program follows. No lock and no sleep for a while: `/usr/lib/astrid/line awake on`, or 1 or 3 for hours, or off.
+Light or dark: `/usr/lib/astrid/theme light`, or dark; every program follows. Clear windows, in both: `/usr/lib/astrid/theme glass on`, or off. No lock and no sleep for a while: `/usr/lib/astrid/line awake on`, or 1 or 3 for hours, or off.
+Face unlock: `os-sys face on` (Super+Y, then the camera looks for 15 seconds, then the person locks and opens the screen with the password once), `os-sys face off` forgets it at once. It opens only the lock, for 12 hours after the password was typed. You never see the face, and nobody can read it.
 Camera off for every program: `os-sys camera off`, at once; on again needs Super+Y. Microphone: `wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1`, or 0.
 Settings to choose from: `/usr/lib/astrid/line card wifi`, or bluetooth, sound, camera, screen, power, model. The person types Wi-Fi passwords there.
 Ask before you restart, switch off, sleep, sign out or disconnect the network.

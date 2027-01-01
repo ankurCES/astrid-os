@@ -11,21 +11,24 @@ Rectangle {
     property alias name: who.text
     property string said; property bool busy: false    // busy: the password is being checked
     property string used                               // "Microphone on", while something listens or watches
+    property string sees; property bool face: false    // what the infrared camera says; whether it knows somebody here
     property string waits                              // what hangs on this password, in no color: nothing is wrong
-    signal entered(string name, string password); signal typing(); signal power(string what)
+    property var art: null; property bool awake: true; property bool safe: true  // art: what hangs behind the windows, as `wallpaper draw` says it. awake: somebody may be looking. safe: what comes from another folder may come now
+    signal entered(string name, string password); signal typing(); signal looked(); signal power(string what)
     property date now: new Date(); property var caps   // caps: nobody knows until the first letter
     readonly property var cell: UPower.displayDevice
     // a timer in Qt may be 5% late, 3 s in a minute: so a long wait stops short of the full minute, and a short one does the rest
     function tick() { now = new Date(); const left = 60000 - now % 60000; beat.interval = left > 4000 ? left - 3200 : left; beat.restart() }
-    function take() { if (!signIn || name) pass.forceActiveFocus(); else who.forceActiveFocus() }
+    function take() { awake = true; rest.restart(); if (!signIn || name) pass.forceActiveFocus(); else who.forceActiveFocus() }
     color: c.ground; Component.onCompleted: { tick(); take() }
     Timer { id: beat; onTriggered: d.tick() }
 
-    // The colors of shell/Tokens.qml, as far as they are needed here. theme: the file with the word for it, "light" or anything else
-    property string theme; readonly property bool light: (Quickshell.env("ASTRID_THEME") || word.text().trim()) === "light"
+    // The colors of shell/Tokens.qml, as far as they are needed here. theme: the file with the word for it, "light", "light glass", or anything else
+    property string theme; readonly property string look: Quickshell.env("ASTRID_THEME") || word.text().trim(); readonly property bool light: /^light( glass)?$/.test(look); readonly property bool glass: / glass$/.test(look)
     FileView { id: word; path: d.theme; watchChanges: true; blockLoading: true; printErrors: false; onFileChanged: reload() }
-    readonly property var c: light ? { ground: "#e6e9ef", line: "#ffffff", raise: "#eceff5", edge: "#d0d5df", ink: "#171a21", soft: "#545c6c", faint: "#7c8495", on: "#ffffff", gold: "#8a6109", rose: "#c02f5a" }
+    readonly property var full: light ? { ground: "#e6e9ef", line: "#ffffff", raise: "#eceff5", edge: "#d0d5df", ink: "#171a21", soft: "#545c6c", faint: "#7c8495", on: "#ffffff", gold: "#8a6109", rose: "#c02f5a" }
         : { ground: "#0b0c10", line: "#171a21", raise: "#20242e", edge: "#2b303c", ink: "#e7e9ef", soft: "#9ba2b3", faint: "#6b7282", on: "#0b0c10", gold: "#e2bd6c", rose: "#f27c9c" }
+    readonly property var c: glass ? Object.assign({}, full, light ? { line: "#c7ffffff", edge: "#4d1c2438", soft: "#454d5d" } : { line: "#c72f333b", edge: "#40ffffff", soft: "#c4c9d4" }) : full
 
     component Say: Text { textFormat: Text.PlainText; color: d.c.soft; font { family: "Schibsted Grotesk"; pixelSize: 15 } }
     component Field: TextInput {
@@ -49,19 +52,26 @@ Rectangle {
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: h.pressed() }
     }
 
+    // The light of the glass, and the thing in front of it. Both are loaded only when everything else stands, from a path and not as an import, and where it does not work there is the plain ground. It moves for two minutes after the last touch
+    Loader { anchors.fill: parent; asynchronous: true; source: d.glass && d.safe ? "file://" + Quickshell.shellPath("../wallpaper/Glow.qml") : ""; onLoaded: { item.thing = Qt.binding(() => d.art); item.day = Qt.binding(() => d.light) } }
+    Loader { id: behind; anchors.fill: parent; asynchronous: true; opacity: .5; onLoaded: { item.thing = Qt.binding(() => d.art); item.day = Qt.binding(() => d.light); item.there = 0 } }
+    onArtChanged: if (art) behind.source = "file://" + Quickshell.shellPath("../wallpaper/Living.qml"); else behind.source = ""
+    Timer { interval: 83; repeat: true; running: d.awake && !!behind.item; onTriggered: { behind.item.t += .083; if (behind.item.there < 1) behind.item.there = Math.min(1, behind.item.there + .04) } }
+    Timer { id: rest; interval: 120000; onTriggered: d.awake = false }
+
     MouseArea { anchors.fill: parent; onPressed: d.take() }
 
     Say { id: time; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * 0.21; text: d.now.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP").slice(0, -3); color: d.c.ink; font { pixelSize: d.height * 0.17; features: ({ "case": 1 }) } renderTypeQuality: Text.VeryHighRenderTypeQuality }        // so large, the curves have corners without it
-    Say { id: day; anchors { horizontalCenter: parent.horizontalCenter; top: time.bottom } text: d.now.toLocaleDateString(Qt.locale("en_US"), "dddd, MMMM d"); font.pixelSize: 21 }
+    Say { id: day; anchors { horizontalCenter: parent.horizontalCenter; top: time.bottom } text: d.now.toLocaleDateString(Qt.locale("en_US"), "dddd, MMMM d"); color: d.art ? d.c.ink : d.c.soft; font.pixelSize: 21 }
 
     Column {
         anchors.horizontalCenter: parent.horizontalCenter; y: d.height * 0.6; spacing: 14
         Field { id: who; visible: d.signIn; hint: "Name"; maximumLength: 64; onAccepted: pass.forceActiveFocus(); onTextEdited: d.typing() }
         Field {
             id: pass
-            hint: d.busy ? "Checking" : "Password"; Accessible.passwordEdit: true; echoMode: TextInput.Password; passwordCharacter: "◆"; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText; maximumLength: 500
-            onAccepted: if (d.signIn && !d.name.trim()) who.forceActiveFocus(); else if (text && !d.busy) { const p = text; clear(); d.entered(d.name.trim(), p) }
-            onTextEdited: d.typing()
+            hint: d.busy ? "Checking" : d.face ? "Password, or Enter to look" : "Password"; Accessible.passwordEdit: true; echoMode: TextInput.Password; passwordCharacter: "◆"; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText; maximumLength: 500
+            onAccepted: if (d.signIn && !d.name.trim()) who.forceActiveFocus(); else if (text && !d.busy) { const p = text; clear(); d.entered(d.name.trim(), p) } else if (d.face) d.looked()
+            onTextEdited: { d.typing(); d.awake = true; rest.restart() }
             // Qt does not tell about Caps Lock. A letter does: big without Shift, or small with it
             Keys.onPressed: e => {
                 if (e.key === Qt.Key_CapsLock && d.caps !== undefined) d.caps = !d.caps
@@ -69,7 +79,7 @@ Rectangle {
                 else if (e.text.length === 1 && e.text.toLowerCase() !== e.text.toUpperCase()) d.caps = (e.text === e.text.toUpperCase()) !== !!(e.modifiers & Qt.ShiftModifier)
             }
         }
-        Say { width: 320; height: 40; wrapMode: Text.Wrap; text: [d.said, d.waits, d.caps ? "Caps Lock is on" : ""].filter(s => s).join(". "); color: d.said ? d.c.rose : d.c.soft; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+        Say { width: 320; height: 40; wrapMode: Text.Wrap; text: [d.said, d.sees, d.waits, d.caps ? "Caps Lock is on" : ""].filter(s => s).join(". "); color: d.said ? d.c.rose : d.art ? d.c.ink : d.c.soft; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
     }
 
     // As Astrid's island on the desktop: after signing in it stands in the same place

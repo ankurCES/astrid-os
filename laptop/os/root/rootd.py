@@ -30,7 +30,8 @@ from types import SimpleNamespace
 
 STATE, DB, LISTS, DEVICES, INPUTS = '/usr/lib/astrid/root/state', '/run/astrid-root/db', '/var/lib/pacman/sync', '/dev/input', '/sys/class/input'
 MAIL, SEND, FLATS = '/run/astrid/mail.sock', '/usr/share/astrid/mail/send', '/var/lib/flatpak'
-CAMERA = '/usr/lib/astrid/root/camera'
+CAMERA, FACE = '/usr/lib/astrid/root/camera', '/run/astrid/face.sock'        # the second: who knows the person's face (os/face)
+OFF = '/var/lib/astrid/camera-off'        # root/camera
 OUT, SHUT, OPEN, SNAPS = '/usr/lib/astrid/root/out', '/etc/astrid/nobody', '/etc/astrid/door', '/.snapshots'
 PLUG = '/usr/lib/gstreamer-1.0/libgst{}.so'        # what makes the picture
 GUESTS, GATE, PAGE = '/home/.astrid-guests/guests.json', '/run/astrid/door/door.sock', 'unix:/run/astrid/door/page.sock'
@@ -84,13 +85,13 @@ ACTIONS = {'install': ('Say the exact names of packages, up to 32', {'names': pa
            'keep': ('A name is made of small letters, digits and -, such as before-trip', {'name': lambda v: word(KEPT, v)}), 'goback': ('See the names with os-sys states', {'name': lambda v: word(f'{KEPT}|{DATED}', v)}),
            'app': ('Say the name that Flathub uses, such as org.blender.Blender', {'id': lambda v: word(APP, v)}), 'app-remove': ('Say the name that Flathub uses, such as org.blender.Blender', {'id': lambda v: word(APP, v)}), 'send': ('Letters are sent from Mail', {'id': lambda v: word(LETTER, v)}),
            'press': ('Buttons are pressed by desk', {'name': says(0, 90), 'window': says(1, 90)}), 'let-again': ('It takes nothing else', {}),
-           'camera': ('It is on or off: os-sys camera off', {'on': flag}),
+           'camera': ('It is on or off: os-sys camera off', {'on': flag}), 'face': ('It is on or off: os-sys face on', {'on': flag}),
            'door': ('It is opened or closed: os-sys door open', {'open': flag}), 'let-in': ('A device is let in while it asks: os-sys let-in', {'id': lambda v: word(DEVICE, v), 'ask': flag, 'work': flag}), 'let-go': ('Such as: os-sys let-go NAME', {'id': lambda v: word(DEVICE, v)}),
            'may': ('Such as: os-sys may NAME work', {'id': lambda v: word(DEVICE, v), 'ask': flag, 'work': flag}),
            'leave-open': ('The Line leaves it open: leave it open for my phone', {'id': lambda v: word(DEVICE, v), 'window': lambda v: v == 'all' or type(v) is int and 0 < v < 1 << 64, 'thing': says(1, 24), 'work': flag, 'until': lambda v: type(v) is int and 0 < v < 1 << 40})}
 KEYS = {'propose': {'do', 'action', 'args'}, 'refuse': {'do', 'id'}, 'watch': {'do'}, 'states': {'do'}, 'unlocked': {'do', 'with'}}
 
-KIND = {'send': 1, 'press': 2, 'let-again': 3, 'door': 4, 'let-in': 5, 'may': 6, 'leave-open': 7, 'camera': 8}
+KIND = {'send': 1, 'press': 2, 'let-again': 3, 'door': 4, 'let-in': 5, 'may': 6, 'leave-open': 7, 'camera': 8, 'face': 9}
 
 def understood(line):
     def pairs(p):
@@ -258,6 +259,11 @@ async def plan(do, a, id):
         try: at = os.stat(SHUT).st_mtime
         except FileNotFoundError: raise Already('Nobody is kept out') from None
         time.tzset(); return made('Let your devices in again', [f'Everybody was put out {time.strftime("%b %-d, %-I:%M %p", time.localtime(at))}', 'Your own devices can come in again as before'], [[OUT, 'again']])
+    if do == 'face':
+        if os.path.exists(SHUT): raise No('Nobody gets in right now. Let your devices in again first')
+        if os.path.exists(OFF): raise No('The camera is off. Turn it on first')
+        if not os.path.exists(FACE): raise No('This computer has no infrared camera that could know a face')
+        return made('Let your face open the lock', ['The infrared camera looks at you for about 15 seconds. It keeps rows of numbers, no picture, and they never leave this laptop', 'Only the lock. Signing in, sudo and Super+Y stay as they are, and your password always works', 'A face opens it less safely than a password: a twin could, or somebody who holds the laptop in front of you', LOCKS.format(WAIT // 60, 'nothing changes')], [], 'Your face opens the lock now')
     if do == 'camera': return made('Turn the camera on', ['Programs can find it again. The island says which one uses it'], [[CAMERA, 'on']], 'The camera is on')
     if do == 'door':
         if os.path.exists(SHUT): raise No('Nobody gets in right now. Let your devices in again first')
@@ -432,7 +438,7 @@ def send(w, o):
     if w.transport.get_write_buffer_size() > 1 << 20: w.transport.abort()        # it does not listen
 
 class Root:
-    def __init__(self): self.q, self.watchers, self.tasks, self.clients, self.noes, self.rest, self.last, self.left = None, set(), set(), 0, [0] * 9, [0] * 9, time.monotonic(), None        # both for changes, for letters, for buttons, for the way back in, for the page, for devices, for what they may and for leaving open: what Astrid asks for must not lock the others
+    def __init__(self): self.q, self.watchers, self.tasks, self.clients, self.noes, self.rest, self.last, self.left = None, set(), set(), 0, [0] * 10, [0] * 10, time.monotonic(), None        # both for changes, for letters, for buttons, for the way back in, for the page, for devices, for what they may and for leaving open: what Astrid asks for must not lock the others
     def tell(self, **o):
         for w in self.watchers: send(w, o)
 
@@ -466,7 +472,7 @@ class Root:
             if self.left and self.left.uid == uid: self.shuts('Somebody is back')        # the look each second may miss it when the screen is locked again at once
             if q and (known := q.known) and q.uid == uid and await knows(uid, m['with']): known.set()
             send(w, {'ok': True})
-        elif m['action'] == 'let-go' or m['action'] == 'camera' and not m['args']['on'] or m['action'] == 'door' and not m['args']['open'] or m['action'] == 'may' and not any(k['id'] == m['args']['id'] and k['counts'] and grown(k, m['args']) for k in guests()): await self.away(w, uid, m['action'], m['args'])
+        elif m['action'] == 'let-go' or m['action'] in ('camera', 'face') and not m['args']['on'] or m['action'] == 'door' and not m['args']['open'] or m['action'] == 'may' and not any(k['id'] == m['args']['id'] and k['counts'] and grown(k, m['args']) for k in guests()): await self.away(w, uid, m['action'], m['args'])
         else:
             if q: raise No('Something else is open: wait until it is answered and done')
             if (wait := self.rest[KIND.get(m['action'], 0)] - time.monotonic()) > 0: n = int(wait // 60) + 1; n = f'{n} minute{"s" * (n > 1)}'; raise No(f'The next question can come in {n}. The letter is kept' if m['action'] == 'send' else f'Three questions in a row had no yes. The next one can come in {n}')
@@ -487,6 +493,7 @@ class Root:
             elif do == 'let-go':
                 if self.left and self.left.id == a['id']: self.shuts('it is out')
                 l = guests(); note = next((f'{k["name"]} is out for good' for k in l if k['id'] == a['id']), 'That device is not let in'); lets([k for k in l if k['id'] != a['id']])
+            elif do == 'face': m = await answer(FACE, {'do': 'forget', 'uid': uid}, 'That did not work'); code = 0 if m.get('ok') else 1; note = 'Your face opens nothing any more' if not code else 'That did not work'
             elif do == 'camera': code, _ = await job(f'astrid-job-{secrets.token_hex(4)}', [CAMERA, 'off']); note = 'A camera did not go off' if code else 'The camera is off. No program finds it until you turn it on'
             else: self.shuts('the page closes'); lets([]); code, text = await job(f'astrid-job-{secrets.token_hex(4)}', [*AWAKE, OUT, 'close']); note = reason(text)        # and nobody is on the list, if a step back to an older state should open the page again
         except (OSError, No): traceback.print_exc(); code, note = 1, 'That did not work. See: journalctl -u astrid-root'
@@ -507,18 +514,39 @@ class Root:
         def there():
             if held() != q.mark: raise No(f'Escape was held, so {no}')        # since the question came. Also if nobody was in, and so nothing was shut
             if k not in guests() or not os.path.exists(OPEN) or os.path.exists(SHUT): raise No(no[0].upper() + no[1:])        # put out or changed meanwhile, or everybody was
+        k['counts'] or lets([o for o in guests() if o['id'] != k['id']] + [k])
+        try: await self.typed(q, seat, each, no, begun, there); lets([new if o == k else o for o in guests()])
+        except BaseException: k['counts'] or lets([o for o in guests() if o != k]); raise
+
+    async def typed(self, q, seat, each, no, begun, there):
+        """Locks the screen and waits until it was opened with the password. there: raises why it is over"""
         try:
-            q.known = asyncio.Event(); put(WAITS, f'Unlock with your password within {WAIT // 60} minutes, or {no}\n'); k['counts'] or lets([o for o in guests() if o['id'] != k['id']] + [k]); each('Unlock the laptop with your password')
+            q.known = asyncio.Event(); put(WAITS, f'Unlock with your password within {WAIT // 60} minutes, or {no}\n'); each('Unlock the laptop with your password')
             if not await self.locks(q, seat): raise No(f'The screen did not lock, so {no}')
             while not q.known.is_set():
                 if time.time() - begun >= WAIT: raise No(f'Not unlocked within {WAIT // 60} minutes, so {no}')
                 there()
                 with contextlib.suppress(TimeoutError): await asyncio.wait_for(q.known.wait(), .5)
-            there(); lets([new if o == k else o for o in guests()])
-        except BaseException: k['counts'] or lets([o for o in guests() if o != k]); raise
+            there()
         finally:
             q.known = None
             with contextlib.suppress(OSError): os.remove(WAITS)
+
+    async def learns(self, q, seat, each):
+        """A face that may open the lock. Whoever could only press the keys gets no further than the password."""
+        no = 'nothing changes'
+        def there():
+            if held() != q.mark: raise No(f'Escape was held, so {no}')
+        try:
+            r, w = await asyncio.open_unix_connection(FACE, limit=1 << 16); send(w, {'do': 'learn', 'uid': q.uid})
+            try:
+                while 'ok' not in (m := json.loads(await asyncio.wait_for(r.readline(), 60))):
+                    there(); each(str(m['say'])[:100]) if 'say' in m else None
+                    if 'say' not in m: raise No(str(m.get('error', 'The camera does not answer'))[:200])
+            finally: w.close()
+        except (OSError, ValueError, TypeError, TimeoutError): raise No('The camera does not answer') from None
+        await self.typed(q, seat, each, no, time.time(), there); m = await answer(FACE, {'do': 'keep', 'uid': q.uid}, 'The camera does not answer')
+        if 'ok' not in m: raise No(str(m.get('error'))[:200])
 
     # ---- the laptop is left open for one device. The engine, the door and the lock screen read left.json, each for itself, and it is over for them as soon as it is gone, wrong or was not touched for 15 seconds
     async def leaves(self, q, k, a, seat):
@@ -580,6 +608,7 @@ class Root:
             if do == 'let-in': k = p.all | {'since': int(time.time())}; await self.enters(q, k, k | {'counts': True}, seat, each)        # what stood in the question comes in, if it still asks, and nobody else
             if do == 'may': k, new = p.all; await self.enters(q, k, new | {'grew': int(time.time())}, seat, each)
             if do == 'leave-open': await self.leaves(q, p.all, a, seat)
+            if do == 'face': await self.learns(q, seat, each)
             for n, step in enumerate(steps):
                 code, text = await job(f'astrid-job-{q.id}-{n}', [*AWAKE, *step], each, ['--description=Sends a letter'] if do == 'send' else ())
                 if code: raise No('Mail says how it went' if do == 'send' else reason(text))
@@ -593,7 +622,7 @@ class Root:
         finally:
             if q.shown: self.tell(pending=None)
             if q.working: send(q.w, {'id': q.id, 'done': True, 'code': code, 'note': note}); self.tell(working=None, result={'title': p.title, 'code': code, 'note': note})
-            self.q = None; self.last = time.monotonic(); print(f'send {a["id"]}: {"done" if result == "done" else "failed"}' if do == 'send' else f'uid={q.uid} id={q.id} {do} {json.dumps(a if do in ("let-in", "may", "leave-open") else steps)}: {result}', file=sys.stderr, flush=True)        # others can read this, and to whom somebody writes is not their business
+            self.q = None; self.last = time.monotonic(); print(f'send {a["id"]}: {"done" if result == "done" else "failed"}' if do == 'send' else f'uid={q.uid} id={q.id} {do} {json.dumps(a if do in ("let-in", "may", "leave-open", "face") else steps)}: {result}', file=sys.stderr, flush=True)        # others can read this, and to whom somebody writes is not their business
 
     async def answer(self, q):
         end = time.monotonic() + ASK

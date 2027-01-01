@@ -1,6 +1,5 @@
 // The engine by day. bin/theme puts a link to this file in ~/.config/astrid, where etc/niri/config.kdl looks for it; the numbers of the night are there
 layout {
-    background-color "#e6e9ef"
     field { gold "#8a6109"; line "#d0d5df"; rim "#b4bac6"; soft "#545c6c"; shade "#e6e9ef"; }
 }
 overview { backdrop-color "#e6e9ef"; }

@@ -12,7 +12,7 @@ Slice=session.slice
 ExecStart=/usr/bin/swayidle -w \
     timeout 600 /usr/lib/astrid/lock-now \
     timeout 1800 "/usr/lib/astrid/idle-sleep &" resume "pkill -x idle-sleep" \
-    before-sleep /usr/lib/astrid/lock-now after-resume /usr/lib/astrid/lock-now lock /usr/lib/astrid/lock-now
+    before-sleep /usr/lib/astrid/lock-now after-resume "/usr/lib/astrid/lock-now; /usr/lib/astrid/lock-now look" lock /usr/lib/astrid/lock-now
 Restart=always
 RestartSec=1
 

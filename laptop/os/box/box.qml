@@ -8,7 +8,7 @@ Window {
     property string how; property string foot; property var back: null      // back: what the view says about it: rows as in a card, and the text
     signal said(string what, string value)
     // The colors of shell/Tokens.qml, which is not in here. The page gets the same ones, see head.html
-    property bool light: false; onLightChanged: shine(); function shine() { v.runJavaScript(`document.documentElement?.toggleAttribute("light", ${light})`, WebEngineScript.ApplicationWorld) }
+    property bool light: false; onLightChanged: shine(); property bool glass: false; onGlassChanged: shine(); function shine() { v.runJavaScript(`document.documentElement?.toggleAttribute("light", ${light}), document.documentElement?.toggleAttribute("glass", ${glass})`, WebEngineScript.ApplicationWorld) }
     readonly property var c: light ? { ground: "#e6e9ef", sheet: "#fbfcfe", raise: "#eceff5", faint: "#7c8495", ink: "#171a21", soft: "#545c6c", gold: "#8a6109", rose: "#c02f5a" } : { ground: "#0b0c10", sheet: "#12141a", raise: "#20242e", faint: "#6b7282", ink: "#e7e9ef", soft: "#9ba2b3", gold: "#e2bd6c", rose: "#f27c9c" }
     component Say: Text { textFormat: Text.PlainText; color: w.c.soft; font { family: "Schibsted Grotesk"; pixelSize: 14 } Accessible.role: Accessible.StaticText; Accessible.name: text }
     component Press: Rectangle {
@@ -21,7 +21,8 @@ Window {
     }
 
     // ---- its size, as a card's: 500 wide until it is called, then 760 and as high as the page, two frames later: the engine says its old size once more when it gets the keyboard, and that would win. At rest the page keeps its size and is drawn smaller, or it would lose what is painted
-    title: name; color: c.sheet; visible: true; width: wide ? 760 : 500; height: wide ? tall : 466
+    title: name; color: glass ? "transparent" : c.sheet; visible: true; width: wide ? 760 : 500; height: wide ? tall : 466
+    Rectangle { anchors.fill: parent; visible: w.glass; color: w.light ? "#b0f7f9fc" : "#8c2a2d34" }  // a clear color of the window itself is drawn too bright
     minimumWidth: 320; minimumHeight: 200; maximumWidth: wide ? 760 : 500; maximumHeight: wide ? tall : 466
     required property bool wide; onCalledChanged: if (called) widen.start()
     Timer { id: widen; interval: 40; onTriggered: w.wide = true }
@@ -44,7 +45,7 @@ Window {
     WebEngineView {
         id: v
         x: Math.max(0, (w.width - width * scale) / 2); y: w.rest ? 72 : 60; width: 760; height: w.tall - 84; scale: w.big; transformOrigin: Item.TopLeft; visible: !w.back; focus: true
-        profile: w.prof; backgroundColor: w.c.sheet
+        profile: w.prof; backgroundColor: w.glass ? "transparent" : w.c.sheet
         settings {
             localContentCanAccessRemoteUrls: false; localContentCanAccessFileUrls: false; allowRunningInsecureContent: false
             javascriptCanOpenWindows: false; javascriptCanAccessClipboard: false; javascriptCanPaste: false; allowWindowActivationFromJavaScript: false

@@ -85,7 +85,7 @@ def picture(name, i=None):
     r = thing(i)["rect"] if i else None; os.makedirs(PICTURES, exist_ok=True); subprocess.run(["grim", *(["-g", f"{max(0, round(r['x']) - 20)},{max(0, round(r['y']) - 20)} {round(r['width']) + 40}x{round(r['height']) + 40}"] if i else []), f"{PICTURES}/{name}.png"], env=env, check=True)
 
 def color(x, y): return tuple(grab(f"{round(x)},{round(y)} 1x1")[2][:3])
-C = {n: bytes.fromhex(l if os.environ.get("ASTRID_THEME") == "light" else d) for n, l, d in re.findall(r'color (\w+): light \? "#(\w{6})" : "#(\w{6})"', open(f"{OS}/shell/Tokens.qml").read())}
+C = {n: bytes.fromhex(l if os.environ.get("ASTRID_THEME") == "light" else d) for n, l, d in re.findall(r'color (\w+): (?:glass [^:]+:[^:]+: )?light \? "#(\w{6})" : "#(\w{6})"', open(f"{OS}/shell/Tokens.qml").read())}
 def near(a, b, by=6): return all(abs(x - y) <= by for x, y in zip(a, b))
 def gold(i):
     """Whether the strip of this box offers something: that ends in gold at its right, where nothing else stands, and here is where."""
@@ -243,6 +243,9 @@ def g_press():
     for how in "rest", "middle":
         how == "middle" and b.middle(); time.sleep(.5); b.say(page='<title>Astrid</title><style>html,b{background:#f00}b{position:fixed;inset:-500px;z-index:2147483647}</style><b></b>'); b.say(end=True); r = thing(i)["rect"]
         until("red", lambda: near(color(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2), (255, 0, 0), 40), 5); time.sleep(.3); s = strip(); check(f"no page can cover the strip, {how}", s[:3] == C["ground"] and max(s) - min(s) > 90 and not any(s[k] > s[k + 1] + 60 for k in range(0, len(s), 3)), max(s)); b.say(page="<p>calm"); b.say(end=True); time.sleep(.3)
+    # of glass the window and the page let through what is behind them, here the dark ground, and the strip still says what it is
+    day = os.environ.get("ASTRID_THEME") == "light"; mid = lambda: (r := thing(i)["rect"]) and color(r["x"] + r["width"] / 2, r["y"] + r["height"] * .6); pane = bytes.fromhex("f7f9fc" if day else "2a2d34"); k = .69 if day else .55; kdl = tuple(round(k * x + (1 - k) * y) for x, y in zip(pane, color(2, 2)))
+    until("solid", lambda: near(mid(), C["sheet"])); b.say(glass=True); until(lambda: f"clear: {mid()}, not {kdl}", lambda: near(mid(), kdl, 4)); s = strip(); check("glass is clear, and has its strip", max(s) - min(s) > 90, max(s)); b.say(page="<p>new"); b.say(end=True); time.sleep(1); check("a new page is as clear", near(mid(), kdl, 4), mid()); b.say(glass=False); until("solid again", lambda: near(mid(), C["sheet"]))
     b.quit()
     # ---- the channel: words that the page makes up, presses that nobody made, and presses that are too early
     known = tree("known", ("box/host.py", r"secrets\.token_hex\(16\)", '"known"'), ("box/page.js", r"e\.isTrusted && b", "b"), ("box/box.qml", r"!arm\.running && !sends && how === \"middle\"", "!sends"))

@@ -991,6 +991,10 @@ impl<W: LayoutElement> FloatingSpace<W> {
             let elem = picture.render(ctx.as_gles(), tile, pos, place, self.view_size, &may_make);
             if let Some(elem) = elem {
                 push(FieldRenderElement::from(elem).into());
+                if !tile.is_fading() {
+                    let push = &mut |elem: TileRenderElement<R>| push(elem.into());
+                    tile.render_behind_glass(ctx.r(), rect.loc, zoom, pos, push);
+                }
                 continue;
             }
 
@@ -1002,7 +1006,9 @@ impl<W: LayoutElement> FloatingSpace<W> {
             }
             // In the middle its menus may be larger than itself.
             let cut = (goal.rest || look.glide.is_some()).then_some(size);
-            tile.render(ctx.r(), Point::default(), pos, false, &mut |elem| {
+            // Small things are glass over as small a piece of what is behind them.
+            let behind = XrayPos::new(pos.pos_in_backdrop.upscale(pos.zoom), pos.zoom * zoom);
+            tile.render(ctx.r(), Point::default(), behind, false, &mut |elem| {
                 if let Some(elem) = small(elem.into(), place, cut, scale) {
                     push(elem.into());
                 }
@@ -1014,6 +1020,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
             let Some(home) = look.goal.and_then(|goal| goal.home) else {
                 continue;
             };
+            let px = px / xray_pos.zoom;
             let style = style(px, self.round_at(&look.id, home.size.w), colors.line);
             ring(ctx, &look.outline, home, style, push);
         }

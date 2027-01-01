@@ -29,7 +29,7 @@ How the parts fit together. The [plan](../PLAN.md) says why, [the concept](../co
 | `mail/` | `/usr/share/astrid/mail` | the user `astrid-mail`, `astrid-mail.service`: the only one that knows the password of a mailbox. `mail/send` is what root starts after Super+Y |
 | `world/` | `/usr/share/astrid/world` | the user `astrid-world`: where the person's own devices were and what they heard. `shell/world-view.qml` draws it, `astrid-world-view.service` |
 | `web/` | `/usr/share/astrid/web` | our part of Firefox: the extension, and `host.py`, which Firefox starts as the person. `bin/web` speaks with it |
-| `look/` | `/usr/share/astrid/look` | the day colors of the engine, and style files that give GTK and Qt programs our colors by day and by night. `bin/theme light\|dark` switches everything |
+| `look/` | `/usr/share/astrid/look` | the day colors of the engine, its glass, and style files that give GTK and Qt programs our colors by day and by night. `bin/theme light\|dark` and `bin/theme glass on\|off` switch everything |
 | `ears/`, `../out/ggml-base.en-q5_1.bin` | `/usr/share/astrid/ears` | what `bin/ears` hears with, and its licence. The rest of the folder tries `bin/ears` and `shell/Ears.qml` with recorded sentences and no microphone |
 | `box/` | `/usr/share/astrid/box` | the person, one process tree for each piece with a page of its own, started by `bin/box`: no network, no files, its own limits. `box/hostile/` holds what tries to get out, `pieces/check-box` runs it |
 | `blender/` | `/usr/share/astrid/blender` | inside each open Blender; `blend` speaks with it |
@@ -131,6 +131,24 @@ From then on "Nobody gets in" stands in the closed Line, over the lock screen an
 
 Super+Esc and `line stop` stop Astrid and shut nobody out, however long the keys are held. In Firefox pages cannot take Escape for themselves (`etc/firefox/policies`): it would tell people to press and hold Esc to leave the full screen.
 
+## The face
+
+`face/faced.py` opens the lock for the person the laptop belongs to, on laptops with an infrared camera that is made for it (Windows Hello). Its first lines say what it promises and what it does not.
+
+| Step | What happens |
+| --- | --- |
+| Learn | "Let my face open the lock" in the Line, or `os-sys face on`: Super+Y, 15 seconds in front of the camera, then the screen locks and the password makes it count (`root/rootd.py`, `learns`). Again adds to it, such as glasses |
+| Look | `door/lock.qml` asks when somebody is there: a key after the screen went dark, the lid, a wake-up, Enter without a password. Never just because it locked. PAM decides, with a file of its own (`etc/pam.d/astrid-face`) |
+| Forget | "Forget my face" or `os-sys face off`, at once and without a question |
+
+**The password comes first** after each start, after 12 hours, after a held Escape, after five looks at somebody else, and while a device waits to be let in. Signing in, the disk, sudo and Super+Y never ask for a face.
+
+**Our own light.** The camera lights every second picture. Only the difference of two pictures in a row is used, so what shines by itself, a phone or a screen, leaves nothing. A camera on a cable does not count, whatever it calls itself.
+
+**Who can see it.** The service has a user of its own, `astrid-face`, no network, and the infrared camera for itself: `etc/udev/rules.d/72-astrid-face.rules` takes it from every other program. It keeps rows of numbers in `/home/.astrid-face`, never a picture. `/run/astrid-face/ready` says who has a face here, `looks` is there while the camera runs, so the island can name it (`bin/uses`).
+
+**The two networks** are not in the repository: `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` from huggingface.co/opencv belong into `laptop/out/face`. Without them, or without such a camera, nothing offers a face. `face/check-face` tries every promise with made-up pictures, `check-face broken` breaks each one once.
+
 ## From your phone
 
 "Look at this from my phone", typed or said, brings the row "Let a device in". Until somebody says yes to it there is no page.
@@ -200,9 +218,15 @@ Measured with made-up data on this laptop (the store with 150,000 lines), the la
 
 ## Look
 
-Colors, sizes and times come from `shell/Tokens.qml`, for the day and for the night. The word for it stands in `~/.config/astrid/theme`; `bin/theme light|dark|toggle` writes it and tells every program. Two typefaces: Schibsted Grotesk for sentences, JetBrains Mono for figures, names and keys. Each quick action has a color of its own, as in code, and wears it only while it is on.
+Colors, sizes and times come from `shell/Tokens.qml`, for the day and for the night. The word for it stands in `~/.config/astrid/theme`; `bin/theme light|dark|toggle` and `bin/theme glass on|off|toggle` write it and tell every program. Two typefaces: Schibsted Grotesk for sentences, JetBrains Mono for figures, names and keys. Each quick action has a color of its own, as in code, and wears it only while it is on.
 
-**Islands** (`shell/Islands.qml`) float above the window in the middle and grow into a panel: left the window in front and the others, in the middle the time, what goes on, music and messages, right the quick actions (Super+A): Wi-Fi, Bluetooth, camera, microphone, theme, staying awake, performance, volume, light, battery. What comes shows as a card below the middle one, goes by itself after six seconds, and waits behind the bell until you put it away. Over a fullscreen program only what must be seen appears. One panel is open at a time, and each can be used with Tab, the arrows, Enter and Escape alone.
+**Islands** (`shell/Islands.qml`) stand at the top, in the strip the engine keeps free, and grow into a panel: at the left edge the window in front and the others, in the center of the screen the time, what goes on, music and messages, at the right edge the quick actions (Super+A): Wi-Fi, Bluetooth, camera, microphone, theme, staying awake, performance, volume, light, battery. What comes shows as a card below the middle one, goes by itself after six seconds, and waits behind the bell until you put it away. Over a fullscreen program only what must be seen appears. One panel is open at a time, and each can be used with Tab, the arrows, Enter and Escape alone.
+
+**Music** (`bin/music`, `music/`) is YouTube Music or Apple Music in a Firefox of its own, with a profile of its own, in the Flare "Music". `music play WORDS` looks for the words and presses the best hit; `pause`, `next`, `back`, `state`, `open`, `quit`. The Line knows "play WORDS" and the two names. The middle island shows the picture, the song, its place and the buttons, for any other player too; a press on the picture brings its window. Signing in is yours to do there, and the row with the address comes back on every page that is not the music's. Apple Music plays only after you press "Enable DRM" once: Firefox then fetches that part from Google. Advertisements of an account without a subscription stay. `music/check-music` tries it without a network.
+
+**The wallpaper** (`bin/wallpaper`, `wallpaper/`) is one thing in 3D, drawn in letters, faint behind the windows and on the lock screen, and every so often another one: made by hand, made up on the spot, or made by Astrid from a word (`skills/wallpaper`). `wallpaper/check-wallpaper` tries it.
+
+**Glass** is a switch of its own beside light and dark, in the quick actions, in the Line ("glass") and as `bin/theme glass on`. Every window, island, card and panel is then a tinted pane. Behind it lies soft light in the colors of the thing on the wallpaper (`wallpaper/Glow.qml`), blurred by the engine (`look/glass.kdl`), once for all windows. What floats blurs what is right below it. Our own windows and the terminal are clear in their ground only, so letters stay full. Programs of others know nothing of glass: the engine shows them at 84%, full screen at 100%, and those for pictures, films, 3D and games are left as they are. The world keeps its plain ground, for the names on the map. Without a wallpaper the light stays. Measured on the Predator with six windows: at rest the same 6.1 W as without, while windows move without a pause 14.1 W instead of 12.7. How it keeps up with 240 pictures a second stands in `../field/DESIGN.md`, 6.9. `check-theme` computes whether every text can be read on the brightest and darkest light there may be behind it.
 
 **The camera** is off for every program when the island says so (`root/camera`): the kernel lets go of it, also after a restart and for one that is plugged in later. Off needs no question. On needs Super+Y, or a program could do it. The microphone is muted in PipeWire, which a program of yours could undo.
 

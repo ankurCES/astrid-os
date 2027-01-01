@@ -72,6 +72,9 @@ Singleton {
     Use { id: photos }
     Use { id: microphone; now: f.takers(f.ears).concat(f.known(f.direct.microphone)) }
     readonly property var listeners: microphone.names; readonly property var watchers: camera.names
+    // The face that opens the lock (face/faced.py). known: there is one. hasFace: there is a camera for it
+    FileView { id: faces; path: "/run/astrid-face/ready"; watchChanges: true; printErrors: false; onFileChanged: reload() }
+    readonly property bool hasFace: faces.text().trim() !== ""; readonly property bool knowsFace: /:/.test(faces.text()); function face(on) { Quickshell.execDetached(["/usr/bin/os-sys", "face", on ? "on" : "off"]) }
     // The camera off for every program, by root's helper (root/camera). On again only after Super+Y, or a program could do it
     readonly property string eye: direct.eye ?? ""; function look(on) { Quickshell.execDetached(["/usr/bin/os-sys", "camera", on ? "on" : "off"]) }
     readonly property string used: {
@@ -95,6 +98,11 @@ Singleton {
         if (g.kind === "shell") return Niri.spawn(["loginctl", "terminate-session", ...ids])
         for (const id of ids) Keeper.ask({ do: "end", id }, r => Keeper.said(r.error ? H.flat(r.error) : News.called(g.name, 40) + " is out", !!r.error), 5000, "/run/astrid/door/door.sock")
     }
+    // What hangs behind the windows, and what they chose. bin/wallpaper writes both
+    readonly property var wall: { const c = parsed(chosen.text()), h = parsed(hangs.text()); return { on: c?.on !== false, stays: !!c?.stay, name: H.flat(h?.name), all: Array.isArray(h?.all) ? h.all.map(n => H.flat(n)) : [] } }
+    FileView { id: chosen; path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/astrid/wallpaper.json"; watchChanges: true; printErrors: false; onFileChanged: reload() }
+    FileView { id: hangs; path: Quickshell.env("XDG_RUNTIME_DIR") + "/astrid/wallpaper.json"; watchChanges: true; printErrors: false; onFileChanged: reload() }
+    function hang(...words) { Quickshell.execDetached(["/usr/lib/astrid/wallpaper", ...words]) }
     // The way in from outside for the person's own devices (door/out). door: its page is open; allowed: who was let in, and has been unlocked for; asker: who asks now. The first two are root's files, the last one the door's
     property bool door: false; property var allowed: []; property var asker: null
     function parsed(t) { try { return JSON.parse(t) } catch (e) { return null } }

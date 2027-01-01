@@ -7,6 +7,7 @@ import base64, html, json, os, secrets, signal, sys
 from PyQt6.QtCore import Q_ARG, QBuffer, QByteArray, QEvent, QIODevice, QMetaObject, QObject, QSocketNotifier, QUrl
 from PyQt6.QtGui import QGuiApplication, QImage, QImageReader, QSurfaceFormat
 from PyQt6.QtQml import QQmlApplicationEngine
+from PyQt6.QtQuick import QQuickWindow
 from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInterceptor, QWebEngineUrlScheme, QWebEngineUrlSchemeHandler
 from PyQt6.QtWebEngineQuick import QQuickWebEngineProfile, QtWebEngineQuick
 
@@ -14,7 +15,7 @@ HERE, URL = os.path.dirname(os.path.abspath(__file__)), 'box://piece/'; HEAD = o
 CSP = b"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'"
 s = QWebEngineUrlScheme(b'box'); s.setSyntax(s.Syntax.Host); s.setFlags(s.Flag.SecureScheme | s.Flag.CorsEnabled); s.registerScheme(s)
 f = QSurfaceFormat(); f.setRedBufferSize(8); f.setGreenBufferSize(8); f.setBlueBufferSize(8); QSurfaceFormat.setDefaultFormat(f)        # or Mesa gives 16 bits for each point, and near-black is another black in every part
-QtWebEngineQuick.initialize(); app = QGuiApplication(['astrid-piece']); app.setDesktopFileName('astrid-piece')
+QtWebEngineQuick.initialize(); QQuickWindow.setDefaultAlphaBuffer(True); app = QGuiApplication(['astrid-piece']); app.setDesktopFileName('astrid-piece')
 def say(**m):
     b = memoryview(json.dumps(m).encode() + b'\n')
     while b: b = b[os.write(1, b):]
@@ -24,7 +25,7 @@ page, whole, kept, given, files, png = bytearray(), True, '', {}, {}, bytearray(
 class Reading(QIODevice):
     """The page as far as it is written. It goes on until the end is there."""
     all = []
-    def __init__(r): super().__init__(); r.at, r.of = 0, page; r.head = f'<!doctype html><html{" light" if root.property("light") else ""}{f""" data-keep="{html.escape(kept)}" """ if kept else ""}>{HEAD}'.encode(); r.open(r.OpenModeFlag.ReadOnly); r.all[:] = [r]
+    def __init__(r): super().__init__(); r.at, r.of = 0, page; r.head = f'<!doctype html><html{" light" if root.property("light") else ""}{" glass" if root.property("glass") else ""}{f""" data-keep="{html.escape(kept)}" """ if kept else ""}>{HEAD}'.encode(); r.open(r.OpenModeFlag.ReadOnly); r.all[:] = [r]
     def rest(r): return len(r.head) + len(r.of) - r.at
     def isSequential(r): return True
     def bytesAvailable(r): return r.rest() + super().bytesAvailable()

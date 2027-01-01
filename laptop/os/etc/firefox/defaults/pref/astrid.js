@@ -21,6 +21,7 @@ pref("browser.tabs.inTitlebar", 0);
 pref("browser.toolbars.bookmarks.visibility", "never");
 // Our extension comes and changes with an update of the desktop: the folder of the program is looked through at each start, it holds nothing else
 pref("extensions.startupScanScopes", 4);
+pref("extensions.enabledScopes", 5);  // and not /usr/lib/mozilla/extensions: what lies there is for the music player alone
 // A finished download is a sentence in the Line
 pref("browser.download.alwaysOpenPanel", false);
 // Nobody asked for these: advertisements, weather and stories, chat programs, reports about the person

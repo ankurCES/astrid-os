@@ -1,0 +1,12 @@
+{
+  "manifest_version": 2,
+  "name": "Astrid Music",
+  "version": "1.0",
+  "description": "Presses the best hit when somebody asked for music by name, and tells the window when a page is not the music's own",
+  "browser_specific_settings": { "gecko": { "id": "music@astrid", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } },
+  "incognito": "not_allowed",
+  "permissions": ["https://music.youtube.com/*", "https://music.apple.com/*"],
+  "browser_action": { "default_title": "elsewhere", "default_area": "navbar" },
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [{ "matches": ["https://music.youtube.com/*", "https://music.apple.com/*"], "js": ["page.js"], "run_at": "document_start" }]
+}

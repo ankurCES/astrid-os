@@ -121,7 +121,7 @@ Item {
         model: e.code ? [] : e.marks
         Rectangle { required property var modelData; x: 8; y: e.yOf(modelData[0]); width: 2; height: 24; color: modelData[1] === "bad" ? Tokens.rose : Tokens.good }
     }
-    Rectangle { visible: e.code; x: e.aside; width: 42; y: e.head; height: e.low - e.head; color: Tokens.sheet }
+    Rectangle { visible: e.code && (!Tokens.glass || e.aside > 0); x: e.aside; width: 42; y: e.head; height: e.low - e.head; color: Tokens.full }
     Repeater {
         id: numbers; readonly property int first: !e.code ? 0 : e.even ? Math.max(0, Math.floor(e.head / 24)) : Math.max(0, e.lineAt(t.positionAt(0, e.head)) - 1)
         model: e.code ? Math.ceil((e.low - e.head) / 24) + 2 : 0

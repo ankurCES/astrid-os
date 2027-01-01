@@ -43,14 +43,15 @@ Scope {
                 Item {
                     required property int index; readonly property var flare: win.flares[index] ?? null
                     visible: flare !== null && !Niri.field?.moving && flare !== win.named; x: flare?.rect.x ?? 0; y: (flare?.rect.y ?? 0) + (flare?.rect.height ?? 0) + 6; width: flare?.rect.width ?? 0; height: 32
-                    Text { anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.flare?.name ?? ""; color: parent.flare?.here ? Tokens.ink : Tokens.soft; font { family: Tokens.face; pixelSize: 14 } }
+                    Rectangle { anchors.centerIn: parent; width: called.contentWidth + 20; height: 24; radius: 8; color: Tokens.ground; opacity: .85 }        // the wallpaper may be behind it
+                    Text { id: called; anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.flare?.name ?? ""; color: parent.flare?.here ? Tokens.ink : Tokens.soft; font { family: Tokens.face; pixelSize: 14 } }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Niri.act("FocusWorkspace", { reference: { Id: parent.flare.id } }); onDoubleClicked: f.begin(parent.flare.id) }
                     Accessible.role: Accessible.Button; Accessible.name: "Flare " + (flare?.name ?? ""); Accessible.onPressAction: f.begin(flare.id)
                 }
             }
             Rectangle {
                 visible: win.named !== null; readonly property rect at: win.named?.rect ?? Qt.rect(0, 0, 0, 0)
-                width: Math.min(at.width, Math.max(200, input.contentWidth + 32)); height: 26; x: at.x + (at.width - width) / 2; y: at.y + at.height + 9; radius: 9; color: Tokens.line; border { width: 1; color: f.taken ? Tokens.rose : Tokens.gold }
+                width: Math.min(at.width, Math.max(200, input.contentWidth + 32)); height: 26; x: at.x + (at.width - width) / 2; y: at.y + at.height + 9; radius: 9; color: Tokens.chip; border { width: 1; color: f.taken ? Tokens.rose : Tokens.gold }
                 // The marked name stays marked when the keyboard goes away for a moment, so that the first letter still replaces it
                 TextInput {
                     id: input

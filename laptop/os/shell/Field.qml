@@ -100,7 +100,7 @@ Scope {
             WlrLayershell.namespace: "astrid-names"; WlrLayershell.layer: WlrLayer.Top
             mask: Region {}
             Rectangle {
-                visible: win.at !== null; x: Math.round(win.at?.x ?? 0) + 10; y: Math.round(win.at?.y ?? 0) + 10; width: who.width + 22; height: 28; radius: Tokens.row; color: Tokens.line
+                visible: win.at !== null; x: Math.round(win.at?.x ?? 0) + 10; y: Math.round(win.at?.y ?? 0) + 10; width: who.width + 22; height: 28; radius: Tokens.row; color: Tokens.chip
                 Text { id: who; x: 11; anchors.verticalCenter: parent.verticalCenter; text: win.at?.says ?? ""; textFormat: Text.PlainText; color: Tokens.gold; font: met.font }
             }
             Repeater {
@@ -108,7 +108,7 @@ Scope {
                 Rectangle {
                     required property var modelData
                     function whole(v) { return Math.round(v * win.devicePixelRatio) / win.devicePixelRatio }
-                    x: whole(modelData.x + 10); y: whole(modelData.bottom) - height - 10; width: last.x + last.width + 12; height: 30; radius: Tokens.row; color: Tokens.line; border { width: 1; color: Tokens.edge } readonly property Item last: title.text ? title : name.text ? name : number
+                    x: whole(modelData.x + 10); y: whole(modelData.bottom) - height - 10; width: last.x + last.width + 12; height: 30; radius: Tokens.row; color: Tokens.chip; border { width: 1; color: Tokens.edge } readonly property Item last: title.text ? title : name.text ? name : number
                     component Word: Text { textFormat: Text.PlainText; font: met.font; anchors.baseline: number.baseline }
                     Text { id: number; x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData.number; color: Tokens.gold; font { family: Tokens.mono; pixelSize: 14 } }
                     Word { id: name; x: number.text ? 31 : 12; text: modelData.name; color: Tokens.ink }

@@ -240,12 +240,14 @@ impl<W: LayoutElement> FloatingSpace<W> {
             let pos = XrayPos::new(rect.loc, 1.);
             let picture = &look.picture;
             if let Some(elem) = picture.render(ctx.as_gles(), tile, pos, place, screen, &may_make) {
-                let elem = TileRenderElement::from(elem);
-                push(RescaleRenderElement::from_element(
-                    elem,
-                    Point::default(),
-                    1.,
-                ));
+                let mut push = |elem| {
+                    let elem = RescaleRenderElement::from_element(elem, Point::default(), 1.);
+                    push(elem);
+                };
+                push(TileRenderElement::from(elem));
+                if !tile.is_fading() {
+                    tile.render_behind_glass(ctx.r(), rect.loc, zoom, pos, &mut push);
+                }
                 continue;
             }
             let corner: Point<i32, Physical> = rect.loc.to_physical_precise_round(scale);

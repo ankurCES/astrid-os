@@ -27,7 +27,7 @@ ShellRoot {
             WlrLayershell.layer: WlrLayer.Overlay; WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive; WlrLayershell.namespace: "astrid-greet"
             Door {
                 id: door
-                anchors.fill: parent; theme: "/var/lib/astrid/theme"; signIn: true; name: root.name; said: root.said; busy: root.busy; used: root.visit
+                anchors.fill: parent; theme: "/var/lib/astrid/theme"; signIn: true; name: root.name; said: root.said; busy: root.busy; safe: root.seen; used: root.visit; art: root.art
                 onTyping: root.said = ""
                 onEntered: (name, password) => { root.said = ""; root.wait = 0; root.busy = true; root.name = name; root.secret = password; if (!rest.running) root.go() }
                 onPower: what => ending.exec(["systemctl", what])
@@ -57,5 +57,7 @@ ShellRoot {
     }
     // Who else is in this computer already, with the words of the Line
     Process { running: true; command: ["/usr/lib/astrid/uses"]; stdout: SplitParser { onRead: line => { const m = JSON.parse(line); root.visit = [m.visit, m.nobody && "Nobody gets in"].filter(Boolean).join(". ") } } }
+    // One of the things that hang behind the windows, made here, as no home can be read yet. Only once the sign-in itself stands
+    property var art: null; Process { running: root.seen; command: ["/usr/lib/astrid/wallpaper", "draw"]; stdout: StdioCollector { onStreamFinished: try { root.art = JSON.parse(text) } catch (e) { } } }
     Process { id: ending; onExited: code => { if (code) root.said = "Not possible right now. Someone may still be signed in" } }
 }

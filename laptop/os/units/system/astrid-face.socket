@@ -1,0 +1,11 @@
+[Unit]
+Description=Where the lock asks for a face
+# The two networks are not in the repository (../../THIRD_PARTY.md). Without them there is no face unlock, and nothing offers it
+ConditionPathExists=/usr/share/astrid/face/face_recognition_sface_2021dec.onnx
+
+[Socket]
+ListenStream=/run/astrid/face.sock
+SocketGroup=wheel
+SocketMode=0660
+# So the shell knows that there is a camera for it (rules.d/72-astrid-face.rules starts this when it finds one)
+ExecStartPost=/usr/bin/sh -c '[ -s /run/astrid-face/ready ] || echo {} > /run/astrid-face/ready'

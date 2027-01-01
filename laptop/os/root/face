@@ -1,0 +1,8 @@
+#!/bin/sh
+# face look|typed   Started by PAM. look (etc/pam.d/astrid-face): whether the person is in front of this laptop; what it prints stands on the lock screen. typed (astrid-lock, greetd): the password was right just now, and only for some hours after that a face opens anything (face/faced.py)
+S=UNIX-CONNECT:/run/astrid/face.sock; [ -S "${S#*:}" ] || exit 1
+case $1 in
+typed) printf '{"do":"typed","uid":%d}\n' "$(id -u "${PAM_USER:?}")" | socat -u - "$S" ;;
+look) a=$(echo '{"do":"look"}' | socat -t 8 - "$S"); [ "$a" = '{"face": "yes"}' ] || { printf '%s\n' "$a" | sed -n 's/.*"why": "\([^"]*\)".*/\1/p'; exit 1; } ;;
+*) exit 2 ;;
+esac 2>/dev/null

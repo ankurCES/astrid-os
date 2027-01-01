@@ -1,6 +1,8 @@
 #!/bin/sh
+# lock-now look   the lock screen, if it is there, looks whether it knows the person (the lid was opened, the laptop woke)
 # Locks. Returns 0 only when every screen is covered, and never takes longer than 4 s: logind waits 5 and then sleeps, locked or not
 ask() { [ "$(LC_ALL=C.UTF-8 timeout 1 qs ipc --any-display -p /usr/share/astrid/door/lock.qml call lock "$1" 2>/dev/null | tail -n1)" = true ]; }    # Qt puts warnings about the language before the answer
+[ "$1" != look ] || { ask look; exit; }
 end=$(($(date +%s%N) + 2900000000))
 ask engage || { echo locked > "$XDG_RUNTIME_DIR/astrid-locked"; systemctl --user --no-block restart astrid-lock.service; }    # the file makes it lock as it starts
 until ask secure; do

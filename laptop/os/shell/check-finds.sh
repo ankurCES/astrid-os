@@ -115,7 +115,7 @@ try:
     hits("gmail"); first("by another name", ("Mail", "3 need an answer"))
     SAYS["word"] = {"says": "Noted"}; hits("note buy a cable"); enter(); says("Noted"); assert told[-1] == {"do": "word", "word": "add", "at": "notes:", "text": "buy a cable"}, told[-1]
     hits(); i = next(i for i, h in enumerate(rows()) if h[1].startswith("Not written yet")); key(*["-k", "Down"] * (i - state()["chosen"])); enter(); wait("tries again", lambda: [m for m in told if m["do"] == "word"][1:] == [told[-1]]); wait("and the row is gone", lambda: not any(h[1].startswith("Not written") for h in hits()))
-    hits("music ocean waves"); first("music", ('Music "ocean waves"', "YouTube Music, in Firefox")); enter(); wait("in Firefox", lambda: {"Spawn": {"command": ["firefox", "https://music.youtube.com/search?q=ocean%20waves"]}} in actions)
+    hits("music ocean waves"); first("music", ('Play "ocean waves"', "YouTube Music")); enter(); wait("in the player", lambda: {"Spawn": {"command": ["/usr/lib/astrid/music", "play", "ocean waves"]}} in actions)
     SAYS["open"] = {"error": "This folder is gone"}; hits("barn"); enter(); says("This folder is gone"); say("say"); SAYS["open"] = {"ok": True}
     done("opens what the clerk names, writes a note, looks for music")
 
@@ -123,7 +123,7 @@ try:
     ask = lambda t: (t, "Asks Astrid")
     want = {"mail": "Mail", "e-mail": "Mail", "inbox": "Firefox: Inbox", "letters": "Mail", "files": "Files", "folders": "Files", "home folder": "Files", "notes": "Notes", "firefox": "Firefox: Inbox", "fire": "Firefox: Inbox", "blend": "Blender: Garden.blend", "foot": "Terminal", "signal": "Signal",
         "wifi": "Wi-Fi", "volume": "Sound", "headphones": "Bluetooth", "brightness": "Screen", "battery": "Power", "keys": "Keys", "help": "Keys", "lock": "Lock", "sleep": "Sleep", "shut down": "Shut down", "restart": "Restart", "screenshot": "Screenshot", "new flare": "New Flare", "work": "Work", "name this flare harbor": 'Name this Flare "harbor"',
-        "documents": "Documents", "barn": "barn", "ssh barn": "barn", "tides": "Firefox: Tides in Lisbon", "github.com": "github.com", "12*3": "= 36", "timer 5 minutes": "Timer, 5 minutes", "note call mom": 'Note "call mom"', "note: call mom": 'Note "call mom"', "music tides": 'Music "tides"', "forget this chat": "Forget this chat",
+        "documents": "Documents", "barn": "barn", "ssh barn": "barn", "tides": "Firefox: Tides in Lisbon", "github.com": "github.com", "12*3": "= 36", "timer 5 minutes": "Timer, 5 minutes", "note call mom": 'Note "call mom"', "note: call mom": 'Note "call mom"', "music tides": 'Play "tides"', "play tides": 'Play "tides"', "apple music": "Apple Music", "forget this chat": "Forget this chat",
         "what is in my inbox": ask("what is in my inbox"), "make me a sign for the garden": ask("make me a sign for the garden"), "write to theo that I am late": ask("write to theo that I am late"), "is the volume too high?": ask("is the volume too high?"), "qwertz": ask("qwertz")}
     for text, row in want.items(): hits(text); s = wait("a row", lambda: state()["hits"] and state()); got = s["hits"][s["chosen"]]; assert got[0] == (row if type(row) is str else row[0]) and (type(row) is str or got[1] == row[1]), (text, row, s)
     # a tab with a short title does not come before the window with a long one

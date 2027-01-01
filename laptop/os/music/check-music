@@ -1,0 +1,87 @@
+#!/usr/bin/python3
+"""FIELD=ENGINE check-music    The player on the real engine as a hidden screen (../pieces/check-pieces.sh says what FIELD is), with made pages in place of the two services.
+It runs in a small system of its own: no network, a sound device that nobody hears, nothing of the person's home, bus or music. Needs the laptop: firefox, bwrap, grim, pipewire. Half a minute. PICTURES=FOLDER keeps the pictures"""
+import http.server, importlib, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+W, OS, X = '/tmp/w', os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}'
+if 'INSIDE' not in os.environ:
+    F = os.environ.get('FIELD') or sys.exit('FIELD= has to name the engine, built as a hidden screen. It runs on the laptop')
+    with tempfile.TemporaryDirectory(prefix='cm-') as T:
+        for d in 'home', 'r', 'pictures', 'moz/' + X, 'share': os.makedirs(f'{T}/{d}')
+        os.chmod(T + '/r', 0o700); [shutil.copytree(f'{OS}/{d}', f'{T}/os/{d}') for d in ('bin', 'music', 'web', 'etc', 'shell')]; shutil.copytree(OS + '/web', T + '/share/web'); shutil.copytree(OS + '/etc/firefox', T + '/etc')
+        # http and a port of their own in place of https, as nobody here can sign for the two names
+        for f in 'music/extension/manifest.json', 'bin/music': t = open(f'{T}/os/{f}').read(); open(f'{T}/os/{f}', 'w').write(re.sub(r'https://(music\.\w+\.com)/', r'http://\1/' if f.endswith('json') else r'http://\1:8011/', t).replace("'/usr/lib/firefox/firefox'", f"'{W}/fox'"))
+        open(T + '/etc/defaults/pref/zz-test.js', 'w').write('pref("network.dns.localDomains", "music.youtube.com,music.apple.com,signin.example");\npref("network.stricttransportsecurity.preloadlist", false);\npref("dom.security.https_first", false);\n')
+        subprocess.run(['python3', '-m', 'zipfile', '-c', f'{T}/moz/{X}/music@astrid.xpi', 'manifest.json', 'background.js', 'page.js'], cwd=T + '/os/music/extension', check=True)
+        nodes = [n for n in sorted(os.listdir('/dev/dri')) if n.startswith('renderD') and open(f'/sys/class/drm/{n}/device/vendor').read().strip() != '0x10de'][:1]        # Mesa would open every chip there is, and wake the large one
+        r = subprocess.run(['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', *(x for n in nodes for x in ('--dev-bind', '/dev/dri/' + n, '/dev/dri/' + n)),        # and no sound card: a sound server that has never seen it turns it to 40%
+            '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/home', '--tmpfs', '/run/user', '--tmpfs', '/run/dbus', '--tmpfs', '/run/astrid',
+            '--bind', T, W, '--ro-bind', F, W + '/engine', '--ro-bind', T + '/etc', '/etc/firefox', '--tmpfs', '/usr/share/astrid', '--ro-bind', T + '/share/web', '/usr/share/astrid/web', '--tmpfs', '/usr/lib/mozilla', '--ro-bind', T + '/moz', '/usr/lib/mozilla',
+            '--unshare-net', '--unshare-pid', '--die-with-parent', '--clearenv', '--setenv', 'INSIDE', '1', '--setenv', 'PATH', '/usr/bin', '--chdir', W, 'python3', '-B', W + '/os/music/check-music'])
+        if P := os.environ.get('PICTURES'): shutil.copytree(T + '/pictures', P, dirs_exist_ok=True)
+    sys.exit(r.returncode)
+
+# ---- inside
+env = dict(HOME=W + '/home', PATH='/usr/bin', XDG_RUNTIME_DIR=W + '/r', XDG_CURRENT_DESKTOP='niri', XDG_SESSION_TYPE='wayland', LANG='C.UTF-8', TZ='America/New_York', DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nowhere', DBUS_SESSION_BUS_ADDRESS=f'unix:path={W}/r/bus', __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/50_mesa.json', NO_AT_BRIDGE='1')
+log, ran, good = open(W + '/log', 'w'), [], 0
+def start(*a, **k): ran.append(subprocess.Popen(a, **{'env': env, 'stdout': log, 'stderr': log, 'stdin': subprocess.DEVNULL, **k})); return ran[-1]
+def wait(what, test, seconds=8):
+    stop = time.monotonic() + seconds
+    while not (got := test()): assert time.monotonic() < stop, what() if callable(what) else what; time.sleep(.05)
+    return got
+def ok(what): global good; good += 1; print('ok   ', what, flush=True)
+# A service: it plays what was looked for, as they do, and tells the browser of it. Apple's shows its button a moment before it listens to it
+PAGE = '''<!doctype html><title>Service</title><style>body::before{content:"";position:fixed;inset:0;background:#1b5e9a}</style><body><script>
+const q = new URLSearchParams(location.search), words = q.get("q") ?? q.get("term"), yt = location.hostname === "music.youtube.com"; let n = 0, pressed = 0
+function tone() { const r = 8000, s = 40, b = new DataView(new ArrayBuffer(44 + r * s)), put = (at, t) => [...t].forEach((c, i) => b.setUint8(at + i, c.charCodeAt())); put(0, "RIFF"); b.setUint32(4, 36 + r * s, true); put(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, r, true); b.setUint32(28, r, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); put(36, "data"); b.setUint32(40, r * s, true); for (let i = 0; i < r * s; i++) b.setUint8(44 + i, 128 + 60 * Math.sin(i / 3)); return URL.createObjectURL(new Blob([b], { type: "audio/wav" })) }
+const a = new Audio(tone()), tell = () => navigator.mediaSession.metadata = new MediaMetadata({ title: n ? "Number " + n : words, artist: yt ? "The Tides" : "The Orchard", album: "pressed " + pressed })
+function play() { pressed++; a.play(); tell() }
+navigator.mediaSession.setActionHandler("nexttrack", () => { n++; a.currentTime = 0; tell() })
+if (words) setTimeout(() => { document.body.innerHTML = yt ? '<ytmusic-responsive-list-item-renderer><ytmusic-play-button-renderer>wrong</ytmusic-play-button-renderer></ytmusic-responsive-list-item-renderer><ytmusic-card-shelf-renderer><yt-button-renderer><button>Play</button></yt-button-renderer><yt-button-renderer><button>Save</button></yt-button-renderer></ytmusic-card-shelf-renderer>'
+    : '<div data-testid="top-search-result"><button data-testid="play-button"><svg iconstate="play"></svg></button></div>'; const b = document.querySelector("button"); setTimeout(() => b.onclick = () => { play(); b.querySelector("svg")?.setAttribute("iconstate", "pause") }, yt ? 0 : 1500) }, 400)
+addEventListener("beforeunload", e => e.preventDefault())
+</script>'''.encode()
+asked = []
+class Site(http.server.BaseHTTPRequestHandler):
+    def do_GET(s): asked.append(s.headers['Host'] + s.path); s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.end_headers(); s.wfile.write(PAGE)
+    def log_message(*a): pass
+def words(*a, fails=False):
+    r = subprocess.run([sys.executable, '-I', W + '/os/bin/music', *a], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60); assert (r.returncode != 0) == fails, (a, r.stdout, r.stderr); return (r.stdout + r.stderr).strip()
+def niri(m):
+    with socket.socket(socket.AF_UNIX) as c: c.settimeout(5); c.connect(env['NIRI_SOCKET']); c.sendall(json.dumps(m).encode() + b'\n'); return json.loads(c.makefile().readline())['Ok']
+def music(): return next((w for w in niri('Windows')['Windows'] if w['app_id'] == 'astrid-music'), None)
+def flares(): return {s['name']: s for s in niri('Workspaces')['Workspaces']}
+def front(): return next((w['app_id'] for w in niri('Windows')['Windows'] if w['is_focused']), None)
+def row(name):
+    """Whether something stands above the page: the color of the page reaches the top of the window, or begins below."""
+    subprocess.run(['grim', '-t', 'ppm', W + '/p.ppm'], env=env, check=True); subprocess.run(['grim', f'{W}/pictures/{name}.png'], env=env); raw = open(W + '/p.ppm', 'rb').read(); w, h = map(int, raw.split(b'\n', 2)[1].split()); raw = raw[-w * h * 3:]
+    page = [y for y in range(h) if all(abs(a - b) < 9 for a, b in zip(raw[(y * w + w // 2) * 3:][:3], (0x1b, 0x5e, 0x9a)))]; top = 56 * 1.5; return page and page[0] > top + 30
+try:
+    threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', 8011), Site).serve_forever, daemon=True).start()
+    open(W + '/bus.conf', 'w').write(f'<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "x"><busconfig><type>session</type><listen>unix:path={W}/r/bus</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
+    start('dbus-daemon', '--config-file=' + W + '/bus.conf', '--nofork'); wait('a bus', lambda: os.path.exists(W + '/r/bus')); start('pipewire'); wait('a sound server', lambda: os.path.exists(W + '/r/pipewire-0')); start('pipewire-pulse'); start('wireplumber'); wait('its other half', lambda: os.path.exists(W + '/r/pulse/native'))
+    wait('a silent sound device', lambda: subprocess.run(['pactl', 'load-module', 'module-null-sink', 'sink_name=silent'], env=env, capture_output=True).returncode == 0)
+    open(W + '/field.kdl', 'w').write(re.sub(r'(?m)^(include|spawn-sh-at-startup) .*$', '', open(W + '/os/etc/niri/config.kdl').read()) + '\noutput "headless-1" { scale 1.5; }\n')
+    e = start(W + '/engine', 'box_host', '--ignored', '--nocapture', '--test-threads', '1', env=dict(env, BOX_CONFIG=W + '/field.kdl'), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    line = next(l for l in e.stdout if 'ready ' in l).split(); env.update(WAYLAND_DISPLAY=line[-2], NIRI_SOCKET=line[-1]); threading.Thread(target=lambda: [log.write(l) for l in e.stdout], daemon=True).start()
+    open(W + '/fox', 'w').write(f'#!/bin/sh\nWAYLAND_DISPLAY={line[-2]} NIRI_SOCKET={line[-1]} exec /usr/lib/firefox/firefox "$@"\n'); os.chmod(W + '/fox', 0o755)        # this engine does not tell them to the programs that it starts
+    # Somebody else's player, which is none of ours
+    sys.path.insert(0, W + '/os/shell'); B = importlib.import_module('check-bus'); P = 'org.mpris.MediaPlayer2'; did = []
+    B.Bus(env['DBUS_SESSION_BUS_ADDRESS'], P + '.radio', {'/org/mpris/MediaPlayer2': {P: {'Identity': ('s', 'Radio')}, P + '.Player': {'PlaybackStatus': ('s', 'Playing'), 'Metadata': ('a{sv}', {'xesam:title': ('s', 'Morning News')}), 'CanControl': ('b', 1), 'CanPause': ('b', 1), 'CanPlay': ('b', 1), 'Position': ('x', 0)}}}, lambda p, w, x: did.append(w) or ('', []))
+    start('foot', '-a', 'work'); wait('a window', lambda: front() == 'work')
+
+    assert 'music play WORDS' in words(fails=True) and 'music play' in words('from', 'elsewhere', fails=True); assert words('state') == words('pause') == 'Nothing plays'; ok('without the player nothing plays, whatever the radio says')
+    assert words('open') == ''; w = music(); assert w['workspace_id'] == flares()['Music']['id'] and wait('the person is there', lambda: front() == 'astrid-music'); own = W + '/home/.local/share/astrid/music'; assert os.stat(own).st_mode & 0o777 == 0o700; ok('open: in a Flare of its own, with the person')
+    wait('its page', lambda: 'music.youtube.com:8011/' in asked); wait('no row above it', lambda: row('service') is False, 10); ok('no row above the page')
+    niri({'Action': {'FocusWorkspace': {'reference': {'Index': 1}}}}); wait('back at work', lambda: front() == 'work')
+    r = words('play', 'blue', 'harbor'); assert r.startswith('Plays: blue harbor, The Tides, pressed 1, 0:0') and r.endswith(' of 0:40'), r; assert front() == 'work' and not music()['is_urgent'] and len(niri('Windows')['Windows']) == 2, niri('Windows'); ok('play WORDS: the best hit, pressed once, and the person stays at work: ' + r)
+    assert words('pause').startswith('Paused: blue harbor') and words('play').startswith('Plays: blue harbor') and words('next').startswith('Plays: Number 1, The Tides') and words('back').startswith('Plays') and not did, did; ok('pause, play, next: ours, not the radio')
+    r = words('play', 'green "hills" & #1'); assert r.startswith('Plays: green "hills" & #1, The Tides, pressed 1'), r; ok('the next wish in the same window, without "Leave page?": ' + r)
+    assert words('from', 'apple') == '' and json.load(open(W + '/home/.config/astrid/music.json')) == {'from': 'apple'} and wait('there', lambda: front() == 'astrid-music'); r = words('play', 'quiet lake'); assert r.startswith('Plays: quiet lake, The Orchard, pressed 1'), r; ok('from apple, whose button listens late: ' + r)
+    subprocess.Popen([W + '/fox', '--name', 'astrid-music', '--profile', own, 'http://signin.example:8011/'], env=env, stdout=log, stderr=log); wait('the other page', lambda: 'signin.example:8011/' in asked); wait('its address', lambda: row('elsewhere') is True, 10); ok('on any other page the row with the address is there')
+    assert words('quit') == '' and wait('gone', lambda: music() is None); assert words('state') == 'Nothing plays'; ok('quit')
+    # The person's own Firefox has nothing of this
+    f = start('/usr/lib/firefox/firefox', '--headless', 'about:blank'); import glob; l = wait('a profile', lambda: [a for p in glob.glob(W + '/home/.config/mozilla/firefox/*/extensions.json') + glob.glob(W + '/home/.mozilla/firefox/*/extensions.json') for a in json.loads(open(p).read() or '{}').get('addons', [])], 20); assert not any(a['id'] == 'music@astrid' for a in l), l; ok("the person's own Firefox does not have our helper")
+    print(f'music: all {good} are right')
+except BaseException: print('\n'.join(open(W + '/log', errors='replace').read().splitlines()[-15:])[-1500:], file=sys.stderr); raise
+finally:
+    for p in reversed(ran): p.kill()

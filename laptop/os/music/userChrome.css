@@ -1,0 +1,4 @@
+/* The player is a window without a row on top, as long as the page is the music's own. What Firefox asks the person, such as whether protected songs may play, still shows. ../web/userChrome.css is how Firefox looks here */
+@import url("file:///usr/share/astrid/web/userChrome.css");
+[id^="music_astrid"] { display: none !important; }
+:root:has([id^="music_astrid"][label="music"]) #nav-bar { visibility: collapse !important; height: 0 !important; min-height: 0 !important; padding: 0 !important; overflow: clip !important; }

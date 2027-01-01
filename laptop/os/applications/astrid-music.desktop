@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+GenericName=Music player
+Comment=YouTube Music and Apple Music
+Keywords=YouTube Music;Apple Music;songs;player;
+TryExec=/usr/lib/firefox/firefox
+Exec=/usr/lib/astrid/music open
+Icon=multimedia-audio-player
+StartupWMClass=astrid-music
+Categories=AudioVideo;Audio;Player;Network;

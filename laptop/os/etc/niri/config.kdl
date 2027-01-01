@@ -21,7 +21,7 @@ cursor {
     hide-after-inactive-ms 4000
 }
 layout {
-    background-color "#0b0c10"
+    background-color "transparent"        // what is behind it: backdrop-color, and the wallpaper
     // one thing in the middle, the others at rest left and right of it. These are also the built-in numbers
     field {
         middle 0.62; column 420; rest-rate 60
@@ -77,6 +77,8 @@ window-rule {
     block-out-from "screen-capture"
 }
 layer-rule { match namespace="^astrid-world$"; block-out-from "screen-capture"; }
+// What hangs behind the windows stands still while the Flares slide over it. Where it is off or died, the same color without it
+layer-rule { match namespace="^astrid-wallpaper$"; place-within-backdrop true; }
 window-rule { open-maximized-to-edges false; }
 window-rule { match title="^Picture.in.[Pp]icture$"; open-focused false; }
 window-rule { match app-id="^foot$" title="^Tests, "; open-focused false; }
@@ -163,6 +165,8 @@ switch-events {
 }
 // by day this is a link to our colors of the day, by night it is not there: /usr/lib/astrid/theme
 include optional=true "~/.config/astrid/theme.kdl"
+// the same way, while everything is glass
+include optional=true "~/.config/astrid/glass.kdl"
 // what was kept in the Screen card. niri takes the first word on a screen, so it stands above your own file
 include optional=true "~/.config/astrid/screen.kdl"
 include optional=true "~/.config/astrid/niri.kdl"

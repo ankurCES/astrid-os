@@ -26,26 +26,28 @@ else # in one step, as the old engine keeps new libraries out and the new one ne
   echo 'Updating everything from Arch too, which can take some minutes'; pac -Syu --needed astrid/niri $m; echo 'Done. Restart when it suits you, some of it is used from then on'
   w=$(reads niri) || { printf '%s\n' 'The new window engine does not read its settings, so the rest of the desktop stays as it was:' "$w" >&2; exit 1; }
 fi
-P=(rtkit socat swayidle playerctl fd dconf ripgrep tmux openssh python-gobject qt6-multimedia); m=$(pacman -T "${P[@]}" 2>/dev/null || true); [ -z "$m" ] || pac -S --needed $m
+P=(rtkit socat swayidle playerctl fd dconf ripgrep tmux openssh python-gobject qt6-multimedia onnxruntime-cpu python-numpy v4l-utils); m=$(pacman -T "${P[@]}" 2>/dev/null || true); [ -z "$m" ] || pac -S --needed $m
 # With no package to change pacman kept no state, and there would be no way back from what follows. The same desktop once more needs none, if nobody changed its settings
 sum=$(find . -type f -exec sha256sum {} + | sort | sha256sum); same() { [ "$sum" = "$(cat /usr/share/astrid/sum 2>/dev/null)" ] && [ -z "$(cd os/etc; find . -type f ! -exec cmp -s {} /etc/{} \; -print)" ]; }
 ! live || [ "$(ls /.snapshots 2>/dev/null || true)" != "$was" ] || [ ! -x /usr/lib/astrid/root/state ] || same || /usr/lib/astrid/root/state before 'a new desktop'
 
 # everything of ours is replaced as a whole, so nothing old stays behind: first all of it beside the old and onto the disk, then each folder in one step. Without /usr/lib/astrid nobody could sign in after the power went
-A=(/usr/share/astrid/{world,sheets,mail,web,look,shell,door,skills,blender,pieces,box} /usr/lib/astrid); rm -rf "${A[@]/%/.new}"; mkdir -p /usr/share/astrid; for d in "${A[@]::${#A[@]}-1}"; do cp -r "os/${d##*/}" "$d.new"; done; rm -rf /usr/share/astrid/{world,sheets,mail,web,look,shell,door,blender,pieces}.new/check-* /usr/share/astrid/door.new/out/check-* /usr/share/astrid/world.new/made-up.py /usr/share/astrid/pieces.new/{bad,good,old,teach,make-places,piece.gbnf} /usr/share/astrid/box.new/hostile; cp -r os/bin "${A[-1]}.new"; cp -r os/root "${A[-1]}.new/root"; rm "${A[-1]}.new/"{check-{flares,halt,hands},root/check-*}
+A=(/usr/share/astrid/{world,sheets,mail,web,look,shell,door,skills,blender,pieces,box,wallpaper,music,face} /usr/lib/astrid); rm -rf "${A[@]/%/.new}"; mkdir -p /usr/share/astrid; for d in "${A[@]::${#A[@]}-1}"; do cp -r "os/${d##*/}" "$d.new"; done; rm -rf /usr/share/astrid/{world,sheets,mail,web,look,shell,door,blender,pieces,wallpaper,music,face}.new/check-* /usr/share/astrid/door.new/out/check-* /usr/share/astrid/world.new/made-up.py /usr/share/astrid/pieces.new/{bad,good,old,teach,make-places,piece.gbnf} /usr/share/astrid/box.new/hostile; cp -r os/bin "${A[-1]}.new"; cp -r os/root "${A[-1]}.new/root"; rm "${A[-1]}.new/"{check-{flares,halt,hands},root/check-*}
 # The four parts of GStreamer that the eye may load, see units/user/astrid-guest.service. Links, so that they are always Arch's newest, also when Arch sends them later
 mkdir /usr/lib/astrid.new/eye; ln -s /usr/lib/gstreamer-1.0/libgst{coreelements,app,pipewire,va}.so /usr/lib/astrid.new/eye/
 # The letters of the editor, whose lines are 24 px high: Qt takes that from the font alone
 python3 os/sheets/airy fonts/JetBrainsMono-Regular.ttf 14 24 /usr/share/astrid/shell.new/code.ttf; python3 os/sheets/airy fonts/SchibstedGrotesk.ttf 15 24 /usr/share/astrid/shell.new/letters.ttf; rm /usr/share/astrid/sheets.new/airy
 chmod -R u=rwX,go=rX "${A[@]/%/.new}"; chmod 755 /usr/lib/astrid.new/{*,root/*} 2>/dev/null || true; sync -f /usr
 for d in "${A[@]}"; do [ -d "$d" ] && mv --exchange -T "$d.new" "$d" 2>/dev/null || { rm -rf "$d"; mv "$d.new" "$d"; }; rm -rf "$d.new"; done
-python3 -m compileall -q /usr/share/astrid/{pieces,box,sheets,mail,web,world} /usr/lib/astrid/names.py  # its keeper starts at a key press, and nobody but root can keep the result there
-for c in os-sys desk blend on-nvidia piece sheet web world; do [ ! -e os/bin/$c ] || ln -sf /usr/lib/astrid/$c /usr/bin/$c; done; install -d /usr/local/bin; for c in blender firefox astrid-first; do ln -sf /usr/lib/astrid/$c /usr/local/bin/$c; done
+python3 -m compileall -q /usr/share/astrid/{pieces,box,sheets,mail,web,world,face} /usr/lib/astrid/names.py  # its keeper starts at a key press, and nobody but root can keep the result there
+for c in os-sys desk blend on-nvidia piece sheet web world wallpaper music; do [ ! -e os/bin/$c ] || ln -sf /usr/lib/astrid/$c /usr/bin/$c; done; install -d /usr/local/bin; for c in blender firefox astrid-first; do ln -sf /usr/lib/astrid/$c /usr/local/bin/$c; done
 install -Dm644 -t /usr/local/share/applications os/applications/*.desktop  # where they win over Arch's: Firefox starts through ours, and foot is called Terminal
 # What belongs to the programs of others. A part that is not there yet is left out
 part() { [ ! -e "$1" ] || install -Dm644 -t "$2" "$1"; }
 part os/web/astrid_web.json /usr/lib/mozilla/native-messaging-hosts; for f in astrid astrid-day; do part os/sheets/$f.theme /usr/share/org.kde.syntax-highlighting/themes; done
-[ ! -d os/web/extension ] || { x=/usr/lib/firefox/browser/extensions; mkdir -p $x; (cd os/web/extension; python3 -m zipfile -c "$new/web.xpi" *); install -m644 "$new/web.xpi" $x/web@astrid.xpi.new; mv $x/web@astrid.xpi.new $x/web@astrid.xpi; }
+# Firefox takes extensions without Mozilla's signature from these two folders alone: the first for everybody, the second only for the music player (os/music/user.js)
+for e in web=/usr/lib/firefox/browser/extensions 'music=/usr/lib/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}'; do n=${e%%=*} x=${e#*=}; [ -d os/$n/extension ] || continue; mkdir -p "$x"; (cd os/$n/extension; python3 -m zipfile -c "$new/$n.xpi" *); install -m644 "$new/$n.xpi" "$x/$n@astrid.xpi.new"; mv "$x/$n@astrid.xpi.new" "$x/$n@astrid.xpi"; done
+! ls face_*.onnx >/dev/null 2>&1 || install -Dm644 -t /usr/share/astrid/face face_*.onnx
 [ ! -s ggml-base.en-q5_1.bin ] || install -Dm644 -t /usr/share/astrid/ears ggml-base.en-q5_1.bin os/ears/LICENSE
 install -Dm644 -t /usr/share/fonts/astrid fonts/*.ttf; fc-cache -sf  # all anew: in the image every folder has the same time, so a list made before the last fonts came looks right for ever
 install -Dm644 -t /usr/lib/systemd/system os/units/system/*; install -Dm644 -t /usr/lib/systemd/user os/units/user/*
@@ -102,8 +104,8 @@ if [ "$(findmnt -no FSROOT /)" = /@ ] && [ -s $E/astrid.conf ]; then
 fi
 # What has to wait from the start says so in [Install]. A unit that is empty, or whose program has not come yet, is left out. astrid-root is not looked for: without it nothing can be repaired
 m=(); for u in os/units/system/astrid-[!r]*; do p=$(grep -ohm1 '/usr/\(lib\|share\)/astrid/[^ ]*' "${u%.*}.service" 2>/dev/null) && [ -e "$p" ] && grep -q '^\[Install\]' "$u" && m+=("${u##*/}"); done
-systemctl enable -q astrid-root.socket astrid-flathub astrid-sleep "${m[@]}"; systemctl --global enable -q astrid-shell astrid-lock astrid-idle astrid-flares astrid-guest.path; [ ! -x /opt/astrid/core/bin/astrid ] || systemctl --global enable -q astrid
-if live; then systemd-tmpfiles --create /etc/tmpfiles.d/astrid.conf; systemctl daemon-reload; udevadm control --reload; systemctl reload systemd-logind dbus  # its rule for the world counts only once that user is there
+systemctl enable -q astrid-root.socket astrid-flathub astrid-sleep "${m[@]}"; systemctl --global enable -q astrid-shell astrid-wallpaper astrid-lock astrid-idle astrid-flares astrid-guest.path; [ ! -x /opt/astrid/core/bin/astrid ] || systemctl --global enable -q astrid
+if live; then systemd-tmpfiles --create /etc/tmpfiles.d/astrid.conf; systemctl daemon-reload; udevadm control --reload; systemctl stop astrid-face.service 2>/dev/null || true; udevadm trigger -c change -s video4linux; systemctl reload systemd-logind dbus  # its rule for the world counts only once that user is there
   systemctl start astrid-root.socket "${m[@]}"; systemctl try-restart astrid-root.socket "${m[@]}" "${m[@]/%.*/.service}"  # in one step, or the mail would be away twice
   systemctl reload polkit 2>/dev/null || systemctl try-restart polkit
   systemctl reload 'user@*.service' || true; systemctl start --no-block astrid-flathub; fi  # the person's own service manager outlives signing out while anything of theirs stays connected, and would not know the new units

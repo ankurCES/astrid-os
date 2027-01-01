@@ -70,7 +70,7 @@ Item {
     property var came: []; property string of: ""; property string missed: ""; property bool over: true; property var search: null
     onTypedChanged: {
         search?.destroy(); search = null; wait.stop(); missed = ""; going = ""
-        const none = typed.length < 3 || /^(note|write down|music)[,:]? /i.test(typed) || H.sum(typed) !== null
+        const none = typed.length < 3 || /^(note|write down|music|play)[,:]? /i.test(typed) || H.sum(typed) !== null
         if (none || lead || !of || !typed.startsWith(of) && !of.startsWith(typed)) { came = []; of = "" }      // what stands there goes on standing there until something new comes, or the Line would jump with each key
         over = none; if (!none) wait.restart()
     }

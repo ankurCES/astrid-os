@@ -22,10 +22,18 @@ Item {
     // only: found by nothing but these words. A verb alone, "delete" for example, throws nothing away
     readonly property var orders: [
         { name: "Light theme", others: ["day", "light mode", "bright", "white", "theme", "colors", "appearance", "look"], note: Tokens.light ? "In use" : "Changes at once", run: ["/usr/lib/astrid/theme", "light"] },
+        { name: Tokens.glass ? "Glass off" : "Glass", others: ["glass", "glass theme", "transparent", "see-through", "blur", "theme", "appearance", "look"], note: Tokens.glass ? "Solid windows again" : "Clear windows, by day and by night", run: ["/usr/lib/astrid/theme", "glass", "toggle"] },
         { name: "Dark theme", others: ["night", "dark mode", "black", "theme", "colors", "appearance", "look"], note: Tokens.light ? "Changes at once" : "In use", run: ["/usr/lib/astrid/theme", "dark"] },
+        ...Object.keys(services).map(s => ({ name: services[s], others: ["music", "songs", "player", "play music"], note: "Opens the player", run: ["/usr/lib/astrid/music", "from", s] })),
+        { name: "Another wallpaper", others: ["background", "change the wallpaper", "next wallpaper", "change the background", "desktop picture"], note: Facts.wall.on ? Facts.wall.name : "Off", act: () => Facts.hang("next") },
+        ...Facts.wall.on && !Facts.wall.stays ? [{ name: "Keep this wallpaper", others: ["wallpaper stays"], only: /wall|keep|backg/, note: Facts.wall.name, act: () => Facts.hang("keep") }] : [],
+        { name: Facts.wall.on ? "Turn the wallpaper off" : "Turn the wallpaper on", others: ["wallpaper off", "wallpaper on", "no wallpaper", "plain background"], only: /wall|backg/, note: Facts.wall.on ? "Leaves the plain ground" : "", act: () => Facts.hang(Facts.wall.on ? "off" : "on") },
+        ...Facts.wall.all.map(n => ({ name: n + " wallpaper", others: ["wallpaper " + n], only: /\w wallp|wallp\w* \w/, note: n === Facts.wall.name ? "Hangs there" : "", act: () => Facts.hang(n) })),
         { name: Awake.on ? "Let it sleep again" : "Stay awake", others: ["caffeinate", "caffeine", "coffee", "keep awake", "do not sleep", "no sleep"], only: /^(?!sl)/, note: Awake.on ? "It stays awake now" : "No lock and no sleep until you end it", act: () => Awake.keep(Awake.on ? 0 : -1) },
         { name: "Quick actions", others: ["control center", "quick settings", "toggles", "islands", "top bar"], note: "Super+A", run: ["/usr/lib/astrid/line", "island", "right"] },
         ...Facts.eye === "" ? [] : [{ name: Facts.eye === "off" ? "Turn the camera on" : "Turn the camera off", others: ["webcam off", "webcam on", "block the camera", "camera off", "camera on"], only: /cam/, note: Facts.eye === "off" ? "Enter, then Super+Y" : "For every program, until you turn it on", act: () => Facts.look(Facts.eye === "off") }],
+        ...!Facts.hasFace ? [] : [{ name: Facts.knowsFace ? "Learn my face again" : "Let my face open the lock", others: ["face unlock", "face id", "windows hello", "unlock with my face", "infrared"], only: /face|hello|infra/, note: Facts.knowsFace ? "Adds to it, such as your glasses" : "Enter, then Super+Y", act: () => Facts.face(true) }],
+        ...!Facts.knowsFace ? [] : [{ name: "Forget my face", others: ["face unlock off", "turn off face unlock", "delete my face"], only: /face/, note: "Only the password opens the lock then", act: () => Facts.face(false) }],
         ...!Facts.mic?.audio ? [] : [{ name: Facts.muted ? "Turn the microphone on" : "Turn the microphone off", others: ["mute me", "unmute me", "mute the microphone", "unmute the microphone", "mic off", "mic on"], only: /mic|mute/, note: Facts.muted ? "Programs hear you again" : "Nobody hears you", act: () => Facts.mic.audio.muted = !Facts.muted }],
         { name: "Lock", others: ["lock the screen"], note: "Locks the screen", run: ["/usr/lib/astrid/lock-now"] },
         { name: "Screenshot", others: ["picture of the screen", "print screen", "capture"], only: /^(?!prin?t?$)/, note: "The Print key does it too", run: ["sh", "-c", "sleep .3; exec niri msg action screenshot"] },      // when the Line is gone
@@ -84,7 +92,10 @@ Item {
         const other = Niri.taken(name, Niri.here.id), free = !other
         return { key: "name", name: free ? `Name this Flare "${name}"` : `Another Flare is called "${other}"`, note: free ? "Gives it this name" : "Type another name", stay: !free, act: () => { if (free) { Niri.rename(Niri.here.id, name); Keeper.said(`This Flare is called "${name}" now`, false) } } }
     }
-    function tune(words) { return { key: "music", name: `Music "${words}"`, note: "YouTube Music, in Firefox", act: () => { f.opens("YouTube Music"); Niri.spawn(["firefox", "https://music.youtube.com/search?q=" + encodeURIComponent(words)]) } } }
+    function tune(words) { return { key: "music", name: `Play "${words}"`, note: services[from], act: () => { f.opens(services[from]); Niri.spawn(["/usr/lib/astrid/music", "play", words]) } } }
+    // Where music comes from: the one that was opened last. bin/music writes it
+    readonly property var services: ({ youtube: "YouTube Music", apple: "Apple Music" }); property string from: "youtube"
+    FileView { path: (Quickshell.env("XDG_CONFIG_HOME") || f.home + "/.config") + "/astrid/music.json"; watchChanges: true; printErrors: false; onFileChanged: reload(); onLoaded: { try { const v = JSON.parse(text()).from; if (v in f.services) f.from = v } catch (e) {} } }
     // "note buy a cable" goes into the note of today, and nothing opens. Until the clerk has it the words are kept as a row
     function noting(words) { return { key: "write", name: `Note "${words}"`, note: "Into the note of today", act: () => writes(words) } }
     function writes(words) { Keeper.sheet({ do: "word", at: "notes:", word: "add", text: words }, r => { if (!r.error) return Keeper.said("Noted", false); Keeper.note("write " + words, `Note "${words}"`, "Not written yet. Enter tries again", () => writes(words)); Keeper.said("Not noted: " + H.flat(r.error) + ". The words are in the Line", true) }) }
@@ -220,7 +231,7 @@ Item {
         add(Keeper.notes.filter(x => x.until > Date.now()), 0); add(pieces.filter(h => !ready.some(r => r.piece.title === h.name)), 6); add(Keeper.rows.filter(h => h.gone), -20); if (/^(throw|delete|remove) /.test(q)) add(Keeper.tosses, 5)
         add(more.words, 12); add(more.tray, 9); add(more.names, 3)
         for (const l of [more.news.filter(n => !more.names.some(h => h.key === n.of)), more.plays, more.tabs]) add(l, -1)      // a sender, a song and a page call themselves what they like: "sleep" goes on meaning what it does
-        if (word_) all.push([300, word_]); const said_ = t.match(/^(note|write down|music)[,:]? +(.+)$/i); if (said_) all.push(/^[nw]/i.test(said_[1]) ? [300, noting(said_[2])] : [88, tune(said_[2])])
+        if (word_) all.push([300, word_]); const said_ = t.match(/^(note|write down|music|play)[,:]? +(.+)$/i); if (said_) all.push(/^[nw]/i.test(said_[1]) ? [300, noting(said_[2])] : [/^p/i.test(said_[1]) ? 99.5 : 88, tune(said_[2])])
         add(Niri.windows.map(pane), 11); if (/^(close|quit|exit)\b/.test(q)) add(Niri.windows.filter(w => q.includes(" ") || w.id === Niri.last).map(closes), 5); add(deeds, 0); add(apps, 0); add(settings, 2); add(system, 0); add(earlier, -5); add(files.filter(h => !more.names.some(n => h.key === "file:" + n.at + "/")), -15)
         all.forEach((a, i) => a.push(i)); all.sort((a, b) => b[0] - a[0] || a[2] - b[2])      // Qt's sort mixes up what is equal
         const best = all.length ? all[0][0] : 0, first = !!Keeper.carried?.name || best < 300 && (t.includes("?") || !Core.none && (bare.split(/\s+/).length > 2 && best < 60 || !best))      // what the clerk finds later does not take the place of "Asks Astrid", unless she could not answer anyway

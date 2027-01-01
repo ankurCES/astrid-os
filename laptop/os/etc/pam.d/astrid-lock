@@ -9,3 +9,5 @@ auth       [default=die]            pam_faillock.so preauth  dir=/run/astrid-loc
 auth       optional                 pam_faillock.so authsucc dir=/run/astrid-lock deny=5 unlock_time=60 nodelay
 # While a device waits to be let in, root wants to see for itself that this was the password (root/unlocked). Should that hang, the screen opens all the same
 auth       optional                 pam_exec.so expose_authtok quiet /usr/bin/timeout -k 1 4 /usr/lib/astrid/root/unlocked
+# from now on, for some hours, the face may do it too
+auth       optional                 pam_exec.so quiet /usr/bin/timeout -k 1 2 /usr/lib/astrid/root/face typed

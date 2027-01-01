@@ -1875,7 +1875,7 @@ index 6f7ded777aa8dabbf81dc2c63d86c87bbfe9b45b..82a35cb503d82344d29256f64511fc81
      #[test]
      fn random_operations_dont_panic(
 diff --git a/src/layout/tile.rs b/src/layout/tile.rs
-index 2ff84fa2a13649b01de6d8d2b8e9028a1ac9246d..73d27c49a56e41225a0ca8f80a059811c501fa1f 100644
+index 2ff84fa2a13649b01de6d8d2b8e9028a1ac9246d..b05860157891410ff35e8941613c4b29b17d54ac 100644
 --- a/src/layout/tile.rs
 +++ b/src/layout/tile.rs
 @@ -23,6 +23,7 @@ use crate::render_helpers::border::BorderRenderElement;
@@ -1920,6 +1920,46 @@ index 2ff84fa2a13649b01de6d8d2b8e9028a1ac9246d..73d27c49a56e41225a0ca8f80a059811
                              radius,
                              clip_to_geometry,
                              win_alpha,
+@@ -1439,6 +1451,39 @@ impl<W: LayoutElement> Tile<W> {
+         }
+     }
+ 
++    /// Whether all of it is on its way in or out, also what is behind its glass.
++    pub fn is_fading(&self) -> bool {
++        self.open_animation.is_some() || self.alpha_animation.is_some()
++    }
++
++    /// Only what one sees through its glass, as it is when the tile is drawn so much smaller.
++    pub fn render_behind_glass<R: NiriRenderer>(
++        &self,
++        mut ctx: RenderCtx<R>,
++        location: Point<f64, Logical>,
++        zoom: f64,
++        xray_pos: XrayPos,
++        push: &mut dyn FnMut(TileRenderElement<R>),
++    ) {
++        let offset = self.window_loc().upscale(zoom);
++        let size = self.animated_window_size();
++        self.window.render_background_effect(
++            ctx.as_gles(),
++            Rectangle::new(location + offset, size.upscale(zoom)),
++            self.scale,
++            self.window.rules().clip_to_geometry == Some(true),
++            size / self.window_size() * Scale::from(zoom),
++            self.window.geometry_corner_radius().scaled_by(zoom as f32),
++            xray_pos.offset(offset),
++            &mut |elem| {
++                // Blur of what is right below has no place in a small picture.
++                if !matches!(elem, BackgroundEffectElement::FramebufferEffect(_)) {
++                    push(elem.into());
++                }
++            },
++        );
++    }
++
+     pub fn store_unmap_snapshot_if_empty(
+         &mut self,
+         renderer: &mut GlesRenderer,
 diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
 index 571b9150b9db8e8cdf049284491b7a4d9cedb39c..03146e586e2bde8a44dfe820d2c1a699ef3e8ad3 100644
 --- a/src/layout/workspace.rs
@@ -2010,7 +2050,7 @@ index d5168386dfb474989a049d6c4d19502a9364f0cc..66589d207c696e1e3b20a20462abeda5
  pub mod handlers;
  pub mod input;
 diff --git a/src/niri.rs b/src/niri.rs
-index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578f2bd16cf 100644
+index d89cfd2452057d3cbfbdbed63b6c753e925698fc..da153c3d78a2852b422046663dddafcea8e63aa0 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
 @@ -6,9 +6,9 @@ use std::path::PathBuf;
@@ -2449,7 +2489,30 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
                      let surface = popup.wl_surface();
                      let popup_geo = popup.geometry();
                      let surface_loc = location + offset - popup_geo.loc;
-@@ -5296,8 +5371,7 @@ impl Niri {
+@@ -5226,8 +5301,12 @@ impl Niri {
+         // Perhaps in the future when offscreen rendering becomes on-demand, this optimization will
+         // be possible.
+ 
++        // To blur a wallpaper that moves as well would cost a frame of the movement. The last frame
++        // of it comes after it, and brings what is new.
++        let is_moving = self.layout.is_field_moving();
++
+         let mut buffer = xray.background[ctx.target as usize].borrow_mut();
+-        {
++        if !(is_moving && buffer.keep(ctx.renderer)) {
+             let elements = buffer.elements();
+             elements.clear();
+             self.render_layer_normal(
+@@ -5244,7 +5323,7 @@ impl Niri {
+         }
+ 
+         let mut buffer = xray.backdrop[ctx.target as usize].borrow_mut();
+-        {
++        if !(is_moving && buffer.keep(ctx.renderer)) {
+             let elements = buffer.elements();
+             elements.clear();
+             self.render_layer_normal(
+@@ -5296,8 +5375,7 @@ impl Niri {
          layer: Layer,
          for_backdrop: bool,
      ) -> impl Iterator<Item = (&'a MappedLayer, Rectangle<i32, Logical>)> {
@@ -2459,7 +2522,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
              let mapped = self.mapped_layer_surfaces.get(surface)?;
  
              if for_backdrop != mapped.place_within_backdrop() {
-@@ -5320,13 +5394,25 @@ impl Niri {
+@@ -5320,13 +5398,25 @@ impl Niri {
      ) -> impl Iterator<Item = (&'a MappedLayer, Rectangle<i32, Logical>)> {
          // FIXME: changes to input_method().client() currently don't queue a redraw because there's
          // no convenient place to do it.
@@ -2486,7 +2549,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
      fn render_layer_normal<R: NiriRenderer>(
          &self,
          mut ctx: RenderCtx<R>,
-@@ -5372,6 +5458,7 @@ impl Niri {
+@@ -5372,6 +5462,7 @@ impl Niri {
          ));
  
          let target_presentation_time = state.frame_clock.next_presentation_time();
@@ -2494,7 +2557,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          // Freeze the clock at the target time.
          self.clock.set_unadjusted(target_presentation_time);
-@@ -5380,6 +5467,7 @@ impl Niri {
+@@ -5380,6 +5471,7 @@ impl Niri {
          self.update_render_elements(Some(output));
  
          let monitors_active = self.monitors_active && backend.is_active();
@@ -2502,7 +2565,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          let mut res = RenderResult::Skipped;
          if monitors_active {
-@@ -5410,7 +5498,9 @@ impl Niri {
+@@ -5410,7 +5502,9 @@ impl Niri {
          } else {
              // Keep estimated VBlank timer from queueing unnecessary redraws during animations.
              let state = self.output_state.get_mut(output).unwrap();
@@ -2513,7 +2576,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
          }
  
          // If we didn't submit, queue the estimated timer to fire at the predicted time.
-@@ -5981,6 +6071,7 @@ impl Niri {
+@@ -5981,6 +6075,7 @@ impl Niri {
  
          let state = self.output_state.get(output).unwrap();
          let sequence = state.frame_callback_sequence;
@@ -2521,7 +2584,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          // HACK: we set this to true for mapped windows that are screencast targets to keep them
          // redrawing even when they are invisible.
-@@ -5998,6 +6089,10 @@ impl Niri {
+@@ -5998,6 +6093,10 @@ impl Niri {
          // workaround will stop working, so we'll need to do it properly then (by keeping the frame
          // callback timer going through some other means).
          let ignore_primary_output = Cell::new(false);
@@ -2532,7 +2595,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          let should_send = |surface: &WlSurface, states: &SurfaceData| {
              // Do the standard primary scanout output check. For pointer surfaces it deduplicates
-@@ -6037,7 +6132,10 @@ impl Niri {
+@@ -6037,7 +6136,10 @@ impl Niri {
          let frame_callback_time = get_monotonic_time();
  
          for mapped in self.layout.windows_for_output_mut(output) {
@@ -2544,7 +2607,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
                  ignore_primary_output.set(true);
              } else if !monitors_active {
                  // Don't normally send frame callbacks to windows when monitors are powered off.
-@@ -6050,13 +6148,18 @@ impl Niri {
+@@ -6050,13 +6152,18 @@ impl Niri {
          }
  
          // Everything else is never force-redrawn.
@@ -2564,7 +2627,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          if let Some(surface) = &self.output_state[output].lock_surface {
              let surface = surface.wl_surface();
-@@ -6564,7 +6667,7 @@ impl Niri {
+@@ -6564,7 +6671,7 @@ impl Niri {
                  target: RenderTarget::ScreenCapture,
                  xray: None,
              };
@@ -2573,7 +2636,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
                  elements.push(WindowCaptureRenderElement::Window(elem));
              });
  
-@@ -6722,7 +6825,9 @@ impl Niri {
+@@ -6722,7 +6829,9 @@ impl Niri {
          let scale = Scale::from(output_scale.fractional_scale());
  
          let mut elements = Vec::new();
@@ -2584,7 +2647,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          // We need the elements at (0, 0) for damage tracking.
          let geo = encompassing_geo(scale, elements.iter());
-@@ -6795,7 +6900,7 @@ impl Niri {
+@@ -6795,7 +6904,7 @@ impl Niri {
  
              let scale = Scale::from(output.current_scale().fractional_scale());
  
@@ -2593,7 +2656,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
                  None
              } else if let Some(mapped) = mapped {
                  // For window casts, we intentionally use the same logic as in PipeWire: the window
-@@ -6876,8 +6981,10 @@ impl Niri {
+@@ -6876,8 +6985,10 @@ impl Niri {
      }
  
      pub fn refresh_mapped_cast_window_rules(&mut self) {
@@ -2605,7 +2668,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
              let id = mapped.id();
  
              let mut value = false;
-@@ -6897,9 +7004,13 @@ impl Niri {
+@@ -6897,9 +7008,13 @@ impl Niri {
                  value = self.casting.casts.iter().any(|cast| cast.target == id);
              }
  
@@ -2620,7 +2683,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
                  // This runs after refresh_layout(), so the pending configures have already been
                  // sent, so we need to send our own.
                  //
-@@ -6908,6 +7019,10 @@ impl Niri {
+@@ -6908,6 +7023,10 @@ impl Niri {
                  mapped.send_pending_configure();
              }
          });
@@ -2631,7 +2694,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
      }
  
      #[cfg(not(feature = "xdp-gnome-screencast"))]
-@@ -7057,6 +7172,8 @@ impl Niri {
+@@ -7057,6 +7176,8 @@ impl Niri {
          send_notification: bool,
          path: Option<String>,
      ) -> anyhow::Result<()> {
@@ -2640,7 +2703,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
          let target = RenderTarget::ScreenCapture;
          if target.should_hide(mapped.rules().block_out_from) {
              // We won't have any elements to render. Saving a fully transparent picture is odd.
-@@ -7386,6 +7503,8 @@ impl Niri {
+@@ -7386,6 +7507,8 @@ impl Niri {
      }
  
      pub fn lock(&mut self, confirmation: SessionLocker) {
@@ -2649,7 +2712,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
          // Check if another client is in the process of locking.
          if matches!(self.lock_state, LockState::WaitingForSurfaces { .. }) {
              // If the client is dead, this will refuse a new one, but that's fine since this state
-@@ -7429,6 +7548,7 @@ impl Niri {
+@@ -7429,6 +7552,7 @@ impl Niri {
          }
  
          info!("locking session");
@@ -2657,7 +2720,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  
          // If we have outputs, we need to redraw them before locking. But before we do that,
          // let's wait for the lock surfaces.
-@@ -7649,7 +7769,7 @@ impl Niri {
+@@ -7649,7 +7773,7 @@ impl Niri {
          };
  
          let pointer = self.seat.get_pointer().unwrap();
@@ -2666,7 +2729,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
              return;
          }
  
-@@ -8102,9 +8222,14 @@ impl Niri {
+@@ -8102,9 +8226,14 @@ impl Niri {
      }
  }
  
@@ -2681,7 +2744,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
      pub credentials_unknown: bool,
  }
  
-@@ -8114,10 +8239,21 @@ pub struct ClientState {
+@@ -8114,10 +8243,21 @@ pub struct ClientState {
      pub primary_selection_disabled: bool,
      /// Whether this client is denied from the restricted protocols such as security-context.
      pub restricted: bool,
@@ -2703,7 +2766,7 @@ index d89cfd2452057d3cbfbdbed63b6c753e925698fc..bc2ff0fea532b760962961bae1525578
  }
  
  impl ClientData for ClientState {
-@@ -8153,6 +8289,16 @@ impl ClientState {
+@@ -8153,6 +8293,16 @@ impl ClientState {
      }
  }
  
@@ -2739,6 +2802,224 @@ index 9911cf670ec2ec6bf37087b0ef6e9eb7486c1c73..5d19af070822984ffe6eb2b9c3eb091a
      pub fn clear_expired_casts(&mut self) {
          for queue in self.queues.values_mut() {
              queue.clear_expired_cast();
+diff --git a/src/render_helpers/blur.rs b/src/render_helpers/blur.rs
+index 9a92b7715266fb0a4340089d66087eee1e7435f2..ed2b7991145f3539ebe9192aa4201e4aec0f1bdf 100644
+--- a/src/render_helpers/blur.rs
++++ b/src/render_helpers/blur.rs
+@@ -16,7 +16,7 @@ pub struct Blur {
+     program: BlurProgram,
+     /// Context ID of the renderer that created the program and the textures.
+     renderer_context_id: ContextId<GlesTexture>,
+-    /// Output texture followed by intermediate textures, large to small.
++    /// Textures large to small, each half of the one before. One of them is the output.
+     ///
+     /// Created lazily and stored here to avoid recreating blur textures frequently.
+     textures: Vec<GlesTexture>,
+@@ -28,6 +28,16 @@ pub struct BlurOptions {
+     pub offset: f64,
+ }
+ 
++impl BlurOptions {
++    /// How often the output is halved against the source.
++    ///
++    /// The steps back to full size cost the most by far, and after four passes nobody sees them:
++    /// the chip smooths a quarter of the size just as well when it is drawn.
++    fn halved(&self) -> usize {
++        usize::from(self.passes.clamp(1, 31)).saturating_sub(2).min(2)
++    }
++}
++
+ impl From<niri_config::Blur> for BlurOptions {
+     fn from(config: niri_config::Blur) -> Self {
+         Self {
+@@ -129,7 +139,7 @@ impl Blur {
+                     size.h
+                 );
+                 self.textures.clear();
+-            } else if !output.is_unique_reference() {
++            } else if !self.textures.iter_mut().all(|x| x.is_unique_reference()) {
+                 debug!("recreating textures: not unique",);
+                 // We only need to recreate the output texture here, but this case shouldn't really
+                 // happen anyway, and this is simpler.
+@@ -187,15 +197,15 @@ impl Blur {
+             self.textures.len()
+         );
+ 
+-        let output = &mut self.textures[0];
+         ensure!(
+-            output.size() == size,
++            self.textures[0].size() == size,
+             "wrong output texture size: expected {size:?}, got {:?}",
+-            output.size()
++            self.textures[0].size()
+         );
+ 
++        let halved = options.halved();
+         ensure!(
+-            output.is_unique_reference(),
++            self.textures[halved].is_unique_reference(),
+             "output texture has a non-unique reference"
+         );
+ 
+@@ -288,8 +298,8 @@ impl Blur {
+                 vertices.as_ptr().cast(),
+             );
+ 
+-            let src = self.textures.iter().rev();
+-            let dst = self.textures.iter().rev().skip(1);
++            let src = self.textures[halved..].iter().rev();
++            let dst = self.textures[halved..].iter().rev().skip(1);
+             for (src, dst) in zip(src, dst) {
+                 let dst_size = dst.size();
+                 let w = dst_size.w;
+@@ -337,6 +347,6 @@ impl Blur {
+             gl.DeleteFramebuffers(fbos.len() as _, fbos.as_ptr());
+         })?;
+ 
+-        Ok(self.textures[0].clone())
++        Ok(self.textures[halved].clone())
+     }
+ }
+diff --git a/src/render_helpers/effect_buffer.rs b/src/render_helpers/effect_buffer.rs
+index 017c2ef194136d12472a5063cf53a57254dcce87..057b03f1dbb07b4e03bae8a77c4380fe951e2d82 100644
+--- a/src/render_helpers/effect_buffer.rs
++++ b/src/render_helpers/effect_buffer.rs
+@@ -98,6 +98,10 @@ impl EffectBuffer {
+         self.size.to_f64().to_logical(self.scale, Transform::Normal)
+     }
+ 
++    pub fn size(&self) -> Size<i32, Buffer> {
++        self.size
++    }
++
+     pub fn scale(&self) -> Scale<f64> {
+         self.scale
+     }
+@@ -139,6 +143,23 @@ impl EffectBuffer {
+         elements
+     }
+ 
++    /// Leaves the contents as they were drawn last. False if there are none, or not for this size.
++    pub fn keep(&mut self, renderer: &GlesRenderer) -> bool {
++        let fits = self.offscreen.as_mut().is_some_and(|offscreen| {
++            offscreen.texture.size() == self.size
++                && offscreen.scale == self.scale
++                && offscreen.renderer_context_id == renderer.context_id()
++                && offscreen.texture.is_unique_reference()
++        });
++        if fits {
++            let (Elements::Unchanged(mut old) | Elements::New(mut old)) =
++                mem::take(&mut self.elements);
++            old.clear();
++            self.elements = Elements::Unchanged(old);
++        }
++        fits
++    }
++
+     pub fn prepare(&mut self, renderer: &mut GlesRenderer, blur: bool) -> bool {
+         if let Err(err) = self.prepare_offscreen(renderer) {
+             warn!("error preparing offscreen: {err:?}");
+diff --git a/src/render_helpers/xray.rs b/src/render_helpers/xray.rs
+index 517b995ce03bff4ed663383f975910c166991011..44986d1751f164e3c7cd7bf44ad518d9f302c1a6 100644
+--- a/src/render_helpers/xray.rs
++++ b/src/render_helpers/xray.rs
+@@ -9,7 +9,7 @@ use smithay::backend::renderer::gles::{
+     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform,
+ };
+ use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
+-use smithay::backend::renderer::Color32F;
++use smithay::backend::renderer::{Color32F, Texture as _};
+ use smithay::utils::user_data::UserDataMap;
+ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
+ 
+@@ -75,6 +75,8 @@ pub struct XrayElement {
+     input_to_clip_geo: Mat3,
+     clip_geo_size: Vec2,
+     corner_radius: CornerRadius,
++    /// How far the corners reach into `geometry`.
++    corner: f32,
+     scale: f32,
+     blur: bool,
+     noise: f32,
+@@ -112,6 +114,14 @@ impl Xray {
+             .clip
+             .unwrap_or((params.geometry, CornerRadius::default()));
+ 
++        let CornerRadius {
++            top_left,
++            top_right,
++            bottom_right,
++            bottom_left,
++        } = corner_radius;
++        let corner = top_left.max(top_right).max(bottom_right).max(bottom_left);
++
+         let clip_offset = clip_geo.loc - params.geometry.loc;
+         let clip_pos_in_backdrop = pos_in_backdrop + clip_offset.upscale(zoom);
+ 
+@@ -195,6 +205,7 @@ impl Xray {
+                     input_to_clip_geo,
+                     clip_geo_size,
+                     corner_radius,
++                    corner,
+                     scale: params.scale as f32,
+                     blur,
+                     noise,
+@@ -245,6 +256,7 @@ impl Xray {
+                 input_to_clip_geo,
+                 clip_geo_size,
+                 corner_radius: corner_radius.scaled_by(zoom as f32),
++                corner,
+                 scale: params.scale as f32,
+                 blur,
+                 noise,
+@@ -288,10 +300,24 @@ impl Element for XrayElement {
+         self.geometry.to_physical_precise_round(scale)
+     }
+ 
+-    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+-        // FIXME: if bg_color alpha is 1 then compute opaque regions here taking corners into
+-        // account
+-        OpaqueRegions::default()
++    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
++        // Only the shader puts the color behind the texture.
++        if self.subregion.is_some() || self.program.is_none() || !self.bg_color.is_opaque() {
++            return OpaqueRegions::default();
++        }
++        // All but the corners, and a pixel around it that may be drawn in part.
++        let size = self.geometry(scale).size;
++        let x = (f64::from(self.corner) * scale.x).ceil() as i32 + 1;
++        let y = (f64::from(self.corner) * scale.y).ceil() as i32 + 1;
++        let rect = |x, y, w: i32, h: i32| {
++            Rectangle::new(Point::from((x, y)), Size::from((w.max(0), h.max(0))))
++        };
++        let rects = [
++            rect(x, 1, size.w - 2 * x, size.h - 2),
++            rect(1, y, (x - 1).min(size.w - 2), size.h - 2 * y),
++            rect((size.w - x).max(1), y, (x - 1).min(size.w - 2), size.h - 2 * y),
++        ];
++        rects.into_iter().filter(|rect| !rect.is_empty()).collect()
+     }
+ }
+ 
+@@ -314,6 +340,9 @@ impl RenderElement<GlesRenderer> for XrayElement {
+             }
+         };
+ 
++        // The blurred one may be smaller.
++        let less = texture.size().to_f64() / buffer.size().to_f64();
++
+         // FIXME: avoid reallocating a fresh Vec here somehow.
+         let mut filtered_damage = Vec::new();
+         let damage = if let Some(subregion) = &self.subregion {
+@@ -343,7 +372,7 @@ impl RenderElement<GlesRenderer> for XrayElement {
+ 
+         frame.render_texture_from_to(
+             &texture,
+-            src,
++            src.upscale(less),
+             dst,
+             damage,
+             // FIXME: opaque regions need to be filtered like damage.
 diff --git a/src/screencasting/mod.rs b/src/screencasting/mod.rs
 index 3224d8cc16169c34f51b09c127d2e5f3ef4383b6..7a9ea303c11f05002e92900e5f6730d0b4dc232f 100644
 --- a/src/screencasting/mod.rs

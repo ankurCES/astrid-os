@@ -5,6 +5,9 @@
 //! a first step to exactly half, below a quarter a second one, and so on. All are kept: only what
 //! changes in the window is drawn again, and the chip never reads the full picture just because
 //! something moves.
+//!
+//! What one sees through glass is not in it. It changes with every step that the window makes, and
+//! all pictures would be drawn again in each frame of a zoom. It is drawn below the picture.
 
 use std::cell::{Cell, RefCell};
 use std::iter::{successors, zip};
@@ -123,7 +126,11 @@ impl Picture {
         };
         let cut = Some(size.to_f64().to_logical(scale));
         let mut elements = Vec::new();
-        tile.render(ctx.r(), Point::default(), xray_pos, false, &mut |elem| {
+        let behind = XrayPos::new(seen.loc, zoom);
+        if !tile.is_fading() {
+            ctx.xray = None;
+        }
+        tile.render(ctx.r(), Point::default(), behind, false, &mut |elem| {
             elements.extend(small::<GlesRenderer>(elem.into(), to_half, cut, scale));
         });
         window.set_offscreen_data(Some(half.draw(ctx.renderer, &elements)?));

@@ -1,0 +1,5 @@
+#%PAM-1.0
+# The lock screen asks this beside the password, never instead of it. Only the lock: no other file here may name root/face look
+auth       required                 pam_exec.so quiet stdout /usr/bin/timeout -k 1 9 /usr/lib/astrid/root/face look
+# The laptop was left open for a device, and somebody is back
+auth       optional                 pam_exec.so quiet /usr/bin/timeout -k 1 4 /usr/lib/astrid/root/unlocked

@@ -200,7 +200,7 @@ def fox(do, **m):
 def reads(i, do, **m):
     """The window as it is now, what our extension says, and what the program itself says."""
     w = next((w for w in niri('Windows') if w['id'] == i), None) or sys.exit(CLOSED); a = w['app_id'] or ''; kinds = entry(a, 'Categories')
-    w['chat'], w['files'] = 'InstantMessaging' in kinds or 'Chat' in kinds, bool(re.search('FileManager|ProjectManagement|Calendar', kinds)); w['out'] = w['chat'] or bool(re.search('WebBrowser|Email', kinds) or re.search('firefox|chrom|browser|mail', a, re.I))        # whatever has no name there is for the person, too
+    w['chat'], w['files'] = 'InstantMessaging' in kinds or 'Chat' in kinds, bool(re.search('FileManager|ProjectManagement|Calendar', kinds)); w['out'] = w['chat'] or bool(re.search('WebBrowser|Email', kinds) or re.search('firefox|chrom|browser|mail|astrid-music', a, re.I))        # whatever has no name there is for the person, too
     at = w['at'] = place(w); w['small'] = all(t['id'] != i for q in hand.look()['flares'] for t in q['things'])
     if 'x' in m: m |= {'x': round(m['x'] - at[0]), 'y': round(m['y'] - at[1]), 'scale': float(niri('FocusedOutput')['logical']['scale'])}
     page = lambda: fox(do, **m) if do and a.lower().endswith('firefox') else None; p = page(); n = names().Names(w, at, w['out'], page=p is None or 'frame' in p); w['out'] |= n.late        # and what does not answer in time

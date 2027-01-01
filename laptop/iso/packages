@@ -16,5 +16,5 @@ whisper-cpp
 gst-plugin-pipewire gst-plugin-va
 foot firefox syntax-highlighting mpv mpv-mpris picocom noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-jetbrains-mono
 # the assistant and the workshop
-python python-gobject python-pyqt6 python-pyqt6-webengine python-numpy uv git github-cli base-devel rust clang cmake ninja pkgconf nodejs npm go podman bubblewrap flatpak
+python python-gobject python-pyqt6 python-pyqt6-webengine python-numpy onnxruntime-cpu v4l-utils uv git github-cli base-devel rust clang cmake ninja pkgconf nodejs npm go podman bubblewrap flatpak
 sudo man-db less nano vim htop jq ripgrep fd tmux curl wget unzip zip usbutils pciutils lm_sensors nvme-cli smartmontools qrencode tcpdump bash-completion

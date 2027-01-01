@@ -7,6 +7,8 @@ use niri_config::Config;
 use niri_ipc::field::What;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::Element as _;
+use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
+use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
 use smithay::utils::{Point, Rectangle, Scale, Size, Transform};
 
 use self::paint::{text, tooltip, Painter};
@@ -16,6 +18,7 @@ use crate::frame_clock::FrameClock;
 use crate::layout::field::Place;
 use crate::niri::{Niri, State};
 use crate::render_helpers::{render_to_vec, RenderCtx, RenderTarget};
+use crate::tests::client::{ClientId, LayerConfigureProps};
 use crate::utils::get_monotonic_time;
 use crate::utils::spawning::store_and_increase_nofile_rlimit;
 
@@ -836,8 +839,113 @@ fn egl_shared_window_untouched() {
     assert_eq!(asked(&mut f, &wins[1]), []);
 }
 
+/// Clear windows over a ground that is red on the left and blue on the right, and its two halves.
+fn glass(effect: &str) -> (Fixture, [Win; 4], (ClientId, [WlSurface; 2])) {
+    let glass = format!("window-rule {{ background-effect {{ {effect} }}; }}");
+    let mut f = stage((1920, 1200), 1., &glass);
+    let wall = f.add_client();
+    let halves = [(Anchor::Left, RED), (Anchor::Right, BLUE)].map(|(side, rgb)| {
+        let layer = f.client(wall).create_layer(None, Layer::Background, "");
+        let surface = layer.surface.clone();
+        layer.set_configure_props(LayerConfigureProps {
+            size: Some((960, 0)),
+            anchor: Some(Anchor::Top | Anchor::Bottom | side),
+            ..Default::default()
+        });
+        layer.commit();
+        f.roundtrip(wall);
+        let layer = f.client(wall).layer(&surface);
+        layer.set_size(960, 1200);
+        layer.ack_last();
+        paint_half(&mut f, wall, &surface, rgb);
+        surface
+    });
+    let wins = ["a", "b", "c", "d"].map(|title| open(&mut f, title));
+    settle(&mut f, &wins.each_ref());
+    for win in &wins {
+        let mut painter = Painter::new(&mut f, win);
+        painter.add(&mut f, (8, 8), &[0; 8 * 8 * 4]);
+        painter.show(&mut f, (0, 0, 8, 8));
+        f.double_roundtrip(win.client);
+    }
+    (f, wins, (wall, halves))
+}
+
+const RED: [u32; 3] = [u32::MAX, 0, 0];
+const BLUE: [u32; 3] = [0, 0, u32::MAX];
+
+fn paint_half(f: &mut Fixture, wall: ClientId, half: &WlSurface, [r, g, b]: [u32; 3]) {
+    let layer = f.client(wall).layer(half);
+    let buffer = (layer.spbm).create_u32_rgba_buffer(r, g, b, u32::MAX, &layer.qh, ());
+    layer.surface.attach(Some(&buffer), 0, 0);
+    layer.surface.damage(0, 0, i32::MAX, i32::MAX);
+    layer.commit();
+    f.double_roundtrip(wall);
+}
+
+
 /// The islands of the shell have their room above, windows have round corners with a thin line
 /// along them, and the colors are those of the settings: also after they change.
+/// Glass shows what is right behind it, also where it is small: on ground that is red on the left
+/// and blue on the right, nothing that lies on one of them shows the other.
+#[test]
+fn egl_small_glass_is_over_its_own_ground() {
+    let (mut f, wins, _) = glass("xray true; noise 0; saturation 1;");
+    let mut sides = [0; 2];
+    for what in [What::Home1, What::Home3] {
+        word(&mut f, what);
+        settle(&mut f, &wins.each_ref());
+        let picture = ready_frame(&mut f);
+        picture.save("glass.ppm");
+        for win in &wins {
+            let rect = thing(&mut f, win).rect;
+            let (x, y) = (rect.x as usize, rect.y as usize);
+            let (w, h) = (rect.width as usize, rect.height as usize);
+            if x < 960 && x + w > 960 {
+                continue;
+            }
+            sides[usize::from(x > 960)] += 1;
+            for (at_x, at_y) in [(8, 8), (w / 2, h / 2), (w - 8, 8), (w - 8, h - 8)] {
+                let [r, _, b] = picture.at(x + at_x, y + at_y);
+                let is_right = if x > 960 { b > 200 && r < 60 } else { r > 200 && b < 60 };
+                assert!(is_right, "{} {at_x} {at_y}: {r} {b}", win.title);
+            }
+        }
+        check_picture(&mut f, "glass");
+    }
+    assert!(sides[0] > 0 && sides[1] > 0, "{sides:?}");
+}
+
+/// From afar all glass moves over its ground in each frame. Only the glass is drawn again then, not
+/// all that is in the windows.
+#[test]
+fn egl_glass_keeps_the_pictures() {
+    let (mut f, wins, (wall, halves)) = glass("xray true; blur true;");
+    word(&mut f, What::Home1);
+    settle(&mut f, &wins.each_ref());
+    ready_frame(&mut f);
+    let picture = |f: &mut Fixture| {
+        let mut flares = f.niri().layout.workspaces().map(|(_, _, ws)| ws);
+        flares.find_map(|ws| {
+            let mapped = ws.windows().find(|mapped| title(mapped) == "d")?;
+            ws.field().picture(&mapped.window)
+        })
+    };
+    let before = picture(&mut f);
+    assert!(before.is_some());
+    word(&mut f, What::Further);
+    for i in 0..20 {
+        // The glass may keep its old ground now, but not when all stands still again.
+        if i == 10 {
+            paint_half(&mut f, wall, &halves[0], BLUE);
+        }
+        frame(&mut f);
+        assert_eq!(picture(&mut f), before);
+    }
+    settle(&mut f, &wins.each_ref());
+    check_picture(&mut f, "glass-far");
+}
+
 #[test]
 fn egl_round_and_in_color() {
     let look = |line: &str| {

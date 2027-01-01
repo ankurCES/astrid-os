@@ -9,7 +9,7 @@ import "parts"
 FloatingWindow {
     id: w
     property var view; property string name; property bool called: false      // called: it was in the middle once, or was opened by name
-    title: name; color: Tokens.sheet; visible: piece !== null && free && (!box || ours); implicitWidth: called ? 760 : 500; implicitHeight: called ? tall : 466
+    title: name; color: Tokens.glass ? "transparent" : Tokens.sheet; surfaceFormat.opaque: false; visible: piece !== null && free && (!box || ours); implicitWidth: called ? 760 : 500; implicitHeight: called ? tall : 466
     minimumSize: Qt.size(320, 200); maximumSize: wide ? Qt.size(760, tall) : Qt.size(500, 466)
     // A window that opens within a second of a click into another card would take that card's place
     property bool free: false; readonly property bool quiet: called || !view.touched.running; onQuietChanged: if (quiet && piece) free = true
@@ -97,12 +97,12 @@ FloatingWindow {
         if (d.part === "Trend") keep(s.name, d)
         const is = JSON.stringify(d); if (s.is !== is) { s.is = is; s.d = d }
     }
-    readonly property bool light: Tokens.light; onLightChanged: if (box) refresh()
+    readonly property bool light: Tokens.light; onLightChanged: if (box) refresh(); readonly property bool glass: Tokens.glass; onGlassChanged: if (box) refresh()
     function refresh() {
         if (!piece) return
         view.now = Date.now() / 1000; const e = env(); slots.sort((a, b) => flat.indexOf(a.name) - flat.indexOf(b.name)); for (const s of slots) if (s.rest === rest) give(s, e)
         foot = byHand || (piece.root ? H.flat(L.shown(piece, "root", e).foot) : "")
-        if (box) { const d = L.shown(piece, "root", e), foot = H.flat(told.root || byHand || (piece.faults.length || ill.length ? mending ? "Being put right" : "Something in it does not work. Source says what" : d.need || d.silent && "No reading: " + d.silent)), is = JSON.stringify([d.gives, foot, light]); if (is !== given) { given = is; view.send({ do: "gives", name, values: d.gives, foot, light }) } }
+        if (box) { const d = L.shown(piece, "root", e), foot = H.flat(told.root || byHand || (piece.faults.length || ill.length ? mending ? "Being put right" : "Something in it does not work. Source says what" : d.need || d.silent && "No reading: " + d.silent)), is = JSON.stringify([d.gives, foot, light, glass]); if (is !== given) { given = is; view.send({ do: "gives", name, values: d.gives, foot, light, glass }) } }
         const seen = slots.filter(s => s.rest === rest).map(s => s.d); beat = seen.some(d => d.running) ? 1 : Object.keys(keys).length ? 5 : seen.some(d => d.until > 0) ? 60 : 0
         tell(e); view.pace()
     }

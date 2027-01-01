@@ -1,0 +1,128 @@
+#!/usr/bin/python3
+"""Every promise of faced.py, with made-up pictures, no camera and a stand-in for the two networks. On any computer with numpy, 3 s. The parts with sockets need Linux.
+  check-face broken    breaks each promise once and sees that this finds it"""
+import contextlib, importlib.util, json, os, pathlib, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import numpy as np
+HERE = pathlib.Path(__file__).resolve().parent; sys.dont_write_bytecode = True
+BROKEN = [('looks at what shines by itself', 'only = np.clip(lit - dark, 0, 255)', 'only = lit'), ('takes a face from the side', 'if abs(turn) > .35 or', 'if False or'), ('takes one from far away', 'if wide < FAR: return', 'if False: return'), ('takes the larger one of two', 'if len(l) > 1 and', 'if False and'),
+          ('opens for one good look', 'if good == GOOD', 'if good == 1'), ('opens for anybody', 'if alike(s[0], views) >= SAME', 'if True'), ('counts good looks that are not in a row', 'else: good, wrong = 0, wrong + 1', 'else: wrong += 1'), ('takes a picture that stands still', 'if last is not None and np.array_equal(last, s[0])', 'if False'),
+          ('opens without the password', "if not s or not 0 <= now()", 'if s and not 0 <= now()'), ('opens the whole day', '< LONG or', '< 99 * LONG or'), ('opens after a held Escape', "or s['held'] != held()", ''), ('opens while a device waits', 'or os.path.exists(WAITS)', ''), ('tries for ever', "if s['noes'] >= NOES: return", 'if False: return'),
+          ('does not count who it does not know', "if found == 'no': s['noes'] += 1", "if found == 'no': s['noes'] += 0"), ('learns for anybody', "or peer and (uid != peer or do not in ('look', 'typed'))", ''), ('looks for somebody else', "peer and (uid != peer or do not in", "peer and (do not in"),
+          ('takes a camera on a cable', "or text(usb + '/removable') != 'fixed'", ''), ('looks without its own light', "if at is None: raise OSError('The camera cannot", "if at is None: return OSError('The camera cannot"), ('counts a face before the password', "self.new = uid, [[", "put(f'{STORE}/{uid}.json', {'views': [[float(x) for x in r] for r in v]}, 0o600); self.new = uid, [["),
+          ('keeps a new face waiting for ever', 'or now() - self.new[2] > WAIT', ''), ('lets others read the face', "self.new = None; self.typed(uid); return {'ok': True}", "os.chmod(f'{STORE}/{uid}.json', 0o644); self.new = None; self.typed(uid); return {'ok': True}"), ('learns two people as one', 'if views and alike(v, views) < KIN: continue', ''),
+          ('goes on looking after the password', 'lambda: gone(c)', 'lambda: False'), ('takes a half closed line for one that is gone', 'p.register(c, 0)', 'p.register(c, select.POLLIN | select.POLLRDHUP); return bool(p.poll(0))'), ('says that it looks for ever', "with contextlib.suppress(OSError): os.remove(RUN + '/looks')\n    def look", "pass\n    def look"), ('forgets only until the next start', "os.remove(f'{STORE}/{uid}.json')", 'pass')]
+if sys.argv[1:] == ['broken']:
+    subprocess.run([sys.executable, '-B', __file__], check=True, capture_output=True)        # first the whole one has to pass
+    from concurrent.futures import ThreadPoolExecutor
+    def tries(b):
+        what, was, now = b; t = (HERE/'faced.py').read_text(); assert t.count(was) == 1, f'not there once: {was}'
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d)/'faced.py').write_text(t.replace(was, now)); shutil.copy(__file__, d + '/check-face')
+            p = subprocess.run([sys.executable, '-B', d + '/check-face'], capture_output=True, text=True, timeout=120)
+        print(f'One that {what}: ' + (f'found ({(p.stderr.strip().splitlines() or ["?"])[-1][:110]})' if p.returncode else 'NOT FOUND'), flush=True); return p.returncode != 0
+    with ThreadPoolExecutor(8) as pool: ok = [*pool.map(tries, BROKEN)]
+    print(f'{sum(ok)} of {len(ok)} found'); sys.exit(not all(ok))
+spec = importlib.util.spec_from_file_location('faced', HERE/'faced.py'); F = importlib.util.module_from_spec(spec); spec.loader.exec_module(F); F.np = np
+T = pathlib.Path(tempfile.mkdtemp(prefix='face-', dir='/tmp')); rng = np.random.default_rng(1)
+def step(s): print(f'{s}: ok', flush=True)
+def raises(f, *a):
+    try: f(*a)
+    except (F.Wrong, OSError) as e: return str(e) or 'yes'
+
+# ---- what the camera says of itself: the color half and the infrared half of one built-in camera, as the Predator's does
+def part(n, guid, bits): return bytes([9, 4, n, 0, 1, 14, 1, 0, 0]) + bytes([27, 0x24, 6, 7 + n]) + guid + bytes([4, 1, 2, 2]) + bits + bytes([0])
+RAW = bytes([18, 1]) + bytes(16) + part(0, bytes(16), b'\x1f\x00') + part(2, F.HELLO, b'\xe0\x01') + part(4, F.HELLO, b'\xc0\x01')
+assert (F.unit(RAW, 0), F.unit(RAW, 2), F.unit(RAW, 4), F.unit(b'', 2), F.unit(RAW[:40], 2)) == (None, 9, None, None, None)
+def computer(name, removable):
+    r = T/name; usb = r/'sys/devices/usb3/3-6'; (r/'sys/class/video4linux').mkdir(parents=True)
+    for v, i, index in ('video0', 0, 0), ('video2', 2, 0), ('video3', 2, 1):
+        d = usb/f'3-6:1.{i}'; n = d/'video4linux'/v; n.mkdir(parents=True); (d/'bInterfaceNumber').write_text(f'0{i}\n'); (n/'index').write_text(f'{index}\n'); (n/'device').symlink_to(d); (r/'sys/class/video4linux'/v).symlink_to(n)
+    (usb/'descriptors').write_bytes(RAW); (usb/'removable').write_text(removable + '\n'); return str(r)
+e = F.Eye(computer('built-in', 'fixed')); assert (e.node, e.unit) == (str(T/'built-in/dev/video2'), 9); assert raises(F.Eye, computer('cable', 'removable')) and raises(F.Eye, computer('nobody-knows', 'unknown')) and raises(F.Eye, str(T/'none')); step('only the infrared camera that is built in')
+class Wire(F.Eye):
+    def __init__(self, can, is_): self.can, self.is_, self.set = bytes(can), bytes(is_), None
+    def ask(self, what, data): self.set = bytes(data) if what == 1 else self.set; return bytearray({0x85: struct.pack('<H', len(self.can)), 0x83: self.can, 0x81: self.is_}.get(what, b''))
+w = Wire([1, 3, 3] + [0] * 6, [1, 3, 1] + [0] * 6); w.light(); assert w.set == bytes([1, 3, 2] + [0] * 6); w = Wire([1, 3, 2] + [0] * 6, [1, 3, 2] + [0] * 6); w.light(); assert w.set is None
+w = Wire([2, 1, 1] + [0] * 6 + [3, 2] + [0] * 6, [2, 1, 1] + [0] * 6 + [3, 4] + [0] * 6); w.light(); assert w.set == bytes([2, 1, 1] + [0] * 6 + [3, 2] + [0] * 6); assert raises(Wire([1, 3, 5] + [0] * 6, [1, 3, 1] + [0] * 6).light); step('its light in every second picture, or nothing')
+
+# ---- pictures. A face is a bright field here, and whose it is the stand-in says
+def row(seed): v = np.random.default_rng(seed).normal(size=128); return v / np.linalg.norm(v)
+ME, OTHER = row(7), row(8)
+class Stand:
+    """Finds fields that are brighter than the rest. turn, tilt: how the head is held. who: whose face"""
+    def __init__(self): self.turn, self.tilt, self.who, self.seen = 0, .55, ME, 0
+    def faces(self, p):
+        l = []
+        for half in (slice(0, 440), slice(440, 640)):
+            at = np.argwhere(p[:, half] > 110)
+            if len(at) > 400: (y, x), (b, r) = at.min(0), at.max(0) + 1; x += half.start; r += half.start; w, h = r - x, b - y; l.append(((x, y, w, h), np.array([(x + w * a, y + h * c) for a, c in ((.3, .35), (.7, .35), (.5 + .4 * self.turn, .35 + .4 * self.tilt), (.35, .75), (.65, .75))])))
+        return sorted(l, key=lambda f: -f[0][2] * f[0][3])
+    def numbers(self, p, points): self.seen += 1; v = (self.who(self.seen) if callable(self.who) else self.who) + rng.normal(size=128) * .02; return v / np.linalg.norm(v)
+def room(face=70, shine=0, at=(240, 60, 160, 200), more=()):
+    """One picture with our light and one without. face: how much of our light comes back; shine: what comes from the thing itself, in both"""
+    b, a = 20 + rng.random((360, 640)) * 3, 22 + rng.random((360, 640)) * 3
+    for (x, y, w, h), f in ((at, face), *more): a[y:y + h, x:x + w] += f + shine; b[y:y + h, x:x + w] += shine
+    return np.clip(a, 0, 255).astype(np.float32), np.clip(b, 0, 255).astype(np.float32)
+s = Stand(); v, turn, tilt = F.seen(s, *room()); assert v @ ME > .9 and abs(turn) < .01 and abs(tilt - .55) < .02; assert type(F.seen(s, *room()[::-1])) is tuple
+assert F.seen(s, *room(0, 180)) == '' and F.seen(s, *room(0)) == '' and F.seen(s, *room(4, 120)) == ''; step('a screen shines by itself, and nothing of it is left')
+assert F.seen(s, *room(at=(240, 60, 70, 90))) == 'Come a little closer' and F.seen(s, *room(240)) == 'Move back a little' and F.seen(s, *room(more=[((460, 60, 150, 200), 70)])) == 'There are two faces' and type(F.seen(s, *room(more=[((460, 60, 60, 80), 70)]))) is tuple
+for s.turn, s.tilt in (.5, .55), (-.5, .55), (0, .2), (0, .9): assert F.seen(s, *room()) == 'Look at the screen', (s.turn, s.tilt)
+step('two faces, far away, too near or looking elsewhere')
+def film(n, **k): yield room()[1]; yield from (p for _ in range(n) for p in room(**k))
+MINE = [(v := ME + np.random.default_rng(i).normal(size=128) * .02) / np.linalg.norm(v) for i in range(10)]
+def told(frames, **k): s = Stand(); vars(s).update(k); return F.looks(s, frames, MINE)
+assert told(film(9)) == ('yes', '') and told(film(2)) == ('', '') and told(film(9), who=OTHER) == ('no', '') and told(film(7), who=OTHER) == ('', '') and told(film(20, face=0, shine=180)) == ('', '') and told(film(9, at=(240, 60, 70, 90))) == ('', 'Come a little closer')
+assert told(film(30), who=lambda n: ME if n % 3 else OTHER) == ('', ''); a, b = room(); F.looks(s := Stand(), iter([b] + [a, b] * 20), MINE)
+class Still(Stand):
+    def numbers(self, p, points): v = ME + row(int(p.sum()) % 9973) * .1; return v / np.linalg.norm(v)
+assert F.looks(Still(), iter([b] + [a, b] * 20), MINE) == ('', '') and F.looks(Still(), film(9), MINE) == ('yes', ''); half = .5 * ME + (.75 ** .5) * OTHER; assert told(film(9), who=half / np.linalg.norm(half))[0] == 'no'; step('three good looks in a row, and never the same picture twice')
+turns = [0, 0, .2, .2, -.2, -.2, 0, 0, 0, 0]
+class Learner(Stand):
+    def faces(self, p): self.turn = turns[min(self.seen, 9)]; return super().faces(p)
+said = []; views = F.learns(Learner(), film(20), said.append); assert len(views) == 10 and said == [w for w, _ in F.STEPS], said; assert min(v @ ME for v in views) > .9
+s = Learner(); s.who = lambda n: ME if n < 3 else OTHER; assert 'not see your face well enough' in raises(F.learns, s, film(30), said.append); assert raises(F.learns, Stand(), film(30), said.append); said.clear(); raises(F.learns, Stand(), film(20, face=0, shine=180), said.append); assert said == ['Look at the screen']; step('learns one person, and says how to turn')
+q = np.array([(300, 120), (360, 130), (326, 170), (300, 200), (352, 208)], float); p = np.zeros((360, 640), np.float32); got = []
+for x, y in q: p[:] = 0; p[int(y) - 2:int(y) + 3, int(x) - 2:int(x) + 3] = 1; c = F.straight(p, q); got.append((c * np.mgrid[:112, :112][1]).sum() / c.sum()); got.append((c * np.mgrid[:112, :112][0]).sum() / c.sum())
+assert np.abs(np.array(got).reshape(-1, 2) - F.PLACES).max() < 7, got; step('a face is turned to where the network knows it')
+
+# ---- the rules
+if not hasattr(socket, 'SO_PEERCRED'): print('The rest needs Linux'); shutil.rmtree(T); sys.exit()
+for n in 'STORE', 'RUN': (T/n).mkdir(mode=0o700); setattr(F, n, str(T/n))
+F.WAITS, F.HELD = str(T/'waits'), str(T/'held'); me = os.getuid(); clock = [1000.]; F.now = lambda: clock[0]; film_now = [lambda: film(9)]; opened = []
+class Cam:
+    def __enter__(self): opened.append(1); return self
+    def __exit__(self, *_): pass
+    def frames(self, seconds, gone):
+        for p in film_now[0]():
+            if gone(): opened.append('gone'); return
+            yield p
+F.Eye, F.Sight = Cam, Stand; k = F.Keeper(); s = socket.socket(socket.AF_UNIX); s.bind(str(T/'s')); s.listen(); F.IDLE = 1e6; threading.Thread(target=F.serve, args=(k, s), daemon=True).start(); peer = [None]; was = struct.unpack
+class Who:        # the kernel says who asks; here the test does
+    def __getattr__(self, n): return getattr(struct, n)
+    def unpack(self, f, b): r = was(f, b); return (r[0], r[1] if peer[0] is None else peer[0], r[2]) if f == '=iII' else r
+F.struct = Who()
+def says(half=True, **m):
+    c = socket.socket(socket.AF_UNIX); c.connect(str(T/'s')); c.sendall(json.dumps(m).encode() + b'\n'); half and c.shutdown(socket.SHUT_WR); return [json.loads(l) for l in c.makefile()]
+def root(**m): peer[0] = 0; r = says(uid=1000, **m); peer[0] = 1000; return r
+def typed(): says(do='typed')
+NO = lambda why: [{'face': 'no', 'why': why}]; peer[0] = 1000; ready = lambda: json.loads((T/'RUN/ready').read_text())
+assert says(do='look') == NO('') and not opened; typed(); assert ready() == {} and oct((T/'RUN/ready').stat().st_mode)[-3:] == '644' and oct((T/'RUN/state.json').stat().st_mode)[-3:] == '600'
+for m in dict(do='learn'), dict(do='keep'), dict(do='forget'), dict(do='look', uid=1001), dict(do='typed', uid=1001), dict(do='look', uid=0), dict(do='look', uid=True): assert says(**m) == [{'error': 'Not for you'}], m
+assert says(do='photo') == [{'error': 'Not for you'}] and root(do='photo') == [{'error': 'Not understood'}] and root(do='keep') == [{'error': 'There is no new face'}] and not opened; step('who may ask for what')
+F.Sight = Learner; film_now[0] = lambda: film(20); k.sight = None; r = root(do='learn'); assert r[-1] == {'ok': True} and r[0] == {'say': 'Look at the screen'} and not os.listdir(T/'STORE') and says(do='look') == NO(''); k.sight = Stand()
+clock[0] += 500; assert root(do='keep') == [{'error': 'There is no new face'}]; k.sight = Learner(); root(do='learn'); assert root(do='keep') == [{'ok': True}]; f = T/'STORE/1000.json'; assert oct(f.stat().st_mode)[-3:] == '600' and ready() == {'1000': 1} and len(json.loads(f.read_text())['views']) == 10 and set(json.loads(f.read_text())) == {'made', 'views'}
+k.sight = Learner(); root(do='learn'); root(do='keep'); assert len(json.loads(f.read_text())['views']) == 20; step('a new face counts once root says so, beside the one before, and only for a while')
+k.sight = S = Stand(); assert says(do='look') == [{'face': 'yes'}] and not (T/'RUN/looks').exists(); n = len(opened)
+k.state = {}; assert says(do='look') == NO(F.PASSWORD); typed(); clock[0] += F.LONG + 1; assert says(do='look') == NO(F.PASSWORD); typed(); (T/'held').touch(); assert says(do='look') == NO(F.PASSWORD); typed(); (T/'waits').touch(); assert says(do='look') == NO(F.PASSWORD) and len(opened) == n; (T/'waits').unlink(); assert says(do='look') == [{'face': 'yes'}]; step('the password first, for 12 hours, and not after Escape or while a device waits')
+S.who = OTHER; l = [says(do='look')[0]['why'] for _ in range(6)]; assert l[:4] == ['Not sure that this is you. ' + F.PASSWORD] * 4 and l[4] == l[5] == 'That was not you five times. ' + F.PASSWORD, l; S.who = ME; n = len(opened); assert says(do='look') == NO(l[5]) and len(opened) == n; F.Keeper().saves(); k.state = F.read(F.RUN + '/state.json'); assert says(do='look') == NO(l[5]); typed(); assert says(do='look') == [{'face': 'yes'}]
+S.who = OTHER; [says(do='look') for _ in range(4)]; S.who = ME; says(do='look'); S.who = OTHER; assert says(do='look')[0]['why'].startswith('Not sure'); film_now[0] = lambda: film(9, face=0); assert [says(do='look') for _ in range(7)] == [NO('')] * 7; film_now[0] = lambda: film(9); S.who = ME; typed(); step('five times somebody else, and only the password helps. Nobody there does not count')
+def slow():
+    for p in film(40, face=0): time.sleep(.02); yield p
+film_now[0] = slow; opened.clear(); c = socket.socket(socket.AF_UNIX); c.connect(str(T/'s')); c.sendall(b'{"do":"look"}\n'); c.shutdown(socket.SHUT_WR); time.sleep(.3); assert (T/'RUN/looks').exists() and opened == [1]; c.close(); time.sleep(.3); assert opened == [1, 'gone'] and not (T/'RUN/looks').exists(); film_now[0] = lambda: film(9); step('stops when nobody waits any more, and says while it looks')
+class Gone(Cam):
+    def __enter__(self): raise OSError('The camera stopped')
+F.Eye = Gone; assert says(do='look') == NO('') and root(do='learn') == [{'error': 'The infrared camera does not work right now'}]; F.Eye = Cam; assert says(do='look') == [{'face': 'yes'}]
+if shutil.which('socat') and (HERE.parent/'root/face').exists():
+    t = T/'face'; t.write_text((HERE.parent/'root/face').read_text().replace('/run/astrid/face.sock', str(T/'s'))); sh = lambda *a, **e: (p := subprocess.run(['sh', t, *a], capture_output=True, text=True, env=os.environ | e), (p.returncode, p.stdout))[1]; assert sh('look') == (0, ''); S.who = OTHER; assert sh('look') == (1, 'Not sure that this is you. ' + F.PASSWORD + '\n'); S.who = ME; k.state = {}; peer[0] = me = os.getuid()
+    peer[0] = 0; import pwd; n = next(p.pw_name for p in pwd.getpwall() if p.pw_uid >= 1000 and p.pw_uid < 60000); u = pwd.getpwnam(n).pw_uid; assert sh('typed', PAM_USER=n)[0] == 0; time.sleep(.2); assert str(u) in k.state; peer[0] = 1000; t.write_text(t.read_text().replace(str(T/'s'), str(T/'nothing'))); assert sh('look') == (1, ''); step('what PAM starts')
+assert root(do='forget') == [{'ok': True}] and ready() == {} and not os.listdir(T/'STORE'); typed(); assert says(do='look') == NO('') and root(do='forget') == [{'ok': True}]; step('forgotten at once'); shutil.rmtree(T); print('Everything right')

@@ -9,7 +9,7 @@ FloatingWindow {
     property var s: ({ road: [], fact: "", says: "", rows: [], fields: [], foot: [], yes: "" }); property bool has: false
     // The engine knows a window by its title alone, and two sheets may have the same one. So each is first called by its number
     readonly property string named: /^world:/.test(at) ? H.flat(s.title || "World") : /^(mail|mailto):/.test(at) ? "Mail" + s.road.slice(1).map(r => ", " + H.flat(r[0])).join("") : /^find:/.test(at) ? "Everything" : s.road.length > 1 ? s.road.slice(1).map(r => H.flat(r[0])).reverse().join(", ") : H.flat(s.road[0]?.[0])
-    title: id < 0 && !sure ? "Sheet " + number : named; color: Tokens.sheet; visible: has; implicitWidth: called ? 896 : 500; implicitHeight: called ? 720 : 370
+    title: id < 0 && !sure ? "Sheet " + number : named; color: Tokens.glass ? "transparent" : Tokens.sheet; surfaceFormat.opaque: false; visible: has; implicitWidth: called ? 896 : 500; implicitHeight: called ? 720 : 370
 
     // ---- where it stands, as in Piece.qml
     property int id: -1; property bool sure: false; Timer { running: w.visible && w.id < 0; interval: 1000; onTriggered: w.sure = true }

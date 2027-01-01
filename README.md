@@ -152,6 +152,7 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | When | What is new |
 | --- | --- |
+| 2027-01-01 | **Laptop: music, living wallpaper, glass and face unlock**: a player for YouTube Music/Apple Music in the middle island; a 3D object drawn in letters behind windows and on the lock, made on the spot; a glass switch beside light/dark for every window, island, card and panel; the infrared camera opens the lock (never a photo; password always works) |
 | 2027-01-01 | **A new look for the laptop**: islands instead of lines, messages as cards, light and dark for every program, camera and microphone switches, and it stays awake with the lid closed while Astrid works or the page is open |
 | 2026-12-28 → 30 | **Astrid OS for laptops**: ISO (x86_64, Arch base, UEFI stick/install) with the field window engine, the Line, Flares, Pieces, sheets, web/Blender hooks |
 | 2026-12-27 | The uConsole as a daily tool: a home screen, Firefox in Astrid's looks, sign-in pages of open Wi-Fi, notes, code, SSH and remote desktops, **Flares** (projects with tasks and an optional GitHub repository), recording of your own network's traffic, Tailscale, speech with a Bluetooth headset, music and videos, a mail inbox that sorts itself, and a position from networks when no satellites are heard. In the deck: Timeline, Contacts, Channels, Traffic and Flares, and a [door for agents (MCP)](#let-agents-ask-mcp) |

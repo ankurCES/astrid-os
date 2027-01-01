@@ -36,6 +36,10 @@ ShellRoot {
             WlrLayershell.keyboardFocus: line.open && !line.keyless && here || tops?.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             // As large as the screen from the beginning: it opens within a frame, and a press outside reaches it. Closed, only the mark, the islands and the cards take presses
             mask: Region { item: tops?.open || line.open && !line.keyless ? all : line.open ? line : middle; regions: [Region { item: win.tops?.front.visible ? win.tops.front : null }, Region { item: win.tops?.mid.visible ? win.tops.mid : null }, Region { item: win.tops?.quick.visible ? win.tops.quick : null }, Region { item: win.tops?.news ?? null }] }
+            // Of glass the engine blurs what is below each of them, and nothing else of this window
+            component Pane: Region { property Item of: null; property bool on: !!of?.visible; item: on ? of : null }
+            BackgroundEffect.blurRegion: Tokens.glass ? panes : null
+            Region { id: panes; regions: [Pane { of: win.tops?.front ?? null; radius: of?.open ? 24 : 18 }, Pane { of: win.tops?.mid ?? null; radius: of?.open ? 24 : 18 }, Pane { of: win.tops?.quick ?? null; radius: of?.open ? 24 : 18 }, Pane { of: line; on: line.open && win.here; radius: Tokens.panel }, Pane { of: win.tops?.note(0) ?? null; radius: 18 }, Pane { of: win.tops?.note(1) ?? null; radius: 18 }, Pane { of: win.tops?.note(2) ?? null; radius: 18 }, Pane { of: win.tops?.note(3) ?? null; radius: 18 }] }
             onHereChanged: if (here) line.parent = all
             Component.onCompleted: if (here) line.parent = all
 

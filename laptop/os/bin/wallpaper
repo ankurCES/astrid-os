@@ -1,0 +1,71 @@
+#!/usr/bin/python3 -I
+"""What hangs behind the windows and on the lock screen: one thing made of letters, and every ten minutes another one.
+
+wallpaper                 what hangs there now, and the names of all
+wallpaper next            another one now, and from then on they take turns
+wallpaper keep            what hangs there now stays
+wallpaper NAME            this one, and it stays. "Shell", "Tower" and the other kinds are a new one each time
+wallpaper off, on
+wallpaper make FILE       a thing of your own from its description (- reads it from the input). It is shown, and is one of them from then on
+wallpaper look [NAME]     the thing in plain letters, for who cannot see the screen
+wallpaper text NAME       the description of a thing of your own
+wallpaper forget NAME     throws one of your own away"""
+import glob, json, os, random, subprocess, sys, time
+HERE = os.path.dirname(os.path.realpath(__file__)); F = '/usr/share/astrid/wallpaper' if HERE == '/usr/lib/astrid' else HERE + '/../wallpaper'; sys.path.insert(0, F); import forms, things
+C = (os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')) + '/astrid'; R = (os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}') + '/astrid'; OWN, SET, NOW = C + '/wallpapers', C + '/wallpaper.json', R + '/wallpaper.json'
+ALL = things.THINGS | things.INVENTED
+
+def read(f):
+    try: o = json.load(open(f)); return o if type(o) is dict else {}
+    except (OSError, ValueError): return {}
+def write(f, text): os.makedirs(os.path.dirname(f), exist_ok=True); open(f + '.new', 'w').write(text); os.replace(f + '.new', f)
+def put(**k): s = read(SET); write(SET, json.dumps(s | k | {'n': s.get('n', 0) + 1}))        # the number tells the picture that there is something new, whatever it is
+def own(): return {os.path.basename(f)[:-5]: f for f in sorted(glob.glob(glob.escape(OWN) + '/*.json'))}
+def find(name):
+    k = [n for n in [*ALL, *own()] if n.lower() == name.lower()]; return k[0] if k else sys.exit(f'There is no "{name}". These are there: ' + ', '.join([*ALL, *own()]))
+def cloud(name, seed): chance = random.Random(seed); return ALL[name](chance) if name in ALL else forms.made(chance, forms.checked(json.load(open(own()[name]))))
+def glass():        # that needs the light of Glow.qml, also where nothing hangs
+    try: return open(os.path.dirname(SET) + '/theme').read().endswith(' glass\n')
+    except OSError: return False
+def unit(word): subprocess.run(['systemctl', '--user', word, 'astrid-wallpaper.service'], stderr=subprocess.DEVNULL)
+
+def pick(was=()):
+    """One by chance, and none of the last six. The cherry tree comes more often, and what is a new one each time"""
+    free = {n: 3 if n == 'Cherry tree' else 1 for n in things.THINGS} | dict.fromkeys(things.INVENTED, 2.5) | dict.fromkeys(own(), 2); free = {n: w for n, w in free.items() if n not in was[-6:]}; return random.choices(list(free), free.values())[0], random.randrange(1 << 30)
+def draw():
+    """For wallpaper.qml and the sign-in: makes the next one, and says in NOW what it is. What does not work is left out, never the whole"""
+    stay, now = read(SET).get('stay'), read(NOW); was = now.get('was', []); all = [*ALL, *own()]
+    name, seed = (stay['name'], stay['seed']) if type(stay) is dict and stay.get('name') in all and type(stay.get('seed')) is int else pick(was)
+    for _ in range(5):
+        try: png, more = forms.points(cloud(name, seed)); break
+        except Exception as e: print(f'{name}: {e}', file=sys.stderr); name, seed = pick([*was, name])
+    else: sys.exit(1)
+    os.makedirs(R, 0o700, exist_ok=True); f = f'{R}/wallpaper-{time.time_ns()}.png'; open(f, 'wb').write(png)
+    for old in glob.glob(glob.escape(R) + '/wallpaper-*.png'): old in (f, now.get('png')) or os.unlink(old)        # the one before is still on the screen
+    write(NOW, json.dumps({'name': name, 'seed': seed, 'png': f, 'was': (was + [name])[-12:], 'all': all} | more)); print(open(NOW).read())
+
+def main(do='', *a):
+    s, now = read(SET), read(NOW)
+    if do == 'draw' and not a: return draw()
+    if do == 'wanted' and not a: sys.exit(s.get('on') is False and not glass())        # for the unit
+    if do in ('', 'list') and not a:
+        print('Off' if s.get('on') is False else f"{now.get('name', 'Nothing yet')}, {'it stays' if s.get('stay') else 'another one every ten minutes'}"); print('Things: ' + ', '.join(things.THINGS)); print('A new one each time: ' + ', '.join(things.INVENTED)); return own() and print('Your own: ' + ', '.join(own()))
+    if do == 'next' and not a: put(stay=None, on=True); return unit('start')
+    if do == 'keep' and not a:
+        if not now: n, seed = pick(); put(stay={'name': n, 'seed': seed}, on=True); return unit('start')
+        write(SET, json.dumps(s | {'stay': {'name': now['name'], 'seed': now['seed']}})); return print(now['name'] + ' stays')
+    if do == 'on' and not a: put(on=True); return unit('start')
+    if do == 'off' and not a: put(on=False); glass() or unit('stop'); return now and os.unlink(NOW)        # the lock screen goes by this file
+    if do == 'look' and len(a) < 2: n = find(a[0]) if a else now.get('name') or sys.exit('Nothing hangs there'); return print(forms.drawn(cloud(n, now.get('seed', 1) if not a else random.randrange(1 << 30))))
+    if do == 'text' and len(a) == 1: n = find(a[0]); return print(open(own()[n]).read()) if n in own() else sys.exit(n + ' is no thing of your own')
+    if do == 'forget' and len(a) == 1:
+        n = find(a[0]); n in own() or sys.exit(n + ' belongs to the system'); os.unlink(own()[n]); (s.get('stay') or {}).get('name') == n and put(stay=None); return print(n + ' is gone')
+    if do == 'make' and len(a) == 1:
+        try: o = json.load(sys.stdin if a[0] == '-' else open(a[0])); t = forms.checked(o)
+        except (OSError, ValueError, RecursionError) as e: sys.exit(f'Not good: {e}')
+        n = t['name']; n.lower() not in [x.lower() for x in ALL] or sys.exit(f'Not good: "{n}" is there already, give it another name')
+        for x in own(): x.lower() == n.lower() and os.unlink(own()[x])
+        c = forms.made(random.Random(1), t); write(f'{OWN}/{n}.json', json.dumps(o)); put(stay={'name': n, 'seed': 1}, on=True); unit('start'); return print(f'From the front:\n{forms.drawn(c, 64)}\nFrom its side:\n{forms.drawn(c, 64, (c.front or .4) + 1.57)}\n{n} hangs there now, and it stays')
+    if do and not a or do and ' '.join((do, *a)).lower() in [x.lower() for x in (*ALL, *own())]: n = find(' '.join((do, *a))); put(stay={'name': n, 'seed': random.randrange(1 << 30)}, on=True); return unit('start')
+    sys.exit(__doc__)
+main(*sys.argv[1:])
