@@ -25,6 +25,7 @@ Item {
         else if (kind === "update:") ask("update", {})
         else if (kind === "remove:") /^[A-Za-z][\w-]*(\.[\w-]+){2,}$/.test(what) ? ask("app-remove", { id: what }) : ask("remove", { names: [what] })
         else if (/^https?:$/.test(kind)) { d.opens(H.flat(h.name)); Niri.spawn(["firefox", at]) }
+        else if (kind === "card:") Niri.spawn(["/usr/lib/astrid/line", "card", what])
         else if (/^world:(show\/|$)/.test(at)) Niri.spawn(["/usr/lib/astrid/line", "world", at.slice(11)].filter(Boolean))      // the picture is a program of its own, and the Line has the one door to it
         else if (/^\/.*#$/.test(at)) Core.project(at.slice(0, -1))
         else sheet(at, H.flat(h.name))

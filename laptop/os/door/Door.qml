@@ -61,25 +61,57 @@ Rectangle {
 
     MouseArea { anchors.fill: parent; onPressed: d.take() }
 
-    Say { id: time; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * 0.21; text: d.now.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP").slice(0, -3); color: d.c.ink; font { pixelSize: d.height * 0.17; features: ({ "case": 1 }) } renderTypeQuality: Text.VeryHighRenderTypeQuality }        // so large, the curves have corners without it
-    Say { id: day; anchors { horizontalCenter: parent.horizontalCenter; top: time.bottom } text: d.now.toLocaleDateString(Qt.locale("en_US"), "dddd, MMMM d"); color: d.art ? d.c.ink : d.c.soft; font.pixelSize: 21 }
+    Say { id: time; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * .07; text: d.now.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP").slice(0, -3); color: d.c.ink; font { pixelSize: d.height * .105; features: ({ "case": 1 }) } renderTypeQuality: Text.VeryHighRenderTypeQuality }        // so large, the curves have corners without it
+    Say { id: day; anchors { horizontalCenter: parent.horizontalCenter; top: time.bottom } text: d.now.toLocaleDateString(Qt.locale("en_US"), "dddd, MMMM d"); color: d.art ? d.c.ink : d.c.soft; font.pixelSize: 19 }
 
+    // The diamond in the middle. Pressed, or with Enter, it looks for the person. At the sign-in it shows who there is. Loaded from its file: should it not work, the password stands here without it
+    property string way: "rest"; property var live: null; property var people: []; property bool bare: false; property bool still: false        // way, live: as in Head.qml. bare: without the diamond. still: nothing floats
+    property bool opened: false; readonly property bool asks: !signIn || opened || bare || stage.status === Loader.Error        // the password stands on the lock all the time, whatever the camera does
+    function press() { if (way !== "rest" || busy) return; if (!signIn) looked(); else { opened = true; take() } }
+    Loader {
+        id: stage
+        readonly property real big: Math.min(d.height * .52, 600); property real up: d.signIn && d.asks ? 1 : 0; Behavior on up { NumberAnimation { duration: 260; easing.type: Easing.InOutQuad } }
+        active: d.safe && !d.bare; asynchronous: true; source: "Head.qml"; width: big * 1.25; height: big; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * ((d.signIn ? .54 : .50) - .16 * up) - height / 2
+        onLoaded: { item.way = Qt.binding(() => d.way); item.live = Qt.binding(() => d.live); item.day = Qt.binding(() => d.light); item.gold = Qt.binding(() => d.c.gold); item.still = Qt.binding(() => d.still || !d.awake); item.busy = Qt.binding(() => d.busy); item.gem = Qt.binding(() => d.height * (.060 - .022 * stage.up) * (touch.containsMouse ? 1.06 : 1)) }
+    }
+    MouseArea { id: touch; z: d.asks ? 0 : 1; anchors.centerIn: stage; width: d.height * .16; height: width; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: stage.status === Loader.Ready && d.way === "rest"; onClicked: { d.take(); d.press() } Accessible.role: Accessible.Button; Accessible.name: d.face && !d.signIn ? "Look for me" : "Sign in"; Accessible.onPressAction: d.press() }
+
+    component Person: Item {
+        id: p
+        property string name; property string full; readonly property bool chosen: !other.on && d.name === name; signal taken()
+        width: 104; height: 92; activeFocusOnTab: d.asks; Keys.onReturnPressed: taken(); Keys.onEnterPressed: taken(); Keys.onSpacePressed: taken(); Keys.onRightPressed: nextItemInFocusChain(true).forceActiveFocus(); Keys.onLeftPressed: nextItemInFocusChain(false).forceActiveFocus()
+        Accessible.role: Accessible.RadioButton; Accessible.name: full; Accessible.checked: chosen; Accessible.onPressAction: taken()
+        Rectangle { id: tile; anchors.horizontalCenter: parent.horizontalCenter; y: 8; width: 38; height: 38; rotation: 45; radius: 5; color: p.chosen ? d.c.gold : d.c.line; border { width: p.activeFocus ? 2 : 1; color: p.activeFocus ? d.c.ink : p.chosen ? d.c.gold : over.containsMouse ? d.c.faint : d.c.edge } }
+        Say { anchors.centerIn: tile; text: p.full.slice(0, 1).toUpperCase(); color: p.chosen ? d.c.on : d.c.ink; font { pixelSize: 18; weight: 600 } }
+        Say { width: parent.width; y: 64; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: p.full; color: p.chosen ? d.c.ink : d.c.soft; font.pixelSize: 14 }
+        MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.taken() }
+    }
     Column {
-        anchors.horizontalCenter: parent.horizontalCenter; y: d.height * 0.6; spacing: 14
-        Field { id: who; visible: d.signIn; hint: "Name"; maximumLength: 64; onAccepted: pass.forceActiveFocus(); onTextEdited: d.typing() }
+        id: form; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * (d.signIn ? .48 : .80); spacing: 14; opacity: d.asks ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 200 } }
+        // ponytail: six people have room. Whoever is not among them types the name
+        Row { visible: d.signIn && d.people.length; enabled: d.asks; anchors.horizontalCenter: parent.horizontalCenter
+            Repeater { model: d.signIn ? d.people.slice(0, 6) : []; Person { required property var modelData; name: modelData.name; full: modelData.full; onTaken: { other.on = false; who.text = name; d.typing(); pass.forceActiveFocus() } } }
+            Person { id: other; property bool on: false; full: "Someone else"; onTaken: { on = true; who.text = ""; d.typing(); who.forceActiveFocus() } Rectangle { visible: other.on; anchors.horizontalCenter: parent.horizontalCenter; y: 88; width: 24; height: 2; color: d.c.gold } }
+        }
+        Field { id: who; anchors.horizontalCenter: parent.horizontalCenter; visible: d.signIn && (other.on || !d.people.length); hint: "Name"; maximumLength: 64; onAccepted: pass.forceActiveFocus(); onTextEdited: d.typing() }
         Field {
-            id: pass
-            hint: d.busy ? "Checking" : d.face ? "Password, or Enter to look" : "Password"; Accessible.passwordEdit: true; echoMode: TextInput.Password; passwordCharacter: "◆"; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText; maximumLength: 500
-            onAccepted: if (d.signIn && !d.name.trim()) who.forceActiveFocus(); else if (text && !d.busy) { const p = text; clear(); d.entered(d.name.trim(), p) } else if (d.face) d.looked()
-            onTextEdited: { d.typing(); d.awake = true; rest.restart() }
+            id: pass        // at the sign-in it has the keys also while it cannot be seen: whoever begins to type a password sees it then
+            anchors.horizontalCenter: parent.horizontalCenter; hint: d.busy ? "Checking" : d.face ? "Password, or Enter to look" : "Password"; Accessible.passwordEdit: true; echoMode: TextInput.Password; passwordCharacter: "◆"; inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText; maximumLength: 500
+            onAccepted: if (!d.asks && !text) d.press(); else if (d.signIn && !d.name.trim()) who.forceActiveFocus(); else if (text && !d.busy) { const p = text; clear(); d.entered(d.name.trim(), p) } else if (!d.signIn) d.looked()
+            onTextEdited: { d.opened = d.awake = true; rest.restart(); d.typing() }
             // Qt does not tell about Caps Lock. A letter does: big without Shift, or small with it
             Keys.onPressed: e => {
                 if (e.key === Qt.Key_CapsLock && d.caps !== undefined) d.caps = !d.caps
-                else if (e.key === Qt.Key_Escape) clear()
+                else if (e.key === Qt.Key_Escape) { if (text) clear(); else d.opened = false }
                 else if (e.text.length === 1 && e.text.toLowerCase() !== e.text.toUpperCase()) d.caps = (e.text === e.text.toUpperCase()) !== !!(e.modifiers & Qt.ShiftModifier)
             }
         }
-        Say { width: 320; height: 40; wrapMode: Text.Wrap; text: [d.said, d.sees, d.waits, d.caps ? "Caps Lock is on" : ""].filter(s => s).join(". "); color: d.said ? d.c.rose : d.art ? d.c.ink : d.c.soft; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+    }
+    Say {
+        readonly property string news: [d.said, d.sees, d.waits, d.caps && d.asks ? "Caps Lock is on" : ""].filter(s => s).join(". ")
+        anchors.horizontalCenter: parent.horizontalCenter; y: d.asks ? form.y + form.height + 12 : d.height * .655; width: 420; height: 44; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+        text: news || (d.asks ? "" : "Press Enter to sign in")
+        color: d.said ? d.c.rose : d.art && news ? d.c.ink : d.c.soft; Accessible.role: Accessible.AlertMessage; Accessible.name: text
     }
 
     // As Astrid's island on the desktop: after signing in it stands in the same place

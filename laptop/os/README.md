@@ -138,14 +138,19 @@ Super+Esc and `line stop` stop Astrid and shut nobody out, however long the keys
 | Step | What happens |
 | --- | --- |
 | Learn | "Let my face open the lock" in the Line, or `os-sys face on`: Super+Y, 15 seconds in front of the camera, then the screen locks and the password makes it count (`root/rootd.py`, `learns`). Again adds to it, such as glasses |
-| Look | `door/lock.qml` asks when somebody is there: a key after the screen went dark, the lid, a wake-up, Enter without a password. Never just because it locked. PAM decides, with a file of its own (`etc/pam.d/astrid-face`) |
+| Look | `door/lock.qml` asks when somebody is there: a press on the diamond, a key after the screen went dark, the lid, a wake-up, Enter without a password, or a wrong password. Never just because it locked. PAM decides, with a file of its own (`etc/pam.d/astrid-face`) |
+| See | The diamond in the middle of the lock falls apart into tiles, and they lie on the face in front of the camera: in many colors while it looks, green when it is the right one, red when not (`door/Head.qml`, `door/shaders/tiles.vert`) |
 | Forget | "Forget my face" or `os-sys face off`, at once and without a question |
 
 **The password comes first** after each start, after 12 hours, after a held Escape, after five looks at somebody else, and while a device waits to be let in. Signing in, the disk, sudo and Super+Y never ask for a face.
 
 **Our own light.** The camera lights every second picture. Only the difference of two pictures in a row is used, so what shines by itself, a phone or a screen, leaves nothing. A camera on a cable does not count, whatever it calls itself.
 
-**Who can see it.** The service has a user of its own, `astrid-face`, no network, and the infrared camera for itself: `etc/udev/rules.d/72-astrid-face.rules` takes it from every other program. It keeps rows of numbers in `/home/.astrid-face`, never a picture. `/run/astrid-face/ready` says who has a face here, `looks` is there while the camera runs, so the island can name it (`bin/uses`).
+**Who can see it.** The service has a user of its own, `astrid-face`, no network, and the infrared camera for itself: `etc/udev/rules.d/72-astrid-face.rules` takes it from every other program. Of the person it keeps rows of numbers in `/home/.astrid-face`, never a picture. While it looks, the lock screen gets 128 x 152 points of light around the face for its tiles, and never how alike somebody is. `/run/astrid-face/ready` says who has a face here, `looks` is there while the camera runs, so the island can name it (`bin/uses`).
+
+**Who tried.** Of a face that was not known, the picture and the time are kept in the same folder, the last 100. The Line says it once the screen is open again, and "Who tried to unlock" shows them, as `os-sys tries` does: the faces come only after Super+Y, and only to what asked. Emptying the log needs Super+Y and the password (`os-sys tries empty`), so nobody who finds the laptop open can wipe out their own face. `/run/astrid-face/tries` has the count and the time of the last one, for everybody here. The person can be in the log too, in bad light for example. A wrong password makes the camera look as well. After five faces that were not known it does not look again before the next right password, so more than that do not come in between.
+
+**The password always works.** Its field stands on the lock all the time, also while the camera looks, and what is typed then is not lost. No fault of the camera, of its service or of the drawing takes it away.
 
 **The two networks** are not in the repository: `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` from huggingface.co/opencv belong into `laptop/out/face`. Without them, or without such a camera, nothing offers a face. `face/check-face` tries every promise with made-up pictures, `check-face broken` breaks each one once.
 

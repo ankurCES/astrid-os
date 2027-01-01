@@ -75,6 +75,9 @@ Singleton {
     // The face that opens the lock (face/faced.py). known: there is one. hasFace: there is a camera for it
     FileView { id: faces; path: "/run/astrid-face/ready"; watchChanges: true; printErrors: false; onFileChanged: reload() }
     readonly property bool hasFace: faces.text().trim() !== ""; readonly property bool knowsFace: /:/.test(faces.text()); function face(on) { Quickshell.execDetached(["/usr/bin/os-sys", "face", on ? "on" : "off"]) }
+    // Faces that the lock did not know: {all, new, at}. new: not looked at yet. Only the count is here, the faces come after Super+Y (cards/tries.qml)
+    FileView { id: tried; path: "/run/astrid-face/tries"; watchChanges: true; printErrors: false; onFileChanged: reload() }
+    readonly property var tries: { try { return JSON.parse(tried.text())[Quickshell.env("XDG_RUNTIME_DIR").split("/").pop()] ?? null } catch (e) { return null } }
     // The camera off for every program, by root's helper (root/camera). On again only after Super+Y, or a program could do it
     readonly property string eye: direct.eye ?? ""; function look(on) { Quickshell.execDetached(["/usr/bin/os-sys", "camera", on ? "on" : "off"]) }
     readonly property string used: {

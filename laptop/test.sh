@@ -199,9 +199,29 @@ if t 'ls /usr/share/astrid/face/face_recognition_sface_2021dec.onnx' >/dev/null 
 import importlib.util, numpy, os
 s = importlib.util.spec_from_file_location('faced', '/usr/share/astrid/face/faced.py'); F = importlib.util.module_from_spec(s); s.loader.exec_module(F); F.np = numpy; k = F.Sight()
 assert k.faces(numpy.zeros((360, 640), numpy.float32)) == [] and k.numbers(numpy.eye(360, 640, dtype=numpy.float32) * 255, F.PLACES).shape == (128,) and not os.path.exists('/home/tess')
+k = F.Keeper(); k.tried(1000, numpy.eye(360, 640, dtype=numpy.float32) * 255, numpy.array(F.PLACES)); k.saves()
 P
   asks() { t "echo '{\"do\":\"$1\",\"uid\":'\$(id -u)'}' | ${2:-} socat -t 9 - UNIX-CONNECT:/run/astrid/face.sock"; }; [ "$(asks look)" = '{"face": "no", "why": ""}' ] && [ "$(asks learn)" = '{"error": "Not for you"}' ] && [ "$(asks learn sudo)" = '{"error": "The infrared camera does not work right now"}' ] || no "what knows faces answers: $(asks look) $(asks learn) $(asks learn sudo)"
+  # a face that was not known is kept behind the walls. Its picture comes after Super+Y, and goes after the password
+  kept() { t "sudo find /home/.astrid-face/tries -name '*.png' -user astrid-face -perm 600 | wc -l"; }; [ "$(kept)" = 1 ] && [ "$(asks tries)$(asks empty)" = '{"error": "Not for you"}{"error": "Not for you"}' ] && ! t 'ls /home/.astrid-face/tries' >/dev/null 2>&1 || no "the log of who tried: $(kept) $(asks tries) $(asks empty)"
+  ask tries; hmp sendkey meta_l-y 1500; end 0 'the log of who tried'; grep -q '"pic"' ask.log || no 'the log has no face'
+  ask 'tries empty'; hmp sendkey meta_l-y 1500; wait 'the log goes without the password' "$shut"; [ "$(kept)" = 1 ] || no 'the log was emptied before the password'; back; end 0 'emptying the log'; [ "$(kept)" = 0 ] || no 'the log is not empty'; echo "who tried to unlock is kept, and shown and emptied only to the person: ok ($SECONDS s)"
+  t 'sudo sh -c "systemctl stop astrid-face.service 2>/dev/null; rm -f /run/astrid-face/state.json"'        # it heard of the password just now
   knows='sudo grep -q "\"$(id -u)\"" /run/astrid-face/state.json'; t '/usr/lib/astrid/lock-now'; wait 'it does not lock for the face' '[ "$(loginctl show-session $(loginctl show-seat seat0 -p ActiveSession --value) -p LockedHint --value)" = yes ]'; types wrong-password; sleep 3; ! t "$knows" 2>/dev/null || no 'a wrong password counts for the face'; opens; wait 'the right password does not count for the face' "$knows"
+  # the whole way with a face. Only the eyes are made up, and they take their time as a person does: longer than root gives the lock. The service, root, PAM and the lock are the real ones
+  t 'sudo sh -c "cat > /run/astrid-face-try; chmod 644 /run/astrid-face-try; d=/run/systemd/system/astrid-face.service.d; mkdir -p \$d; printf \"[Service]\nExecStart=\nExecStart=/usr/bin/python3 -I /run/astrid-face-try\n\" > \$d/try.conf; systemctl daemon-reload; systemctl stop astrid-face.service; systemctl restart astrid-face.socket; echo yes > /run/astrid-face/who"' 2>/dev/null <<'P'
+import importlib.util, numpy, time
+s = importlib.util.spec_from_file_location('faced', '/usr/share/astrid/face/faced.py'); F = importlib.util.module_from_spec(s); s.loader.exec_module(F); F.np = numpy
+def learns(sight, frames, say): say('Look at the screen'); time.sleep(13); return [[.1] * 128]
+def looks(sight, frames, views, sees):
+    for _ in range(8): sees(numpy.eye(360, 640, dtype=numpy.float32) * 255, numpy.array(F.PLACES)); time.sleep(.15)
+    return open('/run/astrid-face/who').read().strip(), ''
+F.learns, F.looks, F.Keeper.opens = learns, looks, lambda self, c, seconds, f: f(None, None); F.main()
+P
+  ask 'face on'; hmp sendkey meta_l-y 1500; wait 'it does not lock for the new face' "$shut"; back; end 0 'learning a face'; grep -q 'opens the lock now' ask.log || { cat ask.log; no 'the face is not learned'; }
+  sees() { t '/usr/lib/astrid/lock-now'; wait 'it does not lock' "$shut"; sleep 1.5; hmp sendkey ret; }; sees; wait 'the face does not open the lock' "! $shut"
+  t 'echo no | sudo tee /run/astrid-face/who >/dev/null'; sees; sleep 4; t "$shut" || no 'a face that is not known opens the lock'; back; [ "$(kept)" = 1 ] || no "who tried is not in the log: $(kept)"
+  t 'os-sys face off >/dev/null && ! grep -q : /run/astrid-face/ready && sudo sh -c "rm -r /run/systemd/system/astrid-face.service.d /run/astrid-face-try /run/astrid-face/who /home/.astrid-face/tries; systemctl daemon-reload"' || no 'the face is not forgotten'; echo "a face is learned, opens the lock, and another one does not: ok ($SECONDS s)"
   t 'sudo sh -c "systemctl stop astrid-face.socket astrid-face.service; rm /run/astrid-face/state.json; : > /run/astrid-face/ready"'; echo "the face stays out of it without a camera: ok ($SECONDS s)"
 fi
 builtin wait $W || { cat awake.log; no 'awake while Astrid works'; }; tail -1 awake.log

@@ -152,6 +152,7 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | When | What is new |
 | --- | --- |
+| 2027-01-01 | **Laptop: the lock that sees you**: the diamond of the logo falls apart into tiles that lie on the face in front of the camera (colours while it looks, green for the right one, red for anyone else); unknown faces kept with time for you alone, behind Super+Y |
 | 2027-01-01 | **Laptop: music, living wallpaper, glass and face unlock**: a player for YouTube Music/Apple Music in the middle island; a 3D object drawn in letters behind windows and on the lock, made on the spot; a glass switch beside light/dark for every window, island, card and panel; the infrared camera opens the lock (never a photo; password always works) |
 | 2027-01-01 | **A new look for the laptop**: islands instead of lines, messages as cards, light and dark for every program, camera and microphone switches, and it stays awake with the lid closed while Astrid works or the page is open |
 | 2026-12-28 → 30 | **Astrid OS for laptops**: ISO (x86_64, Arch base, UEFI stick/install) with the field window engine, the Line, Flares, Pieces, sheets, web/Blender hooks |

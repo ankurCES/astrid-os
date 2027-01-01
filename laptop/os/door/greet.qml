@@ -9,7 +9,8 @@ import Quickshell.Wayland
 ShellRoot {
     id: root
     // the last one who signed in; on a new computer the first person in the list of accounts
-    property string name: last.text().trim() || ((people.text().match(/^[^:]+:[^:]*:[1-5]\d{3}:/m) || [""])[0].split(":")[0])
+    readonly property var all: people.text().split("\n").map(l => l.split(":")).filter(l => /^[1-5]\d{3}$/.test(l[2]) && !/(nologin|false)$/.test(l[6])).map(l => ({ name: l[0], full: l[4].split(",")[0] || l[0] }))
+    property string name: last.text().trim() || (all[0]?.name ?? "")
     property string secret; property string said; property int wait
     property bool busy: false; property bool seen: false; property string visit
     settings.watchFiles: false
@@ -27,7 +28,7 @@ ShellRoot {
             WlrLayershell.layer: WlrLayer.Overlay; WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive; WlrLayershell.namespace: "astrid-greet"
             Door {
                 id: door
-                anchors.fill: parent; theme: "/var/lib/astrid/theme"; signIn: true; name: root.name; said: root.said; busy: root.busy; safe: root.seen; used: root.visit; art: root.art
+                anchors.fill: parent; theme: "/var/lib/astrid/theme"; signIn: true; people: root.all; name: root.name; said: root.said; busy: root.busy; safe: root.seen; used: root.visit; art: root.art
                 onTyping: root.said = ""
                 onEntered: (name, password) => { root.said = ""; root.wait = 0; root.busy = true; root.name = name; root.secret = password; if (!rest.running) root.go() }
                 onPower: what => ending.exec(["systemctl", what])

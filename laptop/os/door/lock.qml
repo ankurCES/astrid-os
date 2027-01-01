@@ -12,7 +12,8 @@ ShellRoot {
     signal woke()
     settings.watchFiles: false    // a reload while locked could open the screen
     // a password that is still being checked must not open what was locked after it
-    function engage() { glance.abort(); sees = ""; waits = text(hangs).split("\n")[0]; if (pam.active) drop("Locked again. Type your password once more"); flag.setText("locked"); held = true; inuse.reload(); visit.reload(); lock.locked = true; woke() }
+    function engage() { stop(); sees = ""; waits = text(hangs).split("\n")[0]; if (pam.active) drop("Locked again. Type your password once more"); flag.setText("locked"); held = true; inuse.reload(); visit.reload(); lock.locked = true; woke() }
+    function opens() { root.held = false; lock.locked = false; flag.setText("") }    // in this order: a crash in between locks once more, and leaves nobody in front of a dead screen
     function drop(why) { pam.abort(); secret = ""; said = why }
 
     // Has text in it as long as the screen is locked, so that the next process locks again after a crash. The same words are not written anew, so its time is that of the beginning (bin/uses)
@@ -61,8 +62,8 @@ ShellRoot {
             color: door.color
             Door {
                 id: door
-                anchors.fill: parent; theme: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/astrid/theme"; said: root.said; sees: root.sees; face: root.known && !root.waits; waits: root.waits; busy: pam.active; safe: lock.secure && !root.plain; art: safe ? root.read(hung) : null; used: [inuse.text(), root.inside, visit.text() === root.same ? "" : visit.text().replace(root.same && root.same + ". ", ""), root.left].filter(Boolean).join(". ")
-                onTyping: root.said = root.sees = ""; onLooked: root.look()
+                anchors.fill: parent; theme: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/astrid/theme"; said: root.said; sees: root.sees; way: root.way; live: root.live; bare: root.plain; face: root.known && !root.waits; waits: root.waits; busy: pam.active; safe: lock.secure && !root.plain; art: safe ? root.read(hung) : null; used: [inuse.text(), root.inside, visit.text() === root.same ? "" : visit.text().replace(root.same && root.same + ". ", ""), root.left].filter(Boolean).join(". ")
+                onTyping: root.said = root.sees = ""; onLooked: root.known || root.waits || pam.active ? root.look() : root.sees = faces.text().trim() ? 'No face is saved yet. Type your password, then press Super+Space and type "face unlock"' : "Type your password"       // a press on the diamond never stays without an answer
                 onEntered: (name, password) => { root.said = ""; root.wait = 0; root.secret = password; if (!pam.start()) root.said = "Passwords cannot be checked right now" }
                 Connections { target: root; function onWoke() { door.tick(); door.take() } }
             }
@@ -82,19 +83,31 @@ ShellRoot {
         }
         onCompleted: result => {
             root.secret = ""
-            if (result === PamResult.Success) { glance.abort(); root.held = false; lock.locked = false; flag.setText("") }    // in this order: a crash in between locks once more, and leaves nobody in front of a dead screen
+            if (result === PamResult.Success) { root.stop(); root.opens() }
             else if (result === PamResult.Error) root.said = "Passwords cannot be checked right now"
-            else root.said = root.wait ? `Too many wrong passwords. Wait ${root.wait} minute${root.wait > 1 ? "s" : ""}` : "Wrong password"
+            else { const why = root.said = root.wait ? `Too many wrong passwords. Wait ${root.wait} minute${root.wait > 1 ? "s" : ""}` : "Wrong password"; Qt.callLater(() => root.look(why)) }        // the right person may have slipped on a key, and of anybody else there is a face then (face/faced.py)
         }
     }
     // The face, beside the password and never instead of it (face/faced.py). It looks when somebody is here: a key or a movement after the screen went dark, the lid, Enter without a password. Not as the screen locks: whoever locks it is still sitting there
     property string sees; readonly property bool known: /:/.test(faces.text()); FileView { id: faces; path: "/run/astrid-face/ready"; watchChanges: true; printErrors: false; onFileChanged: reload() }
-    function look() { if (held && lock.secure && known && !waits && !glance.active && !pam.active) { sees = "Looking for you"; glance.says = ""; if (!glance.start()) sees = "" } }
+    // way, live: what the diamond shows of it (Head.qml). The pictures come from the service itself, beside PAM: without them it looks all the same, and what they say opens nothing
+    property string way: "rest"; property var live: null
+    Socket { id: eyes; path: "/run/astrid/face.sock"; parser: SplitParser { onRead: line => { if (root.way !== "look") return; try { const m = JSON.parse(line); if (m.pic) root.live = m; else if (m.is) root.way = m.is === "yes" ? "yes" : "no" } catch (e) { } } } }
+    function look(wrong) {        // wrong: why it looks, a password that was not right
+        if (!held || !lock.secure || !known || waits || glance.active || pam.active || green.running || way !== "rest") return
+        said = wrong || ""; sees = "Looking for you"; live = null; way = "look"; eyes.connected = false; eyes.connected = true; eyes.write('{"do":"watch"}\n'); eyes.flush(); glance.says = ""; if (!glance.start()) { stop(); sees = "" }
+    }
+    function stop() { glance.abort(); green.stop(); red.stop(); eyes.connected = false; way = "rest"; live = null }
     PamContext {
         id: glance
         property string says; config: "astrid-face"
         onPamMessage: if (!responseRequired) says = message
-        onCompleted: result => { if (result === PamResult.Success) { if (pam.active) pam.abort(); root.secret = root.sees = ""; root.held = false; lock.locked = false; flag.setText("") } else root.sees = says }
+        onCompleted: result => {
+            if (result === PamResult.Success) { if (pam.active) pam.abort(); root.secret = root.sees = ""; root.way = "yes"; green.start() }
+            else if (root.way === "no") { root.sees = ""; red.start() } else { root.stop(); root.sees = says }
+        }
     }
+    Timer { id: green; interval: 450; onTriggered: { root.stop(); root.opens() } }        // so long it is seen that it was the right one. Locked again meanwhile: it stays locked
+    Timer { id: red; interval: 1000; onTriggered: { root.stop(); root.sees = glance.says } }
     Timer { interval: 30000; running: pam.active; onTriggered: root.drop("That took too long. Try again") }
 }

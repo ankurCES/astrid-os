@@ -3,8 +3,8 @@
 # The door in a headless sway, with small fakes for what the container does not have. Everything is copied to a folder of its own first
 os=$(dirname "$(readlink -f "$0")")/..; export T=$(mktemp -d /tmp/door-XXXXXX); bad=0; jobs=()
 export LANG=C.UTF-8 XDG_RUNTIME_DIR=$T/run XDG_STATE_HOME=$T/state XDG_CONFIG_HOME=$T/config WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 QT_QUICK_BACKEND=software QS_DISABLE_CRASH_HANDLER=1
-mkdir -p $T/{door,lib,pam,fake,state,config/astrid,cache,sys/panel/device}; mkdir -m700 $T/run; mkdir -m500 $T/closed; cp $os/door/*.qml $T/door
-sed -i 's|new Date()|new Date(2026, 0, 5, 9, 41)|' $T/door/Door.qml        # the clock stands still, or two pictures would differ when a minute is over between them
+mkdir -p $T/{door,lib,pam,fake,state,config/astrid,cache,sys/panel/device}; mkdir -m700 $T/run; mkdir -m500 $T/closed; cp -r $os/door/*.qml $os/door/shaders $T/door
+sed -i 's|new Date()|new Date(2026, 0, 5, 9, 41)|; s|property bool still: false|property bool still: true|' $T/door/Door.qml        # the clock and the diamond stand still, or two pictures would differ when a minute is over between them
 trap 'kill -9 ${jobs[@]} $(cat $T/*.pid) 2>/dev/null; chmod 700 $T/closed; rm -rf $T' EXIT
 ok() { if eval "$2"; then echo "ok     $1"; else echo "WRONG  $1"; bad=1; fi; }
 put() { sed "s|/usr/share/astrid|$T|g; s|/usr/lib/astrid|$T/lib|g; s|/var/cache/astrid-greeter|$T/cache|g; s|/etc/greetd|$T|g; s|/sys/class/backlight|$T/sys|g; $3" $os/$1 > $T/$2; chmod +x $T/$2; }
@@ -33,12 +33,13 @@ echo "The lock, on two screens"
 sed "s|/run/astrid-lock|$T/closed/tally|; s|.success=2 default=bad.  pam_unix.so nodelay|[success=3 default=ignore] pam_exec.so quiet expose_authtok $T/fake/password\nauth [default=bad] pam_deny.so|; s|/usr/lib/astrid/root/unlocked|$T/fake/unlocked|; s|/usr/lib/astrid/root/face typed|$T/fake/typed|" $os/etc/pam.d/astrid-lock > $T/pam/astrid-lock
 sed "s|/usr/lib/astrid/root/face look|$T/fake/face|; s|/usr/lib/astrid/root/unlocked|$T/fake/unlocked|" $os/etc/pam.d/astrid-face > $T/pam/astrid-face; fake typed "echo x >> $T/typed"; fake face "echo x >> $T/looked; [ ! -e $T/long ] || sleep 1.5; cat $T/word; [ -e $T/mine ]"
 fake unlocked "[ ! -e $T/hangs ] || exec sleep 60"; fake password "read -r p; [ ! -e $T/slow ] || sleep 1; [ \$p = right ]"; fake niri 'echo "$@" >> $T/dark'
-sed -i "s|config: \"astrid-lock\"|&; configDirectory: \"$T/pam\"|; s|config: \"astrid-face\"|&; configDirectory: \"$T/pam\"|; s|/run/astrid-face/ready|$T/out/ready.json|; s/timeout: 30;/timeout: 2;/; s/id: door$/&; onSeesChanged: console.log(\"sees: \" + sees); onUsedChanged: console.log(\"says: \" + used)/; s|/run/astrid/door/|$T/out/|; s|/run/astrid-root/|$T/out/|; s|/etc/astrid/door|$T/opened|" $T/door/lock.qml; mkdir $T/out; socat -u UNIX-LISTEN:$T/out/door.sock,fork OPEN:$T/seen,creat,append & jobs+=($!)
+sed -i "s|config: \"astrid-lock\"|&; configDirectory: \"$T/pam\"|; s|config: \"astrid-face\"|&; configDirectory: \"$T/pam\"|; s|/run/astrid-face/ready|$T/out/ready.json|; s/timeout: 30;/timeout: 2;/; s|/run/astrid/face.sock|$T/out/face.sock|; s/id: green; interval: 450/id: green; interval: 900/; s/id: door$/&; onWayChanged: console.log(\"way: \" + way); onSaidChanged: console.log(\"said: \" + said); onSeesChanged: console.log(\"sees: \" + sees); onUsedChanged: console.log(\"says: \" + used)/; s|/run/astrid/door/|$T/out/|; s|/run/astrid-root/|$T/out/|; s|/etc/astrid/door|$T/opened|" $T/door/lock.qml; mkdir $T/out; socat -u UNIX-LISTEN:$T/out/door.sock,fork OPEN:$T/seen,creat,append & jobs+=($!)
 fake systemctl '[ $NEVER ] || { qs -p $T/door/lock.qml >> $T/lock.log 2>&1 & echo $! > $T/lock.pid; }'; ln -s $(which true) $T/fake/busctl
 ask() { [ "$(qs ipc -p $T/door/lock.qml call lock $1 2>/dev/null)" = true ]; }; export -f ask; PATH=$T/fake:$PATH
 rm $T/fake/{qs,niri-session}
 s=$(date +%s%N); NEVER=1 $T/lib/lock-now 2>/dev/null; r=$?; ok "no lock process: says so within 4 s" '[ $r = 1 ] && [ $((($(date +%s%N) - s) / 1000000)) -lt 4000 ]'
 rm -f $T/run/astrid-locked; $T/lib/lock-now; r=$?; ok "lock-now starts it and waits until it covers" '[ $r = 0 ] && ask secure'
+kill -9 $(cat $T/lock.pid); rm -f $T/run/astrid-locked; sleep .3; systemctl; sleep 1.5; $T/lib/lock-now        # that one began locked, so it is without the diamond
 # the word of bin/theme, put there in one step. At first there is none. Each time a picture, if somebody wants to look
 day() { echo $2 > $T/w; mv $T/w $T/config/astrid/theme; sleep 1; [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/$1-$2.png; grim -g "5,700 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d " \n"; }
 ok "by day it is light, at once, and dark again" '[ "$(day lock light)" = e6e9ef ] && [ "$(day lock dark)" = 0b0c10 ]'
@@ -84,18 +85,26 @@ out who '{"who":[{"id":"v2","name":"Phone"}]}'; sleep 2; out who '{"who":[]}'; o
 chmod 700 $T/closed; $T/lib/lock-now; for i in 1 2 3 4 5; do type wrong; done; type right; ok "after five wrong ones also the right one waits" 'ask secure && [ -s $T/run/astrid-locked ]'
 rm $T/closed/tally/*; type right; ok "and opens later" '! ask secure'
 # the face, beside the password. What looks is a fake: it writes down that it was asked, says what stands in "word", and "mine" makes it a yes
-rm -f $T/opened $T/looked $T/typed; echo "Not sure that this is you" > $T/word; again() { kill -9 $(cat $T/lock.pid); sleep .3; systemctl; sleep 1.5; }; enter() { wtype -s 300 -k Return -s ${1:-900}; }; sees() { grep -a 'sees: ' $T/lock.log | tail -1 | sed 's/.*sees: //; s/\x1b\[[0-9;]*m//g'; }; asked() { [ -e $T/looked ]; }
-$T/lib/lock-now; enter; ok "nobody has a face here: Enter asks for none" '! asked && ask secure'; out ready '{"1000": 1}'; sleep 1; [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/lock-face.png
+rm -f $T/opened $T/looked $T/typed; echo "Not sure that this is you" > $T/word; again() { kill -9 $(cat $T/lock.pid); sleep .3; systemctl; sleep 1.5; }; enter() { wtype -s 300 -k Return -s ${1:-1700}; }; sees() { grep -a 'sees: ' $T/lock.log | tail -1 | sed 's/.*sees: //; s/\x1b\[[0-9;]*m//g'; }; asked() { [ -e $T/looked ]; }; logs() { grep -a "$1: " $T/lock.log | tail -${2:-1} | sed "s/.*$1: //; s/\x1b\[[0-9;]*m//g" | xargs; }; till() { for i in $(seq 40); do [ "$(logs way)" = $1 ] && return; sleep .05; done; return 1; }
+$T/lib/lock-now; enter; ok "nobody has a face here: Enter asks for none" '! asked && ask secure && [ "$(sees)" = "Type your password" ]'; out ready '{}'; sleep 1; enter; ok "and says how to get one, where there is a camera for it" '! asked && sees | grep -q "^No face is saved yet.*face unlock"'; [ -z "$PICS" ] || grim $PICS/lock-noface.png; out ready '{"1000": 1}'; sleep 1; [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/lock-face.png
 again; $T/lib/lock-now; sleep 1; ok "the lock that just came does not look: whoever locked it still sits there" '! asked'
 touch $T/long; enter 400; s1=$(sees); [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/lock-looks.png; sleep 1.6; s2=$(sees); rm $T/long; ok "Enter looks, says so, and somebody else does not get in ($s1 / $s2)" 'asked && ask secure && [ "$s1" = "Looking for you" ] && [ "$s2" = "Not sure that this is you" ]'
 type wrong; ok "a wrong password does not count as one" '[ ! -e $T/typed ]'
 touch $T/mine; rm $T/looked; out ready '{}'; sleep .5; enter; ok "forgotten: not even asked" '! asked && ask secure'; out ready '{"1000": 1}'; sleep .5; enter; ok "the right face opens, and is no password" '! ask secure && [ ! -s $T/run/astrid-locked ] && [ ! -e $T/typed ]'
-$T/lib/lock-now look; sleep .3; ok "look locks nothing" '! ask secure'; $T/lib/lock-now; $T/lib/lock-now look; sleep .8; ok "and opens what is locked, as after the lid" '! ask secure'
-rm $T/looked; $T/lib/lock-now; sleep 2.6; asked && s1=early || s1=; wtype -k Escape; sleep 1; ok "dark, and somebody comes back: it looks by itself $s1" '[ -z "$s1" ] && ! ask secure'
-touch $T/long; $T/lib/lock-now; enter 300; ask engage; sleep 2; ok "locked again while it looks: stays locked" 'ask secure'
+$T/lib/lock-now look; sleep .3; ok "look locks nothing" '! ask secure'; $T/lib/lock-now; $T/lib/lock-now look; sleep 1.7; ok "and opens what is locked, as after the lid" '! ask secure'
+rm $T/looked; $T/lib/lock-now; sleep 2.6; asked && s1=early || s1=; wtype -k Escape; sleep 1.8; ok "dark, and somebody comes back: it looks by itself $s1" '[ -z "$s1" ] && ! ask secure'
+$T/lib/lock-now; enter 100; till yes; s1=$?; ask engage; sleep 1.5; ok "locked again while it is green: stays locked" '[ $s1 = 0 ] && ask secure'; touch $T/long; enter 300; ask engage; sleep 2.6; ok "locked again while it looks: stays locked" 'ask secure'
 enter 200; type right; ok "the password while it looks: open at once, and it counts as typed" '! ask secure && [ -e $T/typed ]'; $T/lib/lock-now; sleep 2; ok "that look opens nothing later" 'ask secure'; rm $T/long $T/looked
 again; echo "Unlock with your password within 5 minutes, or nothing changes" > $T/out/waits; rm -f $T/looked; $T/lib/lock-now; enter; before=$(page); ok "something waits for the password: the face is not asked" '! asked && ask secure'; rm $T/out/waits; after=$(page); enter; ok "and what waits stands there, also without a page for devices, until it is over" '[ "$before" != "$after" ] && ! ask secure'
-rm $T/mine; out ready '{}'; echo x > $T/opened; $T/lib/lock-now; type right
+# the password is there whatever the camera does: what was typed before and while it looks is not lost, a wrong one makes it look, and its words stay
+rm $T/mine $T/looked; touch $T/long; $T/lib/lock-now; wtype -s 300 ri -k Escape -s 100 -k Return -s 300 ri -s 2400 ght -k Return -s 700; ok "typed while it looks and is turned away: every letter counts" 'asked && ! ask secure'; rm $T/long $T/looked
+$T/lib/lock-now; type wrong; sleep 1.6; ok "a wrong password: it looks who that is, and says both ($(logs said) / $(sees))" 'asked && ask secure && [ "$(logs said)" = "Wrong password" ] && [ "$(sees)" = "Not sure that this is you" ]'; touch $T/mine; type wrong; sleep 1.2; ok "and the right face opens then" '! ask secure'; rm $T/mine
+# what the service shows beside PAM is only a picture: nothing in it opens anything, and without it all is the same
+printf '{"watch": true}\nnothing\n{"pic":7,"at":"x"}\n{"pic":"data:image/png;base64,AAAA","at":[1]}\n{"is":"yes"}\n' > $T/shows; socat UNIX-LISTEN:$T/out/face.sock,fork SYSTEM:"read -r a; echo \"\$a\" >> $T/watch; cat $T/shows; sleep 2" & jobs+=($!); sleep .3; touch $T/long; $T/lib/lock-now; enter 500; s1=$(logs way); [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/lock-watch.png; sleep 3; s2=$(logs way); rm $T/long
+ok "asks for the picture, and a yes in there opens nothing ($s1, $s2)" '[ "$s1" = yes ] && [ "$s2" = rest ] && grep -qx "{\"do\":\"watch\"}" $T/watch && ask secure'; type right; ok "the password does" '! ask secure'
+cp $T/door/Head.qml $T/head; for h in 'Nothing { at all' 'import QtQuick
+Item { Component.onCompleted: nothing.at.all() }'; do again; echo "$h" > $T/door/Head.qml; $T/lib/lock-now; sleep .5; type wrong; sleep 1.6; ok "a diamond that is broken: it covers" 'ask secure'; type right; ok "and the password opens" '! ask secure'; done; cp $T/head $T/door/Head.qml; again
+out ready '{}'; echo x > $T/opened; $T/lib/lock-now; type right
 # what hangs behind the windows, here one color: it is a picture and nothing else. The lock covers and opens with it, without it, with one that is broken, and a second one that had to lock again leaves it out
 mkdir -p $T/wallpaper $T/run/astrid; art() { printf 'import QtQuick\nRectangle { property var thing; property bool day; property real t; property real there; color: "%s" }\n' "$1" > $T/wallpaper/${2:-Living}.qml; }; corner() { grim -g "5,700 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d " \n"; }; 
 again; art '#ff0000'; echo '{"png":"/none"}' > $T/run/astrid/wallpaper.json; $T/lib/lock-now; sleep .5; s1=$(corner); again; s2=$(corner); ok "the wallpaper is behind the lock ($s1), and not behind one that began locked" '[ "$s1" != 0b0c10 ] && [ "$s2" = 0b0c10 ] && ask secure'; type right; ok "that one opens too" '! ask secure'
@@ -119,17 +128,20 @@ while h := f.read(4):
     elif t == "cancel_session": time.sleep(.3); say(type="success")
     elif t == "start_session": say(type="success") if signed else say(type="error", error_type="error", description="not ready")
 P
-greet() { rm -f $T/run/astrid-up; timeout 18 qs -p $T/door/greet.qml >> $T/greet.log 2>&1 & g=$!; sleep 2; }
+greet() { rm -f $T/run/astrid-up; timeout 22 qs -p $T/door/greet.qml >> $T/greet.log 2>&1 & g=$!; sleep 2; }
 greet; wait $g; ok "without greetd it gives up" '[ $? != 0 ]'
 sed -i "s|/usr/lib/astrid/uses|$T/lib/uses|; s|/var/lib/astrid/theme|$T/config/astrid/theme|" $T/door/greet.qml; printf '#!/bin/sh\nexec tail -n1 -F %s\n' $T/visits > $T/lib/uses; chmod +x $T/lib/uses; echo '{"visit":""}' > $T/visits
 fake systemctl 'echo "$@" > $T/ended'
-export GREETD_SOCK=$T/greetd.sock; greet; wtype -s 300 -k Tab -s 100 -k Return -s 100 -M shift -k Tab -m shift; ok "Restart by keyboard" 'grep -qx reboot $T/ended'
+export GREETD_SOCK=$T/greetd.sock; greet; [ -z "$PICS" ] || grim -o HEADLESS-1 $PICS/greet.png; wtype -s 300 -k Tab -s 100 -k Return -s 100 -M shift -k Tab -m shift; ok "Restart by keyboard" 'grep -qx reboot $T/ended'
 type any; wait $g; r=$?; ok "a greetd that does not answer: gives up" '[ $r != 0 ] && [ $r != 124 ]'
 python3 $T/greetd.py $GREETD_SOCK > $T/said & jobs+=($!); sleep .3
 greet; ok "says that it is on the screen" '[ -s $T/run/astrid-up ]'
 ok "it too goes by the day" '[ "$(day greet light)" = e6e9ef ] && [ "$(day greet dark)" = 0b0c10 ]'
 look() { echo "{\"visit\":\"$1\",\"nobody\":\"$2\"}" >> $T/visits; sleep 1.3; grim -o HEADLESS-1 - | md5sum; }; before=$(look ""); on=$(look "studio-mac is signed in here"); after=$(look "")
 ok "says who is in here already" '[ "$on" != "$before" ] && [ "$after" = "$before" ]'
+# the keys are on one of the two screens, and the people show there. Without a graphics chip the same picture comes out a shade different each time
+all() { grim -s .25 -t ppm $T/$1; }; same() { python3 -c 'import sys; a, b = (open(f, "rb").read() for f in sys.argv[1:]); sys.exit(len(a) != len(b) or any(abs(x - y) > 9 for x, y in zip(a, b)))' $T/$1 $T/$2; }
+all a; wtype -s 300 -k Return; sleep .8; all b; [ -z "$PICS" ] || grim $PICS/greet-people.png; wtype -s 300 -k Escape; sleep .8; all c; ok "Enter shows who there is, and Escape the diamond again" '! same a b && same a c'
 none=$(gold); on=$(look "" "Everybody is out: somebody unknown"); shut=$(gold); both=$(look "studio-mac is signed in here" "Everybody is out: somebody unknown"); look "" >/dev/null; ok "and that nobody gets in ($none, $shut)" '[ "$on" != "$before" ] && [ "$both" != "$on" ] && [ $shut = $none ]'
 wtype -s 300 wrong -k Return -s 60 right -k Return -s 1500 right -k Return -s 300; wait $g; r=$?
 ok "a wrong password, at once the right one, an error, and once more: signed in" '[ $r = 0 ] && [ "$(cut -d_ -f1 $T/said | xargs)" = "create post cancel create post cancel create post start" ]'

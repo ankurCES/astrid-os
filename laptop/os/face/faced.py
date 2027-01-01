@@ -4,6 +4,9 @@
 It looks with the infrared camera that is built in, and with nothing else. That camera lights the room itself, in every second picture. Only the difference of two pictures in a row is looked at:
 what our own light makes visible. A screen shines by itself, so it is the same in both and nothing is left of it. The color camera is never opened.
 
+While it looks, the lock screen may watch (watch): it gets the face as 128 x 152 points of light, drawn as tiles (door/Head.qml), and never how alike somebody is. Any program of the person could ask for that too, as it could use the color camera.
+It shows somebody only while a look goes on, and then the island says "Face unlock".
+
 What opens the lock is always the password too. The face opens it only if all of this is so, or the password is asked for:
 - the password was typed since the start of the computer, at most 12 hours ago, and Escape was not held since then
 - no device waits to be let in, since that hangs on the password (root/rootd.py)
@@ -11,13 +14,15 @@ What opens the lock is always the password too. The face opens it only if all of
 It is never asked at the sign-in, for the disk, by sudo or for Super+Y: those belong to the password and to real keys.
 
 A new face counts only after Super+Y, and after the screen was locked and opened with the password (root/rootd.py, face). To forget it needs nothing.
-Kept are rows of numbers, never a picture, in a folder that only this service can read. It lies below /home: a face that was forgotten does not come back with an older state of the system.
+Of the person, rows of numbers are kept and never a picture, in a folder that only this service can read. It lies below /home: a face that was forgotten does not come back with an older state of the system.
+
+Of a face that was not known, the picture and the time are kept there too, the last 100 (tried). That is how the person learns who tried, and it may be the person in bad light. They come out only after Super+Y, and go only after the password (root/rootd.py, tries).
 
 What it does not protect:
 - Whoever looks very much like the person, such as a twin, and somebody who holds the laptop in front of the person while they look at it.
 - A very good print or mask made for infrared light. The checks in `seen` make that hard, not impossible. Whoever has to fear that leaves this off.
 - The word "yes" goes to the lock screen, which is a program of the person. Programs of the person can already do everything the person can, except what needs Super+Y."""
-import contextlib, ctypes as C, fcntl, glob, json, os, pwd, re, select, signal, socket, struct, subprocess, sys, time
+import base64, contextlib, ctypes as C, fcntl, glob, json, os, pwd, re, select, signal, socket, struct, subprocess, sys, time, zlib
 
 STORE, RUN, MODELS = '/home/.astrid-face', '/run/astrid-face', '/usr/share/astrid/face'
 WAITS, HELD = '/run/astrid-root/waits', '/run/astrid-out.held'        # somebody waits for the password (root/rootd.py); touched at each held Escape (root/out)
@@ -31,6 +36,7 @@ LIGHT, FAR = 12, 30         # the least that our light makes of a face (of 255),
 # Not measured yet: a printed photo, and another person. Paper throws our light back, so a print is the weaker side.
 GOOD, WRONG = 3, 8          # so many pairs in a row open it; so many good looks at another face are a no
 PASSWORD = 'Type your password'
+TRIES = 100                 # faces that were not known, kept for each person. The oldest goes first
 
 def text(path):
     try:
@@ -145,13 +151,13 @@ def straight(p, points, n=112):
 
 # ---- what is to be seen
 
-def seen(sight, a, b):
-    """What two pictures in a row show: (numbers, turn, tilt) of a face that our light falls on and that looks this way, or what is wrong, in words for the person ("" where there is nothing to say)."""
+def seen(sight, a, b, show=lambda p, k: None):
+    """What two pictures in a row show: (numbers, turn, tilt) of a face that our light falls on and that looks this way, or what is wrong, in words for the person ("" where there is nothing to say). show gets each picture with a face in it."""
     lit, dark = (a, b) if a.mean() > b.mean() else (b, a); only = np.clip(lit - dark, 0, 255); top = np.percentile(only, 99)
     if top < LIGHT: return ''        # our light meets nothing. A screen ends here
     p = np.clip(only * (230 / max(top, 40)), 0, 255); l = sight.faces(p)
     if not l: return ''
-    box, k = l[0]; eyes = k[1] - k[0]; wide = float(np.hypot(*eyes))
+    box, k = l[0]; eyes = k[1] - k[0]; wide = float(np.hypot(*eyes)); show(p, k)
     if wide < FAR: return 'Come a little closer'
     if len(l) > 1 and l[1][0][2] > .7 * box[2]: return 'There are two faces'
     x, y, w, h = (int(v) for v in box); skin = only[max(0, y):y + h, max(0, x):x + w]
@@ -169,13 +175,27 @@ def pairs(frames):
         if (b := next(it, None)) is None: return
         yield a, b
 
+TILES = 128, 152
+def png(l, thick=True):
+    """Points of light as a picture: white, as thick as the light is strong. Or plain: gray."""
+    raw = b''.join(b'\0' + r.tobytes() for r in (np.stack([np.full_like(l, 255), l], 2) if thick else l)); part = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d))
+    return b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', l.shape[1], l.shape[0], 8, 4 if thick else 0, 0, 0, 0)) + part(b'IDAT', zlib.compress(raw, 1)) + part(b'IEND', b'')
+def small(p, k, was):
+    """What the lock screen draws of a picture: (coarse points of light around the face, where eyes, nose and mouth are in them). was: the place it was cut out at before, so that it does not tremble."""
+    a, b = k[0], k[1]; wide = max(20., float(np.hypot(*(b - a)))); here = np.array([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + .48 * wide, wide]); here = here if was is None or np.abs(here - was).max() > wide else was * .6 + here * .4
+    (w, h), (x, y, e) = TILES, here; s = 4 * e / w; i, j = (np.arange(w * 2) + .5) / 2 - w / 2, (np.arange(h * 2) + .5) / 2 - h / 2; u, v = np.floor(x + i * s).astype(int), np.floor(y + j * s).astype(int)
+    l = p[np.clip(v, 0, p.shape[0] - 1)][:, np.clip(u, 0, p.shape[1] - 1)] * ((v >= 0) & (v < p.shape[0]))[:, None] * ((u >= 0) & (u < p.shape[1])); l = l.reshape(h, 2, w, 2).mean((1, 3))
+    # what makes a face this one is small: eyes, brows, beard, glasses, lines. So that stands out more than the light around it
+    n = 6; c = np.pad(l, ((n + 1, n), (n + 1, n)), 'edge').cumsum(0).cumsum(1); q = 2 * n + 1; soft = (c[q:, q:] - c[:-q, q:] - c[q:, :-q] + c[:-q, :-q]) / q ** 2; l = np.clip(soft * .82 + (l - soft) * 2.1, 0, 255).astype(np.uint8)
+    at = [round(float(n), 4) for q in (k[0], k[1], k[2], (k[3] + k[4]) / 2) for n in ((q[0] - x) / s / w + .5, (q[1] - y) / s / h + .5)]; return l, at, here
+
 def alike(v, views): return float(np.sort(np.asarray(views) @ v)[-3:].mean())        # with the three nearest of what it has learned
 
-def looks(sight, frames, views):
+def looks(sight, frames, views, show=lambda p, k: None):
     """'yes', 'no': somebody else, or '': nobody that could be told from others; and the last thing to say."""
     good = wrong = 0; say = ''; last = None
     for a, b in pairs(frames):
-        s = seen(sight, a, b)
+        s = seen(sight, a, b, show)
         if type(s) is str: good, say = 0, s or say; continue
         if last is not None and np.array_equal(last, s[0]): good = 0; continue        # no camera makes the same picture twice
         last = s[0]
@@ -212,10 +232,11 @@ def learns(sight, frames, say):
 class Wrong(Exception): pass
 
 class Keeper:
-    def __init__(self): self.sight = self.new = None; self.state = read(RUN + '/state.json')
+    def __init__(self): self.sight = self.new = self.eyes = None; self.state = read(RUN + '/state.json')
     def face(self, uid): return read(f'{STORE}/{uid}.json').get('views')
     def saves(self):
         put(RUN + '/state.json', self.state, 0o600); put(RUN + '/ready', {f[:-5]: 1 for f in os.listdir(STORE) if re.fullmatch(r'\d+\.json', f)}, 0o644)        # who has a face here. Nobody: the lock screen does not ask
+        put(RUN + '/tries', {u: {'all': len(l), 'new': sum(t > read(f'{STORE}/tries/{u}.json').get('seen', 0) for t in l), 'at': l[-1] // 1000} for u in self.triers() if (l := self.tries_of(u))}, 0o644)        # how many were not known, and when the last one was. Their faces only root can ask for
     def typed(self, uid): self.state[str(uid)] = {'at': now(), 'noes': 0, 'held': held()}; self.saves()
     def may(self, uid):
         """Why the password is needed now, or None."""
@@ -235,11 +256,51 @@ class Keeper:
     def look(self, c, uid):
         if not (views := self.face(uid)): return {'face': 'no', 'why': ''}
         if why := self.may(uid): return {'face': 'no', 'why': why}
-        found, say = self.opens(c, LOOK, lambda sight, frames: looks(sight, frames, views)); s = self.state[str(uid)]
-        if found == 'no': s['noes'] += 1; self.saves()
+        last = None; show = self.shows(uid)
+        def sees(p, k): nonlocal last; last = p, k; show(p, k)
+        found, say = self.opens(c, LOOK, lambda sight, frames: looks(sight, frames, views, sees)); s = self.state[str(uid)]
+        if found: self.tells(uid, {'is': found})        # in which color it ends. What opens the lock is the answer below
+        if found == 'no': s['noes'] += 1; self.tried(uid, *last); self.saves()
         if found == 'yes': s['noes'] = 0; self.saves()
         print(f'uid={uid} look: {found or "nobody"}', file=sys.stderr, flush=True)
         return {'face': 'yes'} if found == 'yes' else {'face': 'no', 'why': self.may(uid) or 'Not sure that this is you. ' + PASSWORD if found == 'no' else say}
+    def triers(self): return [u for u in (os.listdir(STORE + '/tries') if os.path.isdir(STORE + '/tries') else []) if u.isdigit()]
+    def tries_of(self, uid): d = f'{STORE}/tries/{uid}'; return sorted(int(f[:-4]) for f in os.listdir(d) if re.fullmatch(r'\d+\.png', f)) if os.path.isdir(d) else []
+    def tried(self, uid, p, k):
+        """A face that was not known: as the camera saw it, and when. The only pictures that are kept here. No program of the person can read or change them, and root empties this only after the password (root/rootd.py)."""
+        d = f'{STORE}/tries/{uid}'; x, y = (k[0] + k[1]) / 2; e = max(20., float(np.hypot(*(k[1] - k[0])))); l = p[max(0, int(y - 2.2 * e)):int(y + 3 * e), max(0, int(x - 2.1 * e)):int(x + 2.1 * e)].astype(np.uint8)
+        try:
+            os.makedirs(d, 0o700, exist_ok=True); at = max([int(time.time() * 1000), *(t + 1 for t in self.tries_of(uid)[-1:])])        # also when somebody set the clock back
+            with open(f'{d}/{at}.new', 'wb') as f: os.fchmod(f.fileno(), 0o600); f.write(png(l, False)); f.flush(); os.fsync(f.fileno())
+            os.rename(f'{d}/{at}.new', f'{d}/{at}.png')
+            for t in self.tries_of(uid)[:-TRIES]: os.remove(f'{d}/{t}.png')
+        except OSError as e: print(f'not written down: {e}', file=sys.stderr, flush=True)        # a full disk must not open or shut anything
+    def tries(self, c, uid):
+        l = self.tries_of(uid)
+        for t in l[::-1]:
+            with open(f'{STORE}/tries/{uid}/{t}.png', 'rb') as f: send(c, {'try': {'at': t // 1000, 'pic': 'data:image/png;base64,' + base64.b64encode(f.read()).decode()}})
+        if l: put(f'{STORE}/tries/{uid}.json', {'seen': l[-1]}, 0o600)
+        self.saves(); return {'ok': True}
+    def empty(self, c, uid):
+        for t in self.tries_of(uid): os.remove(f'{STORE}/tries/{uid}/{t}.png')
+        self.saves(); return {'ok': True}
+    def watch(self, c, uid):
+        """The lock screen wants to see the next looks for this person. There is one that sees: the newest."""
+        if self.eyes: self.eyes[0].close()
+        self.eyes = c.dup(), uid; self.eyes[0].setblocking(False); return {'watch': True}
+    def tells(self, uid, o):
+        if not self.eyes or self.eyes[1] != uid: return
+        o = json.dumps(o).encode() + b'\n'
+        try: whole = self.eyes[0].send(o) == len(o)
+        except OSError: whole = False
+        if not whole: self.eyes[0].close(); self.eyes = None        # it does not read, or is gone
+    def shows(self, uid):
+        place = None
+        def show(p, k):
+            nonlocal place
+            if not self.eyes or self.eyes[1] != uid: return
+            l, at, place = small(p, k, place); self.tells(uid, {'pic': 'data:image/png;base64,' + base64.b64encode(png(l)).decode(), 'at': at})
+        return show
     def learn(self, c, uid): self.new = None; v = self.opens(c, LEARN, lambda sight, frames: learns(sight, frames, lambda w: send(c, {'say': w}))); self.new = uid, [[round(float(x), 5) for x in r] for r in v], now(); return {'ok': True}
     def keep(self, c, uid):
         """The face that was just learned counts from now on, beside what is known already: with and without glasses."""
@@ -254,9 +315,9 @@ class Keeper:
         while not raw.endswith(b'\n') and len(raw) < 200 and (more := c.recv(200)): raw += more
         try: m = json.loads(raw); do, uid = m['do'], m.get('uid', peer)
         except (ValueError, KeyError, TypeError, AttributeError): return
-        if type(do) is not str or type(uid) is not int or uid < 1000 or peer and (uid != peer or do not in ('look', 'typed')): return send(c, {'error': 'Not for you'})
+        if type(do) is not str or type(uid) is not int or uid < 1000 or peer and (uid != peer or do not in ('look', 'typed', 'watch')): return send(c, {'error': 'Not for you'})
         if do == 'typed': return self.typed(uid)
-        if do not in ('look', 'learn', 'keep', 'forget'): return send(c, {'error': 'Not understood'})
+        if do not in ('look', 'watch', 'learn', 'keep', 'forget', 'tries', 'empty'): return send(c, {'error': 'Not understood'})
         try: send(c, getattr(self, do)(c, uid))
         except Wrong as e: send(c, {'error': str(e)})
         except (OSError, subprocess.SubprocessError) as e: print(f'{do}: {e}', file=sys.stderr, flush=True); send(c, {'face': 'no', 'why': ''} if do == 'look' else {'error': 'The infrared camera does not work right now'})

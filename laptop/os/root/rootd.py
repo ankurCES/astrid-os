@@ -37,7 +37,7 @@ PLUG = '/usr/lib/gstreamer-1.0/libgst{}.so'        # what makes the picture
 GUESTS, GATE, PAGE = '/home/.astrid-guests/guests.json', '/run/astrid/door/door.sock', 'unix:/run/astrid/door/page.sock'
 WAITS, KNOWS, WAIT = '/run/astrid-root/waits', '/usr/bin/unix_chkpwd', 300        # there while something waits for the password (root/unlocked), with the words of the lock screen for it; compares one; seconds
 LEFT, HELD, POWER = '/run/astrid-root/left.json', '/run/astrid-out.held', '/sys/class/power_supply/BAT*/status'        # for whom the laptop was left open; touched at each held Escape (root/out)
-SOON, OLD, LONG = 10, 15, 12 * 3600        # seconds: so soon after the yes the screen has to be locked; a left.json that was not touched for so long is over for all who read it; the longest time for it
+SOON, OLD, LONG = 10, 15, 12 * 3600        # seconds: so soon the screen has to be locked; a left.json that was not touched for so long is over for all who read it; the longest time for it
 ALL = 'the whole screen'
 ASK, HOLD, IDLE, PAUSE = 60, 1, 600, 300
 FETCH = 60        # nothing else can be asked meanwhile, so a network that swallows everything must not hold it up for long
@@ -85,13 +85,13 @@ ACTIONS = {'install': ('Say the exact names of packages, up to 32', {'names': pa
            'keep': ('A name is made of small letters, digits and -, such as before-trip', {'name': lambda v: word(KEPT, v)}), 'goback': ('See the names with os-sys states', {'name': lambda v: word(f'{KEPT}|{DATED}', v)}),
            'app': ('Say the name that Flathub uses, such as org.blender.Blender', {'id': lambda v: word(APP, v)}), 'app-remove': ('Say the name that Flathub uses, such as org.blender.Blender', {'id': lambda v: word(APP, v)}), 'send': ('Letters are sent from Mail', {'id': lambda v: word(LETTER, v)}),
            'press': ('Buttons are pressed by desk', {'name': says(0, 90), 'window': says(1, 90)}), 'let-again': ('It takes nothing else', {}),
-           'camera': ('It is on or off: os-sys camera off', {'on': flag}), 'face': ('It is on or off: os-sys face on', {'on': flag}),
+           'camera': ('It is on or off: os-sys camera off', {'on': flag}), 'face': ('It is on or off: os-sys face on', {'on': flag}), 'tries': ('Such as: os-sys tries, or os-sys tries empty', {'empty': flag}),
            'door': ('It is opened or closed: os-sys door open', {'open': flag}), 'let-in': ('A device is let in while it asks: os-sys let-in', {'id': lambda v: word(DEVICE, v), 'ask': flag, 'work': flag}), 'let-go': ('Such as: os-sys let-go NAME', {'id': lambda v: word(DEVICE, v)}),
            'may': ('Such as: os-sys may NAME work', {'id': lambda v: word(DEVICE, v), 'ask': flag, 'work': flag}),
            'leave-open': ('The Line leaves it open: leave it open for my phone', {'id': lambda v: word(DEVICE, v), 'window': lambda v: v == 'all' or type(v) is int and 0 < v < 1 << 64, 'thing': says(1, 24), 'work': flag, 'until': lambda v: type(v) is int and 0 < v < 1 << 40})}
 KEYS = {'propose': {'do', 'action', 'args'}, 'refuse': {'do', 'id'}, 'watch': {'do'}, 'states': {'do'}, 'unlocked': {'do', 'with'}}
 
-KIND = {'send': 1, 'press': 2, 'let-again': 3, 'door': 4, 'let-in': 5, 'may': 6, 'leave-open': 7, 'camera': 8, 'face': 9}
+KIND = {'send': 1, 'press': 2, 'let-again': 3, 'door': 4, 'let-in': 5, 'may': 6, 'leave-open': 7, 'camera': 8, 'face': 9, 'tries': 10}
 
 def understood(line):
     def pairs(p):
@@ -263,7 +263,11 @@ async def plan(do, a, id):
         if os.path.exists(SHUT): raise No('Nobody gets in right now. Let your devices in again first')
         if os.path.exists(OFF): raise No('The camera is off. Turn it on first')
         if not os.path.exists(FACE): raise No('This computer has no infrared camera that could know a face')
-        return made('Let your face open the lock', ['The infrared camera looks at you for about 15 seconds. It keeps rows of numbers, no picture, and they never leave this laptop', 'Only the lock. Signing in, sudo and Super+Y stay as they are, and your password always works', 'A face opens it less safely than a password: a twin could, or somebody who holds the laptop in front of you', LOCKS.format(WAIT // 60, 'nothing changes')], [], 'Your face opens the lock now')
+        return made('Let your face open the lock', ['The infrared camera looks at you for about 15 seconds. Of you it keeps rows of numbers. Of a face that it does not know it keeps a picture and the time, for you alone. Nothing leaves this laptop', 'Only the lock. Signing in, sudo and Super+Y stay as they are, and your password always works', 'A face opens it less safely than a password: a twin could, or somebody who holds the laptop in front of you', LOCKS.format(WAIT // 60, 'nothing changes')], [], 'Your face opens the lock now')
+    if do == 'tries':
+        if not os.path.exists(FACE): raise No('This computer has no infrared camera that could know a face')
+        if a['empty']: return made('Empty the log of who tried to unlock', ['All faces and times in it are gone for good', LOCKS.format(WAIT // 60, 'nothing changes')], [], 'The log is empty')
+        return made('Show who tried to unlock', ['The faces that the lock did not know, and when. No program can read this log by itself', 'What asked for it gets the pictures. In the Line that is its own card'], [], 'These are all')
     if do == 'camera': return made('Turn the camera on', ['Programs can find it again. The island says which one uses it'], [[CAMERA, 'on']], 'The camera is on')
     if do == 'door':
         if os.path.exists(SHUT): raise No('Nobody gets in right now. Let your devices in again first')
@@ -438,7 +442,7 @@ def send(w, o):
     if w.transport.get_write_buffer_size() > 1 << 20: w.transport.abort()        # it does not listen
 
 class Root:
-    def __init__(self): self.q, self.watchers, self.tasks, self.clients, self.noes, self.rest, self.last, self.left = None, set(), set(), 0, [0] * 10, [0] * 10, time.monotonic(), None        # both for changes, for letters, for buttons, for the way back in, for the page, for devices, for what they may and for leaving open: what Astrid asks for must not lock the others
+    def __init__(self): self.q, self.watchers, self.tasks, self.clients, self.noes, self.rest, self.last, self.left = None, set(), set(), 0, [0] * 11, [0] * 11, time.monotonic(), None        # both for changes, for letters, for buttons, for the way back in, for the page, for devices, for what they may and for leaving open: what Astrid asks for must not lock the others
     def tell(self, **o):
         for w in self.watchers: send(w, o)
 
@@ -500,10 +504,10 @@ class Root:
         send(w, {'done': True, 'code': code, 'note': note}); print(f'uid={uid} {do} {json.dumps(a)}: {note}', file=sys.stderr, flush=True)
 
     async def locks(self, q, seat):
-        """Locks the screen. False: it is still open a while after the yes."""
-        await ask('loginctl', 'lock-session', seat)
+        """Locks the screen. False: it is still open a while later. Later than now: the camera may have looked for half a minute since the yes."""
+        at = time.monotonic(); await ask('loginctl', 'lock-session', seat)
         while (await ask('loginctl', 'show-session', seat, '-p', 'LockedHint', '--value'))[1] != 'yes' and not (q.known and q.known.is_set()):
-            if time.monotonic() - q.at >= SOON: return False
+            if time.monotonic() - at >= SOON: return False
             await asyncio.sleep(.1)
         return True
 
@@ -547,6 +551,19 @@ class Root:
         except (OSError, ValueError, TypeError, TimeoutError): raise No('The camera does not answer') from None
         await self.typed(q, seat, each, no, time.time(), there); m = await answer(FACE, {'do': 'keep', 'uid': q.uid}, 'The camera does not answer')
         if 'ok' not in m: raise No(str(m.get('error'))[:200])
+
+    async def tries(self, q, seat, each, empty):
+        """Who tried to unlock. Only the one who asked gets the pictures, and nobody empties this without the password: whoever finds the laptop open could wipe out their own face."""
+        no = 'nothing changes'
+        def there():
+            if held() != q.mark: raise No(f'Escape was held, so {no}')
+        if empty: await self.typed(q, seat, each, no, time.time(), there)
+        try:
+            r, w = await asyncio.open_unix_connection(FACE, limit=1 << 20); send(w, {'do': 'empty' if empty else 'tries', 'uid': q.uid})
+            try:
+                while 'ok' not in (m := json.loads(await asyncio.wait_for(r.readline(), 10))): t = m['try']; send(q.w, {'id': q.id, 'try': {'at': int(t['at']), 'pic': str(t['pic'])}})
+            finally: w.close()
+        except (OSError, ValueError, TypeError, KeyError, TimeoutError): raise No('The log does not answer') from None
 
     # ---- the laptop is left open for one device. The engine, the door and the lock screen read left.json, each for itself, and it is over for them as soon as it is gone, wrong or was not touched for 15 seconds
     async def leaves(self, q, k, a, seat):
@@ -600,7 +617,7 @@ class Root:
             elif result == 'refused':        # the door counts for each device, and does not hear it for a while after the third
                 with contextlib.suppress(No): await answer(GATE, {'do': 'no', 'id': a['id']}, '')
             if self.noes[i] == 3: self.noes[i], self.rest[i] = 0, time.monotonic() + PAUSE
-            q.shown = None; q.at = time.monotonic(); self.tell(pending=None); send(q.w, {'id': q.id, 'state': result})
+            q.shown = None; self.tell(pending=None); send(q.w, {'id': q.id, 'state': result})
             if result != 'allowed': return
             q.working = {'id': q.id, 'title': p.title, 'out': ''}; self.tell(working=q.working)
             def each(line): q.working['out'] = line; send(q.w, {'id': q.id, 'out': line}); self.tell(working=q.working)
@@ -609,6 +626,7 @@ class Root:
             if do == 'may': k, new = p.all; await self.enters(q, k, new | {'grew': int(time.time())}, seat, each)
             if do == 'leave-open': await self.leaves(q, p.all, a, seat)
             if do == 'face': await self.learns(q, seat, each)
+            if do == 'tries': await self.tries(q, seat, each, a['empty'])
             for n, step in enumerate(steps):
                 code, text = await job(f'astrid-job-{q.id}-{n}', [*AWAKE, *step], each, ['--description=Sends a letter'] if do == 'send' else ())
                 if code: raise No('Mail says how it went' if do == 'send' else reason(text))
@@ -622,7 +640,7 @@ class Root:
         finally:
             if q.shown: self.tell(pending=None)
             if q.working: send(q.w, {'id': q.id, 'done': True, 'code': code, 'note': note}); self.tell(working=None, result={'title': p.title, 'code': code, 'note': note})
-            self.q = None; self.last = time.monotonic(); print(f'send {a["id"]}: {"done" if result == "done" else "failed"}' if do == 'send' else f'uid={q.uid} id={q.id} {do} {json.dumps(a if do in ("let-in", "may", "leave-open", "face") else steps)}: {result}', file=sys.stderr, flush=True)        # others can read this, and to whom somebody writes is not their business
+            self.q = None; self.last = time.monotonic(); print(f'send {a["id"]}: {"done" if result == "done" else "failed"}' if do == 'send' else f'uid={q.uid} id={q.id} {do} {json.dumps(a if do in ("let-in", "may", "leave-open", "face", "tries") else steps)}: {result}', file=sys.stderr, flush=True)        # others can read this, and to whom somebody writes is not their business
 
     async def answer(self, q):
         end = time.monotonic() + ASK

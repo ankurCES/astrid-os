@@ -145,12 +145,23 @@ def islands():
     say("card camera"); becomes("the card", open=True, card="camera"); wait("what it can change", lambda: "-l" in did("v4l2")); time.sleep(.4); picture("16-card-camera"); key("down"); key("down"); key("right"); wait(lambda: f"brighter: {did('v4l2')}", lambda: "-c brightness=" in did("v4l2")); key("up"); key("enter"); wait("a mirror", lambda: "av://v4l2:/dev/video" in did("mpv")); say("close"); there()
     click(85, 28); becomes("the windows", island="left"); time.sleep(.4); picture("16-left"); key("esc"); becomes("closed", island=""); assert focused() == "Plan"; done("the islands: theme, staying awake, cards that go, one open at a time, all with the keys too")
 
+def door():
+    """A pointer on the diamond: at the lock it looks, or says why not, and at the sign-in the people come. Door.qml as lock.qml and greet.qml set it up, which would need a session of their own."""
+    shutil.copytree(OS + "/door", T + "/door"); looks = re.search(r"onLooked: (.*?)\s+//", open(OS + "/door/lock.qml").read())[1]; lock = "sees: root.sees; face: root.known; onLooked: " + looks + "; onSeesChanged: console.log('CAME sees', sees);"
+    for what, known, ready, more, at, clicks in (("the lock", "true", "", lock, .50, [((853, 0), ["looks"])]), ("the lock without a face", "false", "{}", lock, .50, [((853, 0), ["sees No face is saved yet"])]), ("the lock without a camera", "false", "", lock, .50, [((853, 0), ["sees Type your password"])]),
+            ("the sign-in", "false", "", "signIn: true; name: 'sam'; people: [{ name: 'sam', full: 'Sam Rivera' }, { name: 'ines', full: 'Ines Okafor' }]; onOpenedChanged: console.log('CAME opened', opened); onNameChanged: console.log('CAME name', name);", .54, [((640, 0), []), ((820, 0), ["opened true"]), ((853, 20), ["name ines"])])):
+        write("door/try.qml", "import QtQuick\nimport Quickshell\nimport Quickshell.Wayland\nShellRoot { id: root; property bool known: %s; property string waits; property string sees; function look() { console.log('CAME looks') } QtObject { id: pam; property bool active: false } QtObject { id: faces; function text() { return '%s' } }\nPanelWindow { anchors { top: true; bottom: true; left: true; right: true } exclusionMode: ExclusionMode.Ignore; WlrLayershell.layer: WlrLayer.Overlay; WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive\nDoor { id: door; anchors.fill: parent; theme: '/none'; %s } } }" % (known, ready, more))
+        log.flush(); was = os.path.getsize(T + "/log"); p = start("quickshell", "-n", "--no-color", "-p", T + "/door/try.qml"); time.sleep(2); came = lambda: re.findall(r"CAME (.*)", open(T + "/log", errors="replace").read()[was:]); had = len(came())
+        for (x, y), want in clicks: click(x, 1066 * at + y); wait(lambda: f"{what}, a click at {x}: {came()[had:]}, not {want}", lambda: len(came()) >= had + len(want)); time.sleep(.4); got = came()[had:]; assert len(got) == len(want) and all(g.startswith(w) for g, w in zip(got, want)), (what, x, got, want); had = len(came())
+        picture("20-" + what.replace(" ", "-")); p.terminate(); p.wait(5)
+    done("a click on the diamond never stays without an answer")
+
 try:
     start("pipewire", "-c", T + "/sound.conf"); wait("the sound system", lambda: os.path.exists(R + "/pipewire-0")); time.sleep(.5)
     start("quickshell", "--no-color", "-p", T + "/shell"); wait("the Line", lambda: os.path.exists(R + "/astrid/line.sock"), 15); stop = time.monotonic() + 1.5
     while time.monotonic() < stop: assert "Volume" not in (s := state()["say"]), ("nobody has changed the volume", s); time.sleep(.03)
     subprocess.run(["pw-cli", "s", "test-sink", "Props", "{ channelVolumes: [ 0.064, 0.064 ] }"], env=env, stdout=subprocess.DEVNULL, check=True); becomes("now somebody has", say="Volume 40%"); done("the volume shows when it changes, not when the shell starts")
-    [opens(n, a) for n, a in (("Plan", "org.gnome.TextEditor"), ("Notes", "foot"), ("Pictures", "org.gnome.Nautilus"))] if PART == "islands" else day(); PART == "rest" or islands()
+    [opens(n, a) for n, a in (("Plan", "org.gnome.TextEditor"), ("Notes", "foot"), ("Pictures", "org.gnome.Nautilus"))] if PART == "islands" else day(); PART == "rest" or islands(); PART == "rest" or door()
     bad = [l for l in open(T + "/log") if any(w in l for w in ("TypeError", "ReferenceError", "Binding loop", "is not a type"))]; assert not bad, bad; print("The shell and the field work together")
 except BaseException:
     print("\n".join(l for l in open(T + "/log", errors="replace").read().splitlines() if "PeerClosed" not in l)[-2500:], file=sys.stderr); raise

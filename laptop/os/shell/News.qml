@@ -89,6 +89,14 @@ Singleton {
         Keeper.ask({ do: "about", id: at.slice(6), for: "model" }, r => { if (Array.isArray(r.road)) { const name = called(r.road[r.road.length - 1]?.[0], 60); tell("offer", "Astrid has something to show you in the world", name, { key: "offer", name, at: at.replace(":", ":show/") }) } }, 5000, world); return true
     }
 
+    // ---- a face that the lock did not know. It waits until the screen is open again
+    readonly property int strangers: Facts.tries?.new ?? 0
+    onStrangersChanged: {
+        if (!strangers) return drop("tries")
+        const at = new Date(Facts.tries.at * 1000), day = at.toDateString() === new Date().toDateString() ? "" : Qt.formatDate(at, "MMM d") + ", "
+        tell("tries", (strangers > 1 ? "The lock turned away " + strangers + " faces. The last: " : "The lock turned away a face: ") + day + at.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP"), "Shows who it was", { key: "card:tries", name: "Who tried to unlock", at: "card:tries" }, true)
+    }
+
     // ---- a Wi-Fi that wants somebody to sign in first
     readonly property string gate: Facts.portal
     onGateChanged: if (gate) tell("gate", called(gate, 32) + " asks you to sign in", "Opens its page", { key: "gate", name: "its page", at: "http://neverssl.com" }, true); else drop("gate")
