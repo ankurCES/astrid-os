@@ -2,6 +2,8 @@
 // Tabs, downloads and pages for the Line and for Astrid. host.py asks, and nobody else: Firefox starts it and ends it with itself
 const { yours, YOURS, flat } = astrid
 class No extends Error {}
+// Our settings once gave Firefox its own dark theme, and it keeps what it has. So once, it goes to the one that follows the desktop
+if (!localStorage.follows) { localStorage.follows = 1; browser.management.get("firefox-compact-dark@mozilla.org").then(t => t.enabled && browser.management.setEnabled("default-theme@mozilla.org", true)).catch(() => {}) }
 const host = u => { try { return new URL(u).hostname } catch { return "" } }, pause = ms => new Promise(r => setTimeout(r, ms))
 const tab = async n => browser.tabs.get(n).catch(() => { throw new No("That tab is not open any more") })
 let hers        // the tab that she opened last, where the next page goes too

@@ -16,7 +16,7 @@ Item {
         id: t
         x: e.code ? 46 : 24; y: e.code ? 0 : 7; width: e.code ? e.room : Math.max(120, Math.min(wide.advanceWidth("0") * 72, e.across - 16) - 26)
         textFormat: TextEdit.PlainText; horizontalAlignment: e.code ? TextEdit.AlignLeft : undefined; wrapMode: e.code ? TextEdit.NoWrap : TextEdit.WrapAtWordBoundaryOrAnywhere; readOnly: e.body.fixed ?? false; selectByMouse: true; persistentSelection: true
-        font { family: e.code ? mono.name || Tokens.mono : face.name || Tokens.face; pixelSize: e.code ? 14 : 15 } color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; tabStopDistance: wide.advanceWidth("0") * 4
+        font { family: e.code ? mono.name || Tokens.mono : face.name || Tokens.face; pixelSize: e.code ? 14 : 15 } color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; tabStopDistance: wide.advanceWidth("0") * 4
         cursorDelegate: Item { visible: t.activeFocus && t.Window.active; Rectangle { y: 3; width: 2; height: 18; color: Tokens.gold } }
         onTextEdited: e.typed(); onCursorVisibleChanged: if (cursorVisible) Qt.callLater(() => t.cursorVisible = false)        // ours does not blink. Qt's own would draw the window twice a second for nothing
         onTextChanged: { e.stale(); if (!e.setting) { e.shift(); e.changed() } }        // also when a color changes, so it says only that something may be new
@@ -127,15 +127,16 @@ Item {
         model: e.code ? Math.ceil((e.low - e.head) / 24) + 2 : 0
         Text {
             required property int index; readonly property int n: numbers.first + ((index - numbers.first) % numbers.count + numbers.count) % numbers.count + 1; readonly property var mark: e.marks.find(m => m[0] === n)
-            visible: n <= e.lines; x: e.aside; y: visible ? e.yOf(n) : 0; width: 30; height: 24; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; text: n; color: !mark ? Tokens.faint : mark[1] === "bad" ? Tokens.rose : Tokens.good; font { family: Tokens.mono; pixelSize: n > 999 ? 11 : 14 }
+            visible: n <= e.lines; x: e.aside; y: visible ? e.yOf(n) : 0; width: 30; height: 24; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter; text: n; color: !mark ? n === e.line ? Tokens.ink : Tokens.faint : mark[1] === "bad" ? Tokens.rose : Tokens.good; font { family: Tokens.mono; pixelSize: n > 999 ? 11 : 14 }
         }
     }
-    // The colors. Where the highlighter is not installed the text is white
+    // The colors, by night and by day. Where the highlighter is not installed the text has the one of all text
     property var paint: null; property string worn
     function color() {
         if (worn === body.kind) return; worn = body.kind        // once, as this clears the way back
         if (!code) { if (paint) paint.textEdit = null; return }
-        try { paint = paint ?? Qt.createQmlObject('import org.kde.syntaxhighlighting; SyntaxHighlighter { function wear(kind, edit) { const d = Repository.definitionForName(kind); definition = d.name ? d : Repository.definitionForFileName("x." + kind); const t = Repository.theme("Astrid"); theme = t.name ? t : Repository.defaultTheme(Repository.DarkTheme); textEdit = edit } }', e) } catch (x) { return }
-        const text = t.text, at = t.cursorPosition; setting = true; firm = height; t.text = ""; paint.wear(body.kind, t); t.text = text; t.cursorPosition = at; firm = 0; setting = false; stale()        // with the letters in it Qt would lay out all lines anew for each one that gets its colors
+        try { paint = paint ?? Qt.createQmlObject('import org.kde.syntaxhighlighting; SyntaxHighlighter { function wear(kind, edit) { const d = Repository.definitionForName(kind); definition = d.name ? d : Repository.definitionForFileName("x." + kind); textEdit = edit } function shine(light) { const t = Repository.theme(light ? "Astrid Day" : "Astrid"); theme = t.name ? t : Repository.defaultTheme(light ? Repository.LightTheme : Repository.DarkTheme) } }', e) } catch (x) { return }
+        const text = t.text, at = t.cursorPosition; setting = true; firm = height; t.text = ""; paint.shine(Tokens.light); paint.wear(body.kind, t); t.text = text; t.cursorPosition = at; firm = 0; setting = false; stale()        // with the letters in it Qt would lay out all lines anew for each one that gets its colors
     }
+    Connections { target: Tokens; function onLightChanged() { if (!e.paint?.textEdit) return; e.setting = true; e.paint.shine(Tokens.light); e.setting = false; e.stale() } }
 }

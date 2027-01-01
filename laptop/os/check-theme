@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""The look by day and by night, on macOS too, in a few seconds: whether every number in the files for the programs of others is one of shell/Tokens.qml, the same one by day as by night,
+and what bin/theme does, with stand-ins for everything it speaks to and a home that is thrown away. What the programs make of it only eyes see."""
+import fcntl, os, pathlib, re, shutil, subprocess, sys, tempfile, time
+OS = pathlib.Path(__file__).resolve().parent; read = lambda f: (OS / f).read_text(); bad = []
+def ok(good, what): good or (bad.append(what), print('not right:', what))
+
+# The palette: a name, its number by day and by night. The edge of what one has in hand lies a third of the way from edge to faint
+T = {n: (d, k) for n, d, k in re.findall(r'color (\w+): light \? "#(\w{6})" : "#(\w{6})"', read('shell/Tokens.qml'))}
+mix = lambda a, b: ''.join('%02x' % round(int(a[i:i+2], 16) + (int(b[i:i+2], 16) - int(a[i:i+2], 16)) / 3) for i in (0, 2, 4))
+T['rim'] = tuple(map(mix, T['edge'], T['faint'])); ok(len(T) == 16, f'{len(T)} colors in Tokens.qml')
+HEX = re.compile(r'#([0-9a-fA-F]{6})\b'); numbers = lambda s: [h.lower() for h in HEX.findall(s)]
+def light(c): return sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for w, v in zip((.2126, .7152, .0722), (int(c[i:i+2], 16) / 255 for i in (0, 2, 4))))
+def contrast(a, b): a, b = sorted((light(a), light(b))); return (b + .05) / (a + .05)
+T['before Qt'] = tuple(''.join('%02x' % min(255, round(int(c[i:i+2], 16) * 1.4)) for i in (0, 2, 4)) for c in T['faint'])      # Qt draws an edge darker by 1.4, and then it is faint
+def pairs(file, day, night):
+    ok(day and len(day) == len(night), f'{file}: {len(day)} numbers by day, {len(night)} by night')
+    for p in zip(day, night): ok(p in T.values(), f'{file}: {p} is no color of ours by day and by night')
+def names(file, have, want):      # have: what stands in the file. want: which color of ours each has to be
+    for time, got in enumerate(have):
+        for k, role in want.items(): ok(got.get(k) == T[role][time], f'{file}, {("day", "night")[time]}: {k} is {got.get(k)}, not {role} {T[role][time]}')
+def block(s, head): i = s.index('{', s.index(head)); j = i; n = 0; return next(s[i:j + 1] for j in range(i, len(s)) if (n := n + (s[j] == '{') - (s[j] == '}')) == 0)
+
+for f in 'web/userChrome.css', 'web/userContent.css':
+    s = read(f); day = block(s, 'prefers-color-scheme: light'); night = s.replace(day, ''); pairs(f, numbers(day), numbers(night))
+    names(f, [dict(re.findall(r'--(\w+): #(\w{6})', x)) for x in (day, night)], dict(sheet='sheet', float='line', gold='gold', on='on') | {k: k for k in ('raise', 'edge', 'ink', 'soft')})
+s = read('look/gtk-4.css'); day, night = (block(s, f'prefers-color-scheme: {w}') for w in ('light', 'dark')); pairs('look/gtk-4.css', numbers(day), numbers(night)); ok(len(numbers(s)) == len(numbers(day + night)), 'look/gtk-4.css: a number outside of day and night')
+pairs('look/Astrid.css', numbers(read('look/Astrid.css')), numbers(read('look/Astrid-dark.css'))); ok(not numbers(read('look/gtk-3.css')), 'look/gtk-3.css: a number, where only names may stand')
+for f, x in ('look/gtk-4.css', (day, night)), ('look/Astrid.css', (read('look/Astrid.css'), read('look/Astrid-dark.css'))):
+    names(f, [dict(re.findall(r'@define-color (\w+) #(\w{6})', y)) for y in x], dict(theme_bg_color='sheet', theme_fg_color='ink', theme_selected_bg_color='gold', theme_selected_fg_color='on', borders='edge', error_color='rose'))
+q = re.findall(r'"ColorScheme": "(\w+)".*?"Color": "#(\w{6})"', read('look/qt.json')); pairs('look/qt.json', *[[c for t, c in q if t == w] for w in ('Light', 'Dark')]); ok(len(q) == len(numbers(read('look/qt.json'))), 'look/qt.json: a number without a time')
+
+kdl = [dict(re.findall(r'\b(background-color|backdrop-color|gold|line|rim|soft|shade) "#(\w{6})"', re.sub(r'(?m)^\s*//.*', '', read(f)))) for f in ('look/day.kdl', 'etc/niri/config.kdl')]
+names('look/day.kdl and etc/niri/config.kdl', kdl, {'background-color': 'ground', 'backdrop-color': 'ground', 'gold': 'gold', 'line': 'edge', 'rim': 'rim', 'soft': 'soft', 'shade': 'ground'})
+s = read('etc/niri/config.kdl'); ok(0 < s.find('astrid/theme.kdl"\n') < s.find('astrid/niri.kdl"\n'), 'etc/niri/config.kdl: the day has to come before what the person set'); ok(re.search(r'geometry-corner-radius 14\s+clip-to-geometry true', s), 'etc/niri/config.kdl: the corners')
+
+foot = [dict(re.findall(r'(?m)^([\w-]+)=(.*)$', read('etc/xdg/foot/foot.ini').split(f'[colors-{w}]')[1].split('\n[')[0])) for w in ('light', 'dark')]
+for x in foot: x['cursor'] = x['cursor'].split()[1]
+words = dict(zip('1234567', ('rose', 'good', 'gold', 'blue', 'violet', 'cyan', 'ink')))
+names('foot.ini', foot, {'background': 'sheet', 'foreground': 'ink', 'cursor': 'gold', 'selection-background': 'gold', 'selection-foreground': 'on', 'regular0': 'raise', 'bright0': 'soft'} | {a + n: c for a in ('regular', 'bright') for n, c in words.items()})
+for x in foot:
+    for k in x: ok(k in ('background', 'regular0') or k.startswith('selection') or contrast(x[k], x['background']) >= 4.5, f'foot.ini: {k} {x[k]} cannot be read on {x["background"]}')
+    ok(contrast(x['selection-foreground'], x['selection-background']) >= 4.5, 'foot.ini: what is marked cannot be read')
+time_of = '[sound]'
+for part in re.split(r'(?m)^(?=\[)', read('etc/mpv/mpv.conf')):
+    day = part.startswith(('[day]', '[sound-day]')); ok(set(numbers(part)) <= {c[not day] for c in T.values()} and numbers(part), f'mpv.conf: {part[:12]!r} has a number of another time')
+ok(re.findall(r'light-dark\(#(\w{6}), #(\w{6})\)', read('web/extension/page.js')) == [T['gold']] and len(numbers(read('web/extension/page.js'))) == 2, 'web/extension/page.js: the ring around what Astrid touches')
+ok(numbers(read('etc/firefox/defaults/pref/astrid.js')) == [T['sheet'][1]], 'astrid.js: the ground of a dark page')
+
+# The switch. Only these programs are in its way: the real ones would speak to the desktop of whoever runs this
+W = pathlib.Path(tempfile.mkdtemp(prefix='t-')); home, log, door = W / 'home', W / 'log', W / 'door'; C = home / '.config/astrid'; B = W / 'bin'; B.mkdir(); home.mkdir()
+def put(name, text): (B / name).write_text(text); (B / name).chmod(0o755)
+for n in 'cat', 'mv', 'rm', 'ln', 'mkdir', 'id', 'timeout', 'flock':
+    if p := shutil.which(n, path='/usr/bin:/bin'): (B / n).symlink_to(p)
+if not (B / 'timeout').exists(): put('timeout', '#!/bin/sh\nshift; exec "$@"\n')      # macOS has neither
+if not (B / 'flock').exists(): put('flock', f'#!{sys.executable}\nimport fcntl, sys\nfcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX)\n')
+put('theme', read('bin/theme').replace('/var/lib/astrid/theme', str(door))); ok(str(door) in (B / 'theme').read_text(), 'bin/theme: nothing for the sign-in')
+env = dict(HOME=str(home), PATH=str(B)); run = lambda *a: subprocess.run([B / 'theme', *a], env=env, capture_output=True, text=True, timeout=20)
+def told():      # waits for what it does after it has returned, which holds its lock. Then what each of them was told last
+    d = os.open(C, os.O_RDONLY); fcntl.flock(d, fcntl.LOCK_EX); os.close(d); return log.read_text().splitlines() if log.exists() else []
+def all_say(w, when, spoken=True):
+    day, t, l = w == 'light', 'Astrid' if w == 'light' else 'Astrid-dark', told(); last = lambda k: next((x for x in reversed(l) if k in x), None)
+    ok(run('get').stdout == w + '\n' and (C / 'theme').read_text() == w + '\n', f'{when}: the word is not {w}')
+    ok((C / 'theme.kdl').is_symlink() == day and (not day or os.readlink(C / 'theme.kdl') == '/usr/share/astrid/look/day.kdl'), f'{when}: the engine')
+    ok((C / 'foot.ini').exists() == day and (not day or (C / 'foot.ini').read_text() == 'initial-color-theme=light\n'), f'{when}: a new terminal')
+    ok(os.readlink(home / '.local/share/themes/Astrid-now') == f'/usr/share/themes/{t}', f'{when}: programs on X11'); ok(not door.exists() or door.read_text() == w + '\n', f'{when}: the sign-in')
+    ok({x.name for x in C.iterdir()} <= {'theme', 'theme.kdl', 'foot.ini'}, f'{when}: something is left lying')
+    if spoken:
+        ok(last('gtk-theme') == f'gsettings set org.gnome.desktop.interface gtk-theme {t}', f'{when}: {last("gtk-theme")}'); ok(last('color-scheme') == f'gsettings set org.gnome.desktop.interface color-scheme prefer-{w}', f'{when}: {last("color-scheme")}')
+        ok(last('pkill') == f'pkill -H -USR{2 if day else 1} -u {os.getuid()} -x foot', f'{when}: {last("pkill")}'); ok(last('niri') == 'niri msg action load-config-file', f'{when}: {last("niri")}')
+try:
+    ok(run('get').stdout == 'dark\n' and not C.exists(), 'without a file it is dark, and asking writes nothing'); ok(run('blue').returncode == run().returncode == 2 and not C.exists(), 'a word it does not know')
+    r = run('light'); ok(r.returncode == 0 and not r.stdout + r.stderr, f'without niri, gsettings and pkill: {r}'); all_say('light', 'without the others', False); ok(not door.exists(), 'a file for the sign-in that nobody asked for')
+    for n in 'niri', 'gsettings', 'pkill': put(n, f'#!/bin/sh\necho "{n} $*" >> {log}\n')
+    door.write_text('dark\n')
+    for w in 'light', 'dark', 'light', 'light': r = run(w); ok(r.returncode == 0 and not r.stdout + r.stderr, f'{w}: {r}'); all_say(w, w)
+    run('toggle'); all_say('dark', 'the other one'); run('toggle'); all_say('light', 'and back')
+    for n in range(8):
+        two = [subprocess.Popen([B / 'theme', w], env=env) for w in (('light', 'dark') if n % 2 else ('toggle', 'toggle'))]; ok([p.wait(20) for p in two] == [0, 0], 'two at once: one failed'); told()
+        w = run('get').stdout.strip(); ok(n % 2 or w == before, 'two that turn it around do not lead back') if n else None; all_say(w, 'two at once'); before = w
+    (C / 'theme').write_text('nonsense'); ok(run('get').stdout == 'dark\n', 'nonsense in the file'); door.write_text('dark\n'); door.chmod(0o444); os.getuid() and ok(run('light').returncode == 0 and door.read_text() != 'light\n', 'a sign-in file that it may not write')
+    told(); put('gsettings', f'#!/bin/sh\n{shutil.which("sleep")} 1\n'); t = time.monotonic(); run('dark'); ok(time.monotonic() - t < .9, 'it waits for the slow ones'); told()
+finally: shutil.rmtree(W, True)
+print('theme:', f'{len(bad)} not right' if bad else 'everything is right'); sys.exit(bool(bad))

@@ -412,7 +412,7 @@ fn all_flares() {
     let predator = near(2560., 1600., 1.5).size;
     for (flares, zoom) in [(2, 0.43), (4, 0.37), (6, 0.28), (9, 0.24), (12, 0.21)] {
         assert_eq!(
-            (Far::new(predator, flares).zoom * 100.).round() / 100.,
+            (Far::new(predator, flares, 0.).zoom * 100.).round() / 100.,
             zoom
         );
     }
@@ -421,7 +421,7 @@ fn all_flares() {
         let size = near(w, h, scale).size;
         let room = Rect::from_size(Size::from((size.w, size.h - LINE)));
         for flares in 1..=40 {
-            let far = Far::new(size, flares);
+            let far = Far::new(size, flares, 0.);
             let rects: Vec<Rect> = (0..flares).map(|i| far.flare(i, 0.)).collect();
             for (i, a) in rects.iter().enumerate() {
                 // Its name below it is inside as well.
@@ -444,7 +444,7 @@ fn all_flares() {
     }
 
     // From near all stand in one row; the way between both is straight.
-    let far = Far::new(predator, 4).flare(3, 0.);
+    let far = Far::new(predator, 4, 0.).flare(3, 0.);
     let near = row(predator, 2.);
     assert_eq!(near.loc, (2.24 * predator.w, 0.).into());
     assert_eq!(between(near, far, 0.), near);
@@ -453,7 +453,7 @@ fn all_flares() {
     assert!((half.size.w * 2. - near.size.w - far.size.w).abs() < 1e-6);
 
     // The world: tiny, in the middle of the screen.
-    let grid = Far::new(predator, 4);
+    let grid = Far::new(predator, 4, 0.);
     let (a, b) = (grid.flare(0, 1.), grid.flare(1, 1.));
     assert!((a.size.w / predator.w - 0.03).abs() < 1e-9);
     assert!((a.loc.x + b.loc.x + b.size.w - predator.w).abs() < 1e-6);
@@ -495,7 +495,7 @@ fn strange_numbers_break_nothing() {
                 Size::from((9., 9.)),
                 (1e9, -1e9).into(),
             ));
-            ok(Far::new(near.size, 0).flare(0, 0.));
+            ok(Far::new(near.size, 0, 0.).flare(0, 0.));
         }
 
         // Hundreds of things: small, but each in a room of its own.

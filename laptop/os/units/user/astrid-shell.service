@@ -10,6 +10,8 @@ StartLimitIntervalSec=0
 Slice=session.slice
 # One pool of memory, not one for each core: 80 MB, not 130
 Environment=QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 MALLOC_CONF=narenas:1
+# The shell watches the word for light or dark in here, also before there is one
+ExecStartPre=/usr/bin/mkdir -p %E/astrid
 ExecStart=/usr/bin/qs -n --no-color -p /usr/share/astrid/shell/shell.qml
 Restart=always
 RestartSec=1

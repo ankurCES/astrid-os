@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import QtQuick.Effects
 import "hits.js" as H
 
 // The open Line: what you type on top, what it can do below, the facts last. The bottom edge stays, the top moves
@@ -34,10 +35,37 @@ FocusScope {
     readonly property bool lit: asks || hers !== "" || rootd.working !== null || busy || wants || ears.free || Facts.asker !== null
     // Who is in here, that nobody gets in, and who asks to be let in, for as long as it is so. A question comes before it, whole: that is what Super+Y allows. Who asks waits for what happened while nobody was here: that may be about this very device, and both do not always fit
     readonly property string here: [Facts.visit, Facts.nobody && told !== Facts.nobody ? "Nobody gets in" : "", Facts.asker && !rootd.asking && !told.startsWith("While you were away: ") ? Facts.asker.name + " asks to be let in" : ""].filter(Boolean).join(". ")
-    readonly property string say: [ears.tells, asks || wants ? Facts.used : Facts.live, asks || wants ? "" : here, rootd.asking ? rootd.letter ? "Super+Y to send this letter" : "Super+Y to allow: " + rootd.title : polkit.asking ? "Your password is needed" : wants ? astrid.doing : Facts.level >= 0 ? Facts.shown : reading || naming || told || way || (Niri.field?.stopped && "Astrid is stopped") || Notes.fresh || (hers && hers + (Niri.field ? ". Hold Esc to stop" : ". Super+Esc stops")) || opening || (Niri.field?.distance === 2 && (ears.escapes ? "The world" : "The world. Esc goes back")) || work || astrid?.doing || (news ? "Astrid has answered" : "") || (messages ? messages + (messages > 1 ? " messages" : " message") : "") || Niri.elsewhere || (Niri.at && !Niri.windows.length && found.used.length < 4 ? "Super+Space opens and finds anything" : ""), asks || wants ? here : ""].filter(Boolean).join(". ")
+    readonly property string seen: asks || wants ? Facts.used : Facts.live
+    readonly property string calls: rootd.asking ? rootd.letter ? "Super+Y to send this letter" : "Super+Y to allow: " + rootd.title : polkit.asking ? "Your password is needed" : wants ? astrid.doing : ""
+    readonly property string rests: (hers && hers + (Niri.field ? ". Hold Esc to stop" : ". Super+Esc stops")) || opening || (Niri.field?.distance === 2 && (ears.escapes ? "The world" : "The world. Esc goes back")) || work || (astrid?.doing ?? "")
+    readonly property string tip: Niri.elsewhere || (Niri.at && !Niri.windows.length && found.used.length < 4 ? "Super+Space opens and finds anything" : "")
+    // All of it in one sentence, for a screen reader and for `line state`: what is most important comes first, and hides what is less
+    readonly property string say: [ears.tells, seen, asks || wants ? "" : here, calls || (Facts.level >= 0 ? Facts.shown : reading || naming || told || way || (Niri.field?.stopped && "Astrid is stopped") || Notes.fresh || rests || (news ? "Astrid has answered" : "") || (messages ? messages + (messages > 1 ? " messages" : " message") : "") || tip), asks || wants ? here : ""].filter(Boolean).join(". ")
+    // For the eyes it is two things. What goes on stands in the island for as long as it does: who listens or watches first
+    readonly property string goes: [seen, here, ears.tells, calls || naming || rests || (Niri.field?.stopped && "Astrid is stopped")].filter(Boolean).join(". ")
+    // What came is a card below it: {key, text, note: what a press does, act, shut: what puts it away, more: [[word, act]], calls: it waits for you, must: also over a fullscreen program}. The open Line says the first ones itself
+    readonly property var cards: {
+        const l = [], row = told && told === News.words && News.now.length === 1 ? stands.find(x => x.text === told) : null
+        if (!open) {
+            if (calls) l.push({ key: "calls " + calls, text: calls, note: rootd.asking ? "Shows what it is" : "Opens it", act: () => show("", screen), calls: true, must: true })
+            if (reading) l.push({ key: "reading", text: reading, must: true, shut: () => reading = "" })
+            if (told && told !== News.words) l.push({ key: "told " + told, text: told, must: told === went, shut: () => told = "" })
+            if (way) l.push({ key: "way", text: way, note: "Brings it back", act: () => Niri.act("Field", { what: "undelete-flare" }) })
+            if (news) l.push({ key: "answer", text: "Astrid has answered", note: "Shows it", act: () => { show("", screen); answering = true }, shut: () => news = false })
+            if (tip) l.push({ key: "tip " + tip, text: tip })
+        }
+        if (told && told === News.words) l.push(Object.assign({ key: "news " + told, text: told }, row, { shut: () => told = "" }))
+        if (Notes.newest) l.push(Object.assign(noted(Notes.newest), { shut: () => Notes.fresh = "" }))
+        return l.filter(c => !put.includes(c.key))
+    }
+    property var put: []; function puts(c) { if (c.shut) c.shut(); else put = put.concat(c.key).slice(-20) }       // put away, though it is still so
+    // What nobody has answered or put away yet: the island has the number, and a row for each when it is open
+    function noted(x) { return { key: "note " + x.id, text: Notes.said(x), note: Notes.does(x), act: () => Notes.act(x), shut: () => x.dismiss(), more: x.actions.filter(a => a !== Notes.main(x) && a.text).slice(0, 2).map(a => [H.flat(a.text).slice(0, 24), () => a.invoke()]) } }
+    readonly property var stands: [...News.list.map(x => ({ key: x.key, text: x.name, note: x.hit.no ? "It is yours" : x.note, act: () => { if (x.until !== Infinity) News.forget(x); found.finds.go(x.hit) }, shut: () => News.forget(x), more: x.hit.no ? [["Not yours", () => found.finds.go(x.hit.no)]] : [] })),
+        ...Notes.list.map(noted).reverse(), ...Keeper.notes.filter(x => /^note:(says|draw)/.test(x.key)).map(x => ({ key: x.key, text: x.name, note: x.note, act: x.act, shut: x.shut }))]
     // Nobody is asked before a Flare is deleted, so its way back is said for as long as its programs live on. What a timer says in between passes, and this stands there again
     readonly property string way: Niri.field?.flares.some(x => x.deleted) ? "Deleted. Super+Shift+N brings it back" : ""
-    onWayChanged: if (way) told = ""      // what somebody has just done comes before what was said until then
+    onWayChanged: if (way) { told = ""; put = put.filter(k => k !== "way") }      // what somebody has just done comes before what was said until then
 
     readonly property int messages: Notes.list.length + Keeper.unread
 
@@ -83,14 +111,14 @@ FocusScope {
     function about(o) { if (open) close(); Keeper.carried = { words: H.flat(o.words).slice(0, 300), data: o.text, name: H.flat(o.name).replace(/["“”„]/g, "'").slice(0, 60) || "The sheet" }; show(Keeper.carried.words); input.selectAll() }
     function sheet(at, name) { found.finds.sheet(at, name) }
     function reads(what) { reading = "Astrid reads " + H.flat(what).slice(0, 120); reader.restart() }
-    Timer { id: reader; interval: 6000; onTriggered: l.reading = "" }
+    Timer { id: reader; interval: 6000; onTriggered: if (l.near) restart(); else l.reading = "" }
     function tell(text) { told = text; six.restart() }
     // For what has to be seen, also over a fullscreen program
     function must(text) { went = text; tell(text) }
     function does(text) { acting = text; three.restart() }
     function report() {
         const exact = /^The exact place/.test(Keeper.carried?.data)      // it goes to Astrid with Enter, and to no program before that
-        return { open: open, view: view, text: exact ? "" : input.text || (view === "answer" && astrid?.typed || ""), hits: hits.map((h, i) => exact ? ["World", h.key === "ask" ? h.note : ""] : /^world:/.test(h.at) ? ["World", ""] : [h.name, noteOf(h)]), card: card, busy: busy, mode: Core.mode, pending: asks || wants, notes: Notes.list.length, chosen: chosen, say: exact ? "The exact place goes along" : open && heard || say }
+        return { open: open, view: view, text: exact ? "" : input.text || (view === "answer" && astrid?.typed || ""), hits: hits.map((h, i) => exact ? ["World", h.key === "ask" ? h.note : ""] : /^world:/.test(h.at) ? ["World", ""] : [h.name, noteOf(h)]), card: card, busy: busy, mode: Core.mode, pending: asks || wants, notes: Notes.list.length, chosen: chosen, goes: goes, cards: cards.map(c => c.text), kept: stands.length, say: exact ? "The exact place goes along" : open && heard || say }
     }
     function noteOf(h) { return h.key === sure ? keyless || spoken ? "Super+Space, then Enter" : "Press Enter again" : h.note }
     Connections {
@@ -133,7 +161,8 @@ FocusScope {
     function scroll(d) { flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + d)) }
 
     Binding { target: Facts; property: "open"; value: l.open }
-    Timer { id: six; interval: 6000; onTriggered: l.told = "" }
+    property bool near: false      // the pointer is on a card: nobody takes away what somebody reads
+    Timer { id: six; interval: 6000; onTriggered: if (l.near) restart(); else l.told = "" }
     Timer { id: three; interval: 3000; onTriggered: l.acting = "" }
     Timer { id: eight; interval: 8000; onTriggered: l.opening = "" }
     // A program that does not hand on what the engine gave it at its start would rest. But it was asked for, so it is called from here, if the hands lay still since then: who types goes on where they are
@@ -174,14 +203,15 @@ FocusScope {
         onAsk: text => l.ask(text); onCard: name => l.openCard(name); onBack: name => rootd.propose("goback", { name: name }); onAnswer: l.answering = true; onWrite: text => l.write(text); onFinished: l.close(); onRoot: (action, args) => { l.alone = true; rootd.propose(action, args) } onWantStates: rootd.look(); onOpens: name => { if (!name) { l.opening = ""; return } l.told = rootd.missing = ""; l.opening = "Opening " + name; l.wanted = { name: name, others: Niri.windows.filter(w => !w.title?.includes(name)).map(w => w.id) }; eight.restart() }
     }
 
-    Rectangle { anchors.fill: parent; color: Tokens.line; border { width: 1; color: Tokens.edge } MouseArea { anchors.fill: parent } }
+    RectangularShadow { anchors.fill: parent; radius: Tokens.panel; blur: 44; offset.y: 14; color: Tokens.shadow }
+    Rectangle { anchors.fill: parent; radius: Tokens.panel; color: Tokens.line; border { width: 1; color: Tokens.edge } MouseArea { anchors.fill: parent } }
     Item {
         visible: l.head > 0; x: 23; y: 21; width: l.width - 46; height: 31.5
         TextInput {
             id: input
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
             visible: l.view === "hits"; opacity: ears.ear ? 0 : 1; focus: true; clip: true; selectByMouse: true; maximumLength: 4000
-            color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; font { family: Tokens.face; pixelSize: 21 }
+            color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; font { family: Tokens.mono; pixelSize: 18 }
             cursorDelegate: Rectangle { width: 1; color: Tokens.ink; visible: input.activeFocus && !l.keyless }     // Qt's own blinks, and draws a frame each time, also while the Line is closed
             onTextChanged: { waits.stop(); l.kept = ""; l.sure = ""; soon.restart(); found.text = text; flick.contentY = 0 }
             Keys.onPressed: e => l.key(e)
@@ -214,14 +244,14 @@ FocusScope {
         Rootd { id: rootd; x: 10; width: rows.width - 20; visible: asking }
         Polkit { id: polkit; x: 10; width: rows.width - 20; visible: asking && !rootd.asking; enabled: visible }
     }
-    Rectangle { visible: flick.contentHeight > flick.height + 1; x: l.width - 6; y: flick.y + flick.visibleArea.yPosition * flick.height; width: 2; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.faint }
+    Rectangle { visible: flick.contentHeight > flick.height + 1; x: l.width - 6; y: flick.y + flick.visibleArea.yPosition * flick.height; width: 3; radius: 1.5; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.edge }
     Connections { target: deck.item; function onDone() { l.close() } }
     Connections { target: answer.item; function onDone() { l.close() } }
 
     component Fact: Text {
         id: fact
         property string card: ""; readonly property bool hot: card !== "" && (over.containsMouse || activeFocus)
-        visible: text !== ""; height: 19.5; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; color: hot ? Tokens.ink : Tokens.soft; font { family: Tokens.face; pixelSize: 13 }
+        visible: text !== ""; height: 19.5; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; color: hot ? Tokens.ink : Tokens.soft; font { family: Tokens.mono; pixelSize: 12 }
         activeFocusOnTab: card !== ""; Keys.onReturnPressed: l.openCard(card); Keys.onEnterPressed: l.openCard(card); Keys.onSpacePressed: l.openCard(card)
         Accessible.role: card ? Accessible.Button : Accessible.StaticText; Accessible.name: text; Accessible.onPressAction: l.openCard(card)
         MouseArea { id: over; anchors.fill: parent; enabled: fact.card !== ""; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: l.openCard(fact.card) }
@@ -229,7 +259,7 @@ FocusScope {
     Item {
         x: 23; y: l.height - 59.5; width: l.width - 46; height: 40.5
         Rectangle { y: 10; width: parent.width; height: 1; color: Tokens.edge }
-        Rectangle { y: 9; width: parent.width * Math.max(0, l.level); height: 3; color: Tokens.gold }
+        Rectangle { y: 9; width: parent.width * Math.max(0, l.level); height: 3; radius: 1.5; color: Tokens.gold }
         Row {
             id: facts
             y: 21; readonly property var shown: [one, two, three_, four].filter(t => t.visible)

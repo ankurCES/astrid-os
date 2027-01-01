@@ -28,9 +28,12 @@ Arch Linux with a window engine of its own, made from niri, and Astrid's Line. T
 ## What needs no question
 
 Reading anything about the system (`systemctl status`, `journalctl --user`, `pacman -Q`, `df -h`, `nmcli device`). Sound: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%`. Light: `brightnessctl set 60%`. Power: `powerprofilesctl set balanced`.
-Settings to choose from: `/usr/lib/astrid/line card wifi`, or bluetooth, sound, screen, power, model. The person types Wi-Fi passwords there.
+Light or dark: `/usr/lib/astrid/theme light`, or dark; every program follows. No lock and no sleep for a while: `/usr/lib/astrid/line awake on`, or 1 or 3 for hours, or off.
+Camera off for every program: `os-sys camera off`, at once; on again needs Super+Y. Microphone: `wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1`, or 0.
+Settings to choose from: `/usr/lib/astrid/line card wifi`, or bluetooth, sound, camera, screen, power, model. The person types Wi-Fi passwords there.
 Ask before you restart, switch off, sleep, sign out or disconnect the network.
 A job that goes on after your answer (a build, a download, a copy) needs this in front, or the laptop sleeps in the middle of it: `systemd-inhibit --what=idle --mode=block-weak --who=Astrid --why='Building the site' COMMAND`. Only for something that ends by itself.
+Closing the lid on battery puts the laptop to sleep, whatever runs. On the charger, or with a screen plugged in, it only locks and work goes on. On the Predator the wired network port stays away after a sleep until the next restart; Wi-Fi comes back.
 
 ## Mail, files, notes: sheet. Pages: web
 

@@ -25,8 +25,8 @@ A resting program keeps its size and is only drawn smaller, so a plain swap wait
 
 ## 1. What the person sees and does
 
-Dark ground. One thing in the middle. The rest of the Flare stands left and right, smaller and alive, 12% darker. Thin outlines mark empty homes.
-Two small gold corners mark the thing with the keyboard. No title bars, no bar, no dock. The Line stays as it is.
+One ground, dark or light (`field { gold; line; rim; soft; shade }` in the settings, read again at once when they change). One thing in the middle. The rest of the Flare stands left and right, smaller and alive, 12% darker. Thin outlines mark empty homes.
+The top 56 px stay free for the islands of the shell (`field { top 56 }`). Things have round edges, and a thin light line goes around the one with the keyboard. No title bars, no bar across the screen, no dock.
 
 | Action | Key | Mouse | Touchpad | IPC (`Field` = our one new action) |
 | --- | --- | --- | --- | --- |
@@ -312,7 +312,7 @@ It works locked, in fullscreen, at every distance. Today's Super+Escape goes thr
 - Above half size: drawn directly. The same rule holds during a glide, so nothing switches at its end.
 - niri knows windows drawn this way: `set_offscreen_data` as for its own fades (layout/tile.rs:1337-1383), read in `update_primary_scanout_output` (niri.rs:4738, 4795-4806). So they still count as visible and get their signals.
 
-**6.3 What moves is what costs.** In a swap only two things and what they cross are redrawn. The zoom to all Flares redraws everything: that is the hard case, and the kept pictures are for it. No blur, no shadows, no rounded corners on windows. Edges are 1 px lines, left out below a quarter; "12% darker" is one see-through rectangle over the thing.
+**6.3 What moves is what costs.** In a swap only two things and what they cross are redrawn. The zoom to all Flares redraws everything: that is the hard case, and the kept pictures are for it. No blur and no shadows on windows. Round edges are drawn with the one clipping shader that niri has, and the line around them is one more (`field/ring.rs`). Edges are 1 px lines, left out below a quarter; "12% darker" is one see-through rectangle over the thing.
 
 **6.4 Pace.** A program draws when it gets a frame signal. niri sends one per frame to every visible window (niri.rs:5056-5063), so eleven resting programs could draw at 240 Hz against us.
 

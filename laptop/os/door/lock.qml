@@ -54,10 +54,10 @@ ShellRoot {
         id: lock
         onSecureStateChanged: if (root.held) again.start()
         WlSessionLockSurface {
-            color: "#070709"
+            color: door.color
             Door {
                 id: door
-                anchors.fill: parent; said: root.said; waits: root.waits; busy: pam.active; used: [inuse.text(), root.inside, visit.text() === root.same ? "" : visit.text().replace(root.same && root.same + ". ", ""), root.left].filter(Boolean).join(". ")
+                anchors.fill: parent; theme: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/astrid/theme"; said: root.said; waits: root.waits; busy: pam.active; used: [inuse.text(), root.inside, visit.text() === root.same ? "" : visit.text().replace(root.same && root.same + ". ", ""), root.left].filter(Boolean).join(". ")
                 onTyping: root.said = ""
                 onEntered: (name, password) => { root.said = ""; root.wait = 0; root.secret = password; if (!pam.start()) root.said = "Passwords cannot be checked right now" }
                 Connections { target: root; function onWoke() { door.tick(); door.take() } }

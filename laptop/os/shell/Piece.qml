@@ -97,11 +97,12 @@ FloatingWindow {
         if (d.part === "Trend") keep(s.name, d)
         const is = JSON.stringify(d); if (s.is !== is) { s.is = is; s.d = d }
     }
+    readonly property bool light: Tokens.light; onLightChanged: if (box) refresh()
     function refresh() {
         if (!piece) return
         view.now = Date.now() / 1000; const e = env(); slots.sort((a, b) => flat.indexOf(a.name) - flat.indexOf(b.name)); for (const s of slots) if (s.rest === rest) give(s, e)
         foot = byHand || (piece.root ? H.flat(L.shown(piece, "root", e).foot) : "")
-        if (box) { const d = L.shown(piece, "root", e), foot = H.flat(told.root || byHand || (piece.faults.length || ill.length ? mending ? "Being put right" : "Something in it does not work. Source says what" : d.need || d.silent && "No reading: " + d.silent)), is = JSON.stringify([d.gives, foot]); if (is !== given) { given = is; view.send({ do: "gives", name, values: d.gives, foot }) } }
+        if (box) { const d = L.shown(piece, "root", e), foot = H.flat(told.root || byHand || (piece.faults.length || ill.length ? mending ? "Being put right" : "Something in it does not work. Source says what" : d.need || d.silent && "No reading: " + d.silent)), is = JSON.stringify([d.gives, foot, light]); if (is !== given) { given = is; view.send({ do: "gives", name, values: d.gives, foot, light }) } }
         const seen = slots.filter(s => s.rest === rest).map(s => s.d); beat = seen.some(d => d.running) ? 1 : Object.keys(keys).length ? 5 : seen.some(d => d.until > 0) ? 60 : 0
         tell(e); view.pace()
     }

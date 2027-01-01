@@ -50,7 +50,8 @@ class Chrome:
         exe = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' if sys.platform == 'darwin' else next(filter(None, map(shutil.which, ('chromium', 'google-chrome-stable')))); (r1, w1), (r2, w2) = os.pipe(), os.pipe(); b.w, b.r, b.i, b.events, b.buf = w1, r2, 0, [], b''
         b.p = sp.Popen(['/bin/sh', '-c', f'exec "$@" 3<&{r1} 4>&{w2}', 'sh', exe, '--headless=new', '--remote-debugging-pipe', f'--user-data-dir={tempfile.mkdtemp(dir=TMP)}', f'--proxy-server=http://127.0.0.1:{serve.port}', '--proxy-bypass-list=<-loopback>', f'--ignore-certificate-errors-spki-list={serve.pin}', '--use-mock-keychain', '--password-store=basic', '--no-first-run',
                          '--disable-sync', '--disable-background-networking', '--disable-component-update', '--mute-audio', '--force-color-profile=srgb', *more, 'about:blank'], pass_fds=(r1, w2), stdout=sp.DEVNULL, stderr=sp.DEVNULL); os.close(r1); os.close(w2); atexit.register(b.p.kill); b.s = None
-        t = next(x['targetId'] for x in b('Target.getTargets')['targetInfos'] if x['type'] == 'page'); b.s = b('Target.attachToTarget', targetId=t, flatten=True)['sessionId']; [b(x + '.enable') for x in ('Page', 'Runtime', 'Log')]; b.dpr, b.shape = 1, None
+        t = next(x['targetId'] for x in b('Target.getTargets')['targetInfos'] if x['type'] == 'page'); b.s = b('Target.attachToTarget', targetId=t, flatten=True)['sessionId']; [b(x + '.enable') for x in ('Page', 'Runtime', 'Log')]; b.dpr, b.shape = 1, None; b.day(False)
+    def day(b, on): b('Emulation.setEmulatedMedia', features=[{'name': 'prefers-color-scheme', 'value': 'light' if on else 'dark'}])
     def __call__(b, method, **p):
         b.i += 1; i = b.i; os.write(b.w, json.dumps({'id': i, 'method': method, 'params': p, **({'sessionId': b.s} if b.s else {})}).encode() + b'\0')
         while True:
@@ -164,6 +165,7 @@ class Look:
         for s, m in SIZES.items():
             if l.out and (not only or s in only):
                 l.b.size(*m); time.sleep(.65); l.b.picture(l.out / f'{name}-{s}-{l.b.kind}.png')
+                if s in ('phone', 'side') and l.b.kind == 'chrome': l.b.day(True); l.b.picture(l.out / f'{name}-{s}-day.png'); l.b.day(False)
                 bad = l.b.js("""(() => { const bad = [], W = innerWidth, H = innerHeight; if (document.documentElement.scrollWidth > W + 1 || visualViewport.scale < 1) bad.push('wider than the screen')
                   for (const e of document.querySelectorAll('#says,#figures')) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -1 || r.right > W + 1)) bad.push(`out of the screen: ${e.textContent}`) }
                   for (const e of document.querySelectorAll('button,input')) { const r = e.getBoundingClientRect(); if (!r.width) continue; if (r.height < 44 || r.width < 44) bad.push(`too small to hit: ${e.textContent} ${r.width}x${r.height}`); if (r.left < -1 || r.right > W + 1) bad.push(`out of the screen: ${e.textContent}`) }

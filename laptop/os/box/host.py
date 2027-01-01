@@ -24,7 +24,7 @@ page, whole, kept, given, files, png = bytearray(), True, '', {}, {}, bytearray(
 class Reading(QIODevice):
     """The page as far as it is written. It goes on until the end is there."""
     all = []
-    def __init__(r): super().__init__(); r.at, r.of = 0, page; r.head = f'<!doctype html><html{f""" data-keep="{html.escape(kept)}" """ if kept else ""}>{HEAD}'.encode(); r.open(r.OpenModeFlag.ReadOnly); r.all[:] = [r]
+    def __init__(r): super().__init__(); r.at, r.of = 0, page; r.head = f'<!doctype html><html{" light" if root.property("light") else ""}{f""" data-keep="{html.escape(kept)}" """ if kept else ""}>{HEAD}'.encode(); r.open(r.OpenModeFlag.ReadOnly); r.all[:] = [r]
     def rest(r): return len(r.head) + len(r.of) - r.at
     def isSequential(r): return True
     def bytesAvailable(r): return r.rest() + super().bytesAvailable()

@@ -1,2 +1,0 @@
-# The wired port of the Predator (Killer E3000): in sleep its power was cut, and it stayed away until the next start (seen on December 30, 2026). So it may rest, but not be cut off
-ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10ec", ATTR{device}=="0x3000", ATTR{d3cold_allowed}="0"

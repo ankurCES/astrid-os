@@ -86,8 +86,8 @@ FocusScope {
     }
     component Mono: Rectangle {
         property alias text: words.text; property alias words: words
-        width: a.width; height: words.height + 20; color: Tokens.sheet
-        TextEdit { id: words; x: 12; y: 10; width: parent.width - 24; readOnly: true; selectByMouse: true; activeFocusOnPress: false; persistentSelection: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere; color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; font { family: Tokens.mono; pixelSize: 13 }
+        width: a.width; height: words.height + 20; radius: Tokens.row; color: Tokens.raise
+        TextEdit { id: words; x: 12; y: 10; width: parent.width - 24; readOnly: true; selectByMouse: true; activeFocusOnPress: false; persistentSelection: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere; color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; font { family: Tokens.mono; pixelSize: 13 }
             onSelectedTextChanged: if (selectedText) a.marked = words }
     }
     component Turn: Column {

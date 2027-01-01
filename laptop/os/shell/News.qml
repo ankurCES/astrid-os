@@ -21,6 +21,7 @@ Singleton {
     function speak() { if (!late.length) return; now = late; late = []; six.restart(); Keeper.said(words, false); list = list.map(x => x.until ? x : Object.assign({}, x, { until: Date.now() + 60000 })) }
     function tell(key, words, note, hit, lasts) { drop(key); const l = [{ key: "news:" + key, name: words, note, hit, until: lasts ? Infinity : 0 }, ...list]; list = l.filter(x => x.until === Infinity).concat(l.filter(x => x.until !== Infinity)).slice(0, 5); if (Date.now() - told < 1500) late = now.concat(late); told = Date.now(); say(words) }
     property real told: 0      // what comes in one moment is one sentence, or only the last was ever read
+    function forget(x) { list = list.filter(y => y !== x) }
     function drop(key) { list = list.filter(x => x.key !== "news:" + key) }
     Timer { id: six; interval: 6000; onTriggered: n.now = [] }
     // What somebody else calls themselves or a file: short, so that our words behind it are always seen, and without the signs that our own sentences have

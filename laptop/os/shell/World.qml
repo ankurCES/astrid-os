@@ -81,13 +81,13 @@ Scope {
             WlrLayershell.namespace: "astrid-world"; WlrLayershell.layer: WlrLayer.Top
             mask: Region { item: w.open ? all : null }
             Item { id: all; anchors.fill: parent }
-            // Between the two corners that mark the middle everywhere, and only once the Flares are out of its way
+            // Inside the line that marks what is chosen everywhere, and only once the Flares are out of its way
             Item {
                 anchors.centerIn: parent; width: said.width + 120; height: said.height + 88; opacity: Math.max(0, win.there * 2 - 1); visible: win.own
                 Text { id: said; anchors.centerIn: parent; text: w.lost ? "The world does not answer. Esc goes back" : "Everything is where you left it"; color: Tokens.ink; font { family: Tokens.face; pixelSize: 30; letterSpacing: -0.4 } Accessible.role: Accessible.StaticText; Accessible.name: text }
-                Spots.Corners { anchors.fill: parent; size: 22 }
+                Spots.Ring { anchors.fill: parent; radius: Tokens.round }
             }
-            Text { visible: !win.own; anchors.centerIn: parent; opacity: Math.max(0, win.there * 2 - 1); text: "The world is on the laptop's own screen"; color: Tokens.faint; font { family: Tokens.face; pixelSize: 15 } Accessible.role: Accessible.StaticText; Accessible.name: text }
+            Text { visible: !win.own; anchors.centerIn: parent; opacity: Math.max(0, win.there * 2 - 1); text: "The world is on the laptop's own screen"; color: Tokens.soft; font { family: Tokens.face; pixelSize: 15 } Accessible.role: Accessible.StaticText; Accessible.name: text }
         }
     }
 }

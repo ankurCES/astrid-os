@@ -7,7 +7,8 @@ output "eDP-1" { scale 1.6; }
 // 26.12 sends 10 bits a color by itself, and on some computers with Intel and NVIDIA together the screen then stays dark or white. An engine before 26.12 refuses this line
 debug { disable-10bit-output; }
 // Escape held for a second puts out whoever is in this computer from outside, also before anybody has signed in. The section is what turns that key on; of Astrid nothing runs here that would have to be ended
-layout { background-color "#070709"; field { halt "/usr/bin/true"; }; }
+// The ground is seen for a moment before and after the sign-in, which alone knows whether it is day
+layout { background-color "#0b0c10"; field { halt "/usr/bin/true"; }; }
 cursor { hide-when-typing; hide-after-inactive-ms 3000; }
 hotkey-overlay { skip-at-startup; }
 gestures { hot-corners { off; }; }

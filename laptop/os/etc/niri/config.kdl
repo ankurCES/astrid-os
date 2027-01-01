@@ -21,17 +21,21 @@ cursor {
     hide-after-inactive-ms 4000
 }
 layout {
-    background-color "#070709"
+    background-color "#0b0c10"
     // one thing in the middle, the others at rest left and right of it. These are also the built-in numbers
     field {
         middle 0.62; column 420; rest-rate 60
+        // room for the islands, which the shell draws
+        top 56
         read-size 500 370; read-at-rest "^(foot|astrid-piece|astrid-sheet)"
         let-go "/usr/lib/astrid/let-go"; halt "/usr/lib/astrid/halt"
+        // by night. The numbers of the day are in /usr/share/astrid/look/day.kdl
+        gold "#e2bd6c"; line "#2b303c"; rim "#404653"; soft "#9ba2b3"; shade "#0b0c10"
     }
     focus-ring { off; }
     border { off; }
 }
-overview { workspace-shadow { off; }; backdrop-color "#070709"; }
+overview { workspace-shadow { off; }; backdrop-color "#0b0c10"; }
 // Programs draw with the main graphics chip, see /etc/environment.d/80-astrid.conf
 environment {
     // Qt programs take our colors: this part of Qt reads them from the file. Only programs, as the shell is started by systemd
@@ -63,6 +67,8 @@ animations {
 }
 window-rule {
     draw-border-with-background false
+    geometry-corner-radius 14
+    clip-to-geometry true
 }
 window-rule {
     match app-id="^org\\.keepassxc\\."
@@ -87,6 +93,8 @@ binds {
     // in the folder of the Flare. When the shell is gone there is still a terminal
     Mod+T { spawn-sh "/usr/lib/astrid/line term || exec foot"; }
     Mod+M { spawn "/usr/lib/astrid/sheet" "open" "mail:"; }
+    Mod+A repeat=false { spawn "/usr/lib/astrid/line" "island" "right"; }
+    Mod+Shift+A repeat=false { spawn "/usr/lib/astrid/line" "island" "middle"; }
     Mod+B { spawn "firefox"; }
     Mod+W repeat=false { spawn "/usr/lib/astrid/shut"; }
     // what the hands know from other computers
@@ -153,6 +161,8 @@ switch-events {
     lid-close { spawn "/usr/lib/astrid/lid" "close"; }
     lid-open { spawn "/usr/lib/astrid/lid" "open"; }
 }
+// by day this is a link to our colors of the day, by night it is not there: /usr/lib/astrid/theme
+include optional=true "~/.config/astrid/theme.kdl"
 // what was kept in the Screen card. niri takes the first word on a screen, so it stands above your own file
 include optional=true "~/.config/astrid/screen.kdl"
 include optional=true "~/.config/astrid/niri.kdl"

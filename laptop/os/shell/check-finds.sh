@@ -17,7 +17,7 @@ def change(name, *pairs):
     open(f"{T}/shell/{name}", "w").write(text)
 assert "timeout 600 /usr/lib/astrid/lock-now" in open(S + "/../units/user/astrid-idle.service").read()      # and one minute before that is 540
 change("Facts.qml", ("timeout: 540;", "timeout: 4;"), ("/usr/lib/astrid/uses", T + "/bin/uses"), ("/etc/astrid/", T + "/etc/"), ("/home/.astrid-guests/", T + "/etc/"), ("/run/astrid/door/", T + "/door/"), ("readonly property string portal: Networking.connectivity === NetworkConnectivity.Portal ? net : \"\"", f'property string portal; property FileView gate_: FileView {{ path: "{T}/portal"; watchChanges: true; onFileChanged: reload(); onLoaded: f.portal = text().trim() }}'))
-change("Core.qml", ("/usr/lib/astrid/pipe", T + "/bin/pipe"), ("readonly property bool none: known && !ready", f'property bool none; property FileView none_: FileView {{ path: "{T}/none"; watchChanges: true; onFileChanged: reload(); onLoaded: core.none = text().trim() !== "" }}')); change("Line.qml", ('interval: 6000; onTriggered: l.told', 'interval: 2500; onTriggered: l.told'), ("interval: 8000", "interval: 2500")); change("News.qml", ("interval: 6000", "interval: 2500"))      # a sentence stands for 2.5 s here, not for 6 or 8
+change("Core.qml", ("/usr/lib/astrid/pipe", T + "/bin/pipe"), ("readonly property bool none: known && !ready", f'property bool none; property FileView none_: FileView {{ path: "{T}/none"; watchChanges: true; onFileChanged: reload(); onLoaded: core.none = text().trim() !== "" }}')); change("Line.qml", ('interval: 6000; onTriggered: if (l.near) restart(); else l.told', 'interval: 2500; onTriggered: if (l.near) restart(); else l.told'), ("interval: 8000", "interval: 2500")); change("News.qml", ("interval: 6000", "interval: 2500"))      # a sentence stands for 2.5 s here, not for 6 or 8
 env = dict(os.environ, HOME=home, PATH=PATH, XDG_RUNTIME_DIR=R, XDG_DATA_HOME=T + "/data", XDG_DATA_DIRS=T + "/share", XDG_STATE_HOME=T + "/state", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8",
            NIRI_SOCKET=R + "/niri", ASTRID_ROOT_SOCK=R + "/root", ASTRID_MAIL_SOCK=R + "/mail", ASTRID_WORLD_SOCK=R + "/world.sock", WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1", QT_QUICK_BACKEND="software", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1")
 for k in "WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS": env.pop(k, None)
@@ -86,7 +86,7 @@ def key(*k): subprocess.run(["wtype", "-s", "120", *k], env=env, check=True); ti
 def enter(): key("-k", "Return")
 def shot(name):
     if shots: time.sleep(.3); os.makedirs(shots, exist_ok=True); subprocess.run(["grim", f"{shots}/{name}.png"], env=env, check=True)
-def boxes(): p = subprocess.run(["grim", "-t", "ppm", "-"], env=env, check=True, stdout=subprocess.PIPE).stdout; return p.count(bytes.fromhex("1a1a21") * 300)
+def boxes(): p = subprocess.run(["grim", "-t", "ppm", "-"], env=env, check=True, stdout=subprocess.PIPE).stdout; return p.count(bytes.fromhex("20242e") * 300)
 def done(what): print("ok", what, flush=True)
 
 try:
@@ -97,7 +97,7 @@ try:
     start("quickshell", "--no-color", "-p", T + "/shell", stdout=log, stderr=log); wait("line.sock", lambda: os.path.exists(R + "/astrid/line.sock"), 15); wait("it watches the helper", lambda: watchers); time.sleep(.5)
 
     # ---- without a clerk
-    l = hits(); assert [h[0] for h in l[:2]] == ["Firefox: Inbox", "Blender: Garden.blend"] and [h[0] for h in l[2:]] == ["Firefox", "Files", "Foot", "Notes", "Keys"], l
+    l = hits(); assert [h[0] for h in l[:2]] == ["Firefox: Inbox", "Blender: Garden.blend"] and [h[0] for h in l[2:]] == ["Firefox", "Files", "Terminal", "Notes", "Keys"], l
     assert hits("mail")[0] == ("Mail", "Opens") and hits("files")[0] == ("Files", "Opens") and hits("nautilus")[0] == ("Nautilus", "Opens") and hits("notes")[0] == ("Notes", "Opens"), rows(); enter(); says("Sheets do not answer right now")
     assert hits("blender")[1] == ("Blender", "Opens") and not any("Ghost" in h[0] for h in hits("ghostw")), "a program whose entry says that it is not there"
     hits("install gimp"); first("nothing answers", ("Nothing answers right now", "Try again in a moment")); enter(); becomes("Enter does nothing there", open=True); shot("nothing-answers")
@@ -121,7 +121,7 @@ try:
 
     # ---- forty sentences and the row that Enter takes
     ask = lambda t: (t, "Asks Astrid")
-    want = {"mail": "Mail", "e-mail": "Mail", "inbox": "Firefox: Inbox", "letters": "Mail", "files": "Files", "folders": "Files", "home folder": "Files", "notes": "Notes", "firefox": "Firefox: Inbox", "fire": "Firefox: Inbox", "blend": "Blender: Garden.blend", "foot": "Foot", "signal": "Signal",
+    want = {"mail": "Mail", "e-mail": "Mail", "inbox": "Firefox: Inbox", "letters": "Mail", "files": "Files", "folders": "Files", "home folder": "Files", "notes": "Notes", "firefox": "Firefox: Inbox", "fire": "Firefox: Inbox", "blend": "Blender: Garden.blend", "foot": "Terminal", "signal": "Signal",
         "wifi": "Wi-Fi", "volume": "Sound", "headphones": "Bluetooth", "brightness": "Screen", "battery": "Power", "keys": "Keys", "help": "Keys", "lock": "Lock", "sleep": "Sleep", "shut down": "Shut down", "restart": "Restart", "screenshot": "Screenshot", "new flare": "New Flare", "work": "Work", "name this flare harbor": 'Name this Flare "harbor"',
         "documents": "Documents", "barn": "barn", "ssh barn": "barn", "tides": "Firefox: Tides in Lisbon", "github.com": "github.com", "12*3": "= 36", "timer 5 minutes": "Timer, 5 minutes", "note call mom": 'Note "call mom"', "note: call mom": 'Note "call mom"', "music tides": 'Music "tides"', "forget this chat": "Forget this chat",
         "what is in my inbox": ask("what is in my inbox"), "make me a sign for the garden": ask("make me a sign for the garden"), "write to theo that I am late": ask("write to theo that I am late"), "is the volume too high?": ask("is the volume too high?"), "qwertz": ask("qwertz")}
@@ -138,7 +138,7 @@ try:
     # late: whoever has chosen a row keeps it, whatever comes
     late = SAYS["rows"]; SAYS["rows"] = [1.5, *late]; hits("barn"); time.sleep(.4); before = state(); key("-k", "Down"); s = state(); held = s["hits"][s["chosen"]]; comes("later", ("Mail: Theo Marsh", "Rack 12 on Tuesday?"), 4); s = state(); assert s["hits"][s["chosen"]] == held and before["hits"][0] == s["hits"][0], (before, held, s)
     # also one so far down that what comes would push it out
-    panes.update({20 + i: (f"barn {i}", "foot") for i in range(6)}); flares[1][1] += range(20, 26); scene(); time.sleep(.2); hits("barn"); time.sleep(.4); key("-k", "Down", "-k", "Down", "-k", "Down", "-k", "Down"); s = state(); held = s["hits"][s["chosen"]]; assert held[0].startswith("Foot: barn"), s
+    panes.update({20 + i: (f"barn {i}", "foot") for i in range(6)}); flares[1][1] += range(20, 26); scene(); time.sleep(.2); hits("barn"); time.sleep(.4); key("-k", "Down", "-k", "Down", "-k", "Down", "-k", "Down"); s = state(); held = s["hits"][s["chosen"]]; assert held[0].startswith("Terminal: barn"), s
     comes("later", ("Show all 14 with 'barn'", ""), 4); s = state(); assert s["hits"][s["chosen"]] == held, (held, s); [panes.pop(20 + i) for i in range(6)]; flares[1][1] = [1, 2]; scene(); time.sleep(.2)
     hits("qwertz barn"); time.sleep(.3); assert (s := state())["hits"][s["chosen"]] == ["qwertz barn", "Asks Astrid"]; comes("later", ("Mail: Theo Marsh", "Rack 12 on Tuesday?"), 4); assert (s := state())["hits"][s["chosen"]] == ["qwertz barn", "Asks Astrid"], s
     open(T + "/none", "w").write("no model"); hits("qwertz barn"); first("nobody could answer: what is found is chosen", ("Mail: Theo Marsh", "Rack 12 on Tuesday?")); hits("qwertz barn?"); comes("later", ("Mail: Theo Marsh", "Rack 12 on Tuesday?"), 4); assert chosen() == ("qwertz barn?", "Asks Astrid"), "a question stays one"
@@ -148,7 +148,7 @@ try:
         SAYS["rows"] = [{"rows": [row(at, name, at=at)], "done": True}]; hits(text); comes(text, (name, "")); time.sleep(.2); assert chosen()[0] == (name if takes else text), (text, state())
     SAYS["rows"] = keep; open(T + "/none", "w").close()
     # a window that opens by itself does not take the place of what was chosen, and with the next key it can
-    hits("qwertz"); time.sleep(.3); panes[30] = ("qwertz", "foot"); flares[1][1].append(30); scene(); comes("later", ("Foot: qwertz", "Goes there, Super+3")); assert chosen() == ("qwertz", "Asks Astrid"), state(); key("-k", "BackSpace"); first("then it is the best", ("Foot: qwertz", "Goes there, Super+3")); say("close"); del panes[30]; flares[1][1] = [1, 2]; scene(); time.sleep(.2)
+    hits("qwertz"); time.sleep(.3); panes[30] = ("qwertz", "foot"); flares[1][1].append(30); scene(); comes("later", ("Terminal: qwertz", "Goes there, Super+3")); assert chosen() == ("qwertz", "Asks Astrid"), state(); key("-k", "BackSpace"); first("then it is the best", ("Terminal: qwertz", "Goes there, Super+3")); say("close"); del panes[30]; flares[1][1] = [1, 2]; scene(); time.sleep(.2)
     # typing on: the old search ends, what stood there stays until there is something new
     n = len(told); say("close"); say("open"); key("bar", "-s", "20", "n", "-s", "20", " d"); time.sleep(.5); assert [m["words"] for m in told[n:] if m["do"] == "rows"] in (["barn d"], ["bar", "barn d"]), told[n:]
     # nonsense, too much, nothing, and never

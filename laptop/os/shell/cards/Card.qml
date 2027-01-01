@@ -45,10 +45,10 @@ FocusScope {
         Keys.onReturnPressed: event => once(event); Keys.onEnterPressed: event => once(event); Keys.onSpacePressed: event => once(event)
         Accessible.role: Accessible.Slider; Accessible.name: text + ", " + note; Accessible.focusable: true
         Accessible.onIncreaseAction: set(value + 0.05); Accessible.onDecreaseAction: set(value - 0.05)
-        Rectangle { x: -10; width: parent.width + 20; height: parent.height; color: level.activeFocus ? Tokens.raise : "transparent" }
+        Rectangle { x: -10; width: parent.width + 20; height: parent.height; radius: Tokens.row; color: level.activeFocus ? Tokens.raise : "transparent" }
         Hit { id: row; x: -10; width: parent.width + 20; onPressed: { level.forceActiveFocus(); level.pressed() } Accessible.ignored: true }
-        Rectangle { y: 38; width: parent.width; height: 4; color: level.activeFocus ? Tokens.edge : Tokens.raise
-            Rectangle { width: parent.width * Math.min(1, level.value); height: 4; color: level.off ? Tokens.faint : Tokens.gold } }
+        Rectangle { y: 38; width: parent.width; height: 4; radius: 2; color: level.activeFocus ? Tokens.edge : Tokens.raise
+            Rectangle { width: parent.width * Math.min(1, level.value); height: 4; radius: 2; color: level.off ? Tokens.faint : Tokens.gold } }
         MouseArea { y: 31; width: parent.width; height: 18; cursorShape: Qt.PointingHandCursor; onPressed: mouse => { level.forceActiveFocus(); level.set(mouse.x / width) } onPositionChanged: mouse => level.set(mouse.x / width) }
     }
 
@@ -56,6 +56,6 @@ FocusScope {
         id: flick
         x: -10; width: card.width + 20; height: Math.min(col.height, 539); contentHeight: col.height; clip: true; acceptedButtons: Qt.NoButton; boundsBehavior: Flickable.StopAtBounds
         Column { id: col; x: 10; width: card.width }
-        Rectangle { visible: col.height > flick.height; anchors.right: parent.right; y: flick.contentY + flick.visibleArea.yPosition * flick.height; width: 2; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.edge }
+        Rectangle { visible: col.height > flick.height; anchors.right: parent.right; y: flick.contentY + flick.visibleArea.yPosition * flick.height; width: 3; radius: 1.5; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.edge }
     }
 }

@@ -277,7 +277,7 @@ ShellRoot {
             }
             PinchHandler { target: null; onScaleChanged: by => { if (active) v.closer(-Math.log2(by), centroid.position.x, centroid.position.y, 0) } }
             // As wide as the screen from the start, so that the ground can be asked for before the surface is there
-            Ground { id: ground; width: win.screen?.width ?? 0; height: win.screen?.height ?? 0; lines: v.lines; tint: v.day ? Tokens.ink : "#34343f"; least: v.day ? 0.9 : 0.6; onWidthChanged: if (v.has && width) { v.placed = false; v.came() } }
+            Ground { id: ground; width: win.screen?.width ?? 0; height: win.screen?.height ?? 0; lines: v.lines; tint: v.day ? Tokens.ink : Qt.alpha(Tokens.faint, .4); least: v.day ? 0.9 : 0.6; onWidthChanged: if (v.has && width) { v.placed = false; v.came() } }
             Spots { id: spots; anchors.fill: ground; ground: ground; things: v.things; towns: (v.have?.level > 1 ? v.names : []).concat(v.ends); chosen: v.chosen; lives: v.settled; onPressed: id => v.press(id) }
             component Words: Text { color: Tokens.soft; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1; font { family: Tokens.face; pixelSize: 15 } Accessible.role: Accessible.StaticText; Accessible.name: text }
             Words { x: 48; y: 40; width: Math.min(implicitWidth, all.width - 96); text: v.title; color: Tokens.ink; font { pixelSize: 46; letterSpacing: -0.9 } }
@@ -286,8 +286,8 @@ ShellRoot {
             Words { id: rest; x: 50 + half.width; y: 100; text: (v.first && v.second ? ". " : "") + v.second; Accessible.name: v.second }
             Days { id: days; visible: !v.bare; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 84 } hours: v.world.hours; day: v.day; now: { v.today; return new Date() } onPressed: d => v.day = v.day === d ? "" : d }
             Row {
-                anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 78; spacing: 22
-                Repeater { model: v.foot; Row { id: one; required property string modelData; readonly property int cut: (modelData + " ").indexOf(" "); Words { text: one.modelData.slice(0, one.cut) + " "; font.pixelSize: 13 } Words { text: one.modelData.slice(one.cut + 1); color: Tokens.faint; font.pixelSize: 13 } } }
+                anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 78; spacing: 20
+                Repeater { model: v.foot; Hint { required property string modelData; text: modelData } }
             }
         }
     }

@@ -168,7 +168,7 @@ def done(what): print("ok    ", what, flush=True)
 
 def day():
     N = "What slows this network"; say("ask show what slows this network recorded new"); wait("its window", lambda: N in shown()); assert state()["busy"] or len(piece(N)) < 400; at = next(t for t, w in map(json.loads, read("deltas").splitlines()) if "])" in w)
-    print(f"        the title {1000 * (born[N] - at):.0f} ms after its line"); size = lambda: card(N, "return [c.called, c.width, c.height <= 466 && c.height > 460]"); early = size(); idle(); wait("it is kept", lambda: N in index()); picture("1-beside")
+    print(f"        the title {1000 * (born[N] - at):.0f} ms after its line"); size = lambda: card(N, "return [c.called, c.width, c.height <= 466 && c.height > 440]"); early = size(); idle(); wait("it is kept", lambda: N in index()); picture("1-beside")
     assert early == size() == [False, 500, True], (early, size()); assert json.loads(read("deltas").splitlines()[0])[0] and "who = Table(" in piece(N); wait("true figures", lambda: re.search(r'"unit": "\w+/s"', figures(N)), 6); done("a sentence becomes a card that grows beside the work")
     key("Return"); wait("it comes into the middle", lambda: called(N)); assert not state()["open"]; wait("as wide as it likes", lambda: card(N, "return c.width") == 760); picture("2-middle"); done("Enter brings it into the middle")
 

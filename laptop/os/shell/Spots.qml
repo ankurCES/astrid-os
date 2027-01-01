@@ -13,7 +13,7 @@ Item {
 
     // The width of the words of each thing, at most what there is room for
     readonly property var wide: { const o = {}; for (const t of things) o[t.id] = Math.ceil(Math.max(met.advanceWidth(t.name), small.advanceWidth(t.note))) + 1; return o }
-    FontMetrics { id: met; font { family: Tokens.face; pixelSize: 15 } } FontMetrics { id: small; font { family: Tokens.face; pixelSize: 13 } }
+    FontMetrics { id: met; font { family: Tokens.face; pixelSize: 15 } } FontMetrics { id: small; font { family: Tokens.mono; pixelSize: 12 } }
 
     readonly property var plan: {
         const out = { at: {}, towns: [], more: null, crowd: null }, W = width, H = height, me = things.find(t => t.me), byName = (a, b) => F.fold(a.name) < F.fold(b.name) ? -1 : 1, taken = [{ x: W / 2 - 420, y: H - 150, w: 840, h: 150 }]
@@ -59,17 +59,16 @@ Item {
     // Below the words on top and above the days nothing stands
     function seen(y) { return Math.max(0, Math.min(1, (y - 116) / 24, (height - 130 - y) / 30)) }
 
-    component Corner: Item { width: 14; height: 14; Rectangle { width: parent.width; height: 2; color: Tokens.gold } Rectangle { width: 2; height: parent.height; color: Tokens.gold } }
-    component Corners: Item { id: both; property real size: 14; Corner { width: both.size; height: both.size } Corner { width: both.size; height: both.size; anchors { right: parent.right; bottom: parent.bottom } rotation: 180 } }
+    component Ring: Rectangle { radius: Tokens.row; color: "transparent"; border { width: 2; color: Tokens.gold } }      // around what is chosen, as the engine draws it around a window
     component Say: Text { property color tone: Tokens.ink; color: tone; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1; font { family: Tokens.face; pixelSize: 15 } }
     component Hexa: Shape {
         id: h
-        property real r: s.r; property bool full: true; property color light: Tokens.ink; property color edge: Tokens.soft
+        property real r: s.r; property bool full: true; property color light: Tokens.ink; property color edge: Tokens.soft; property real line: 1.5
         width: 2 * r; height: 1.732 * r; preferredRendererType: Shape.CurveRenderer
-        ShapePath { fillColor: h.full ? h.light : Tokens.ground; strokeColor: h.full ? h.light : h.edge; strokeWidth: 1.5; joinStyle: ShapePath.MiterJoin; startX: 0; startY: h.height / 2; PathLine { x: h.r / 2; y: 0 } PathLine { x: 1.5 * h.r; y: 0 } PathLine { x: 2 * h.r; y: h.height / 2 } PathLine { x: 1.5 * h.r; y: h.height } PathLine { x: h.r / 2; y: h.height } PathLine { x: 0; y: h.height / 2 } }
+        ShapePath { fillColor: h.full ? h.light : Tokens.ground; strokeColor: h.full ? h.light : h.edge; strokeWidth: h.line; joinStyle: ShapePath.MiterJoin; startX: 0; startY: h.height / 2; PathLine { x: h.r / 2; y: 0 } PathLine { x: 1.5 * h.r; y: 0 } PathLine { x: 2 * h.r; y: h.height / 2 } PathLine { x: 1.5 * h.r; y: h.height } PathLine { x: h.r / 2; y: h.height } PathLine { x: 0; y: h.height / 2 } }
     }
 
-    Repeater { model: s.plan.towns.length; Say { required property int index; readonly property var t: s.plan.towns[index] ?? null; x: (t?.x ?? 0) - width / 2; y: t?.y ?? 0; text: t?.name ?? ""; tone: Tokens.soft; font.pixelSize: 13; Rectangle { z: -1; x: -7; y: -2; width: parent.width + 14; height: 20; color: Tokens.ground } } }
+    Repeater { model: s.plan.towns.length; Say { required property int index; readonly property var t: s.plan.towns[index] ?? null; x: (t?.x ?? 0) - width / 2; y: t?.y ?? 0; text: t?.name ?? ""; tone: Tokens.soft; font: small.font; Rectangle { z: -1; x: -7; y: -2; width: parent.width + 14; height: 20; color: Tokens.ground } } }
     Repeater {
         model: ScriptModel { values: s.things.map(t => t.id) }
         Item {
@@ -84,23 +83,24 @@ Item {
             }
             ParallelAnimation { id: glide; NumberAnimation { target: k; property: "ox"; to: 0; duration: 260; easing.type: Easing.OutCubic } NumberAnimation { target: k; property: "oy"; to: 0; duration: 260; easing.type: Easing.OutCubic } }
             visible: p !== null && opacity > 0; x: (p?.x ?? 0) + ox; y: (p?.y ?? 0) + oy; z: inside ? 2 : t?.small ? 1 : p?.stem > 0 ? -1 : 0; opacity: s.seen(y)
-            // What does not fit the typed words goes dark, but never see-through: streets would run through its name
-            function tone(c) { return t?.dim ? Qt.darker(c, 2.6) : c }
+            // What does not fit the typed words goes into the ground, but never see-through: streets would run through its name
+            function tone(c) { return t?.dim ? Qt.tint(c, Qt.alpha(Tokens.ground, .62)) : c }
             // Behind the words, and up to the middle of the hexagon: no street and no column between the two
             Rectangle { readonly property bool beside: said.side === "east" || said.side === "west"; visible: said.visible; x: said.side === "east" ? 0 : said.x - 7; y: said.y - 2; width: (beside ? k.p?.off ?? 0 : 7) + said.width + 7; height: 43; color: Tokens.ground }
-            Rectangle { visible: k.p?.stem > 0; x: -0.5; width: 1; height: Math.min(k.p?.stem ?? 0, s.height - 144 - k.y); color: k.tone(k.t?.me ? Tokens.soft : "#6b6a74") }
+            Rectangle { visible: k.p?.stem > 0; x: -0.5; width: 1; height: Math.min(k.p?.stem ?? 0, s.height - 144 - k.y); color: k.tone(k.t?.me ? Tokens.soft : Tokens.faint) }
             Rectangle { readonly property real w: k.t?.me ? 8 : 6; visible: k.p?.stem > 0 && k.y + k.p.stem < s.height - 144; x: -w / 2; y: (k.p?.stem ?? 0) - 1; width: w; height: 2; color: k.tone(k.t?.me ? Tokens.ink : Tokens.soft) }
-            Hexa { r: k.p?.r ?? s.r; x: -r; y: -height / 2; full: !!k.t?.on; light: k.tone(Tokens.ink); edge: k.tone(Tokens.soft) }
+            // Around what is chosen. The devices beside this computer are so near that it makes room itself
+            Hexa { visible: k.on; r: k.p?.r ?? s.r; x: -r; y: -height / 2; full: false; edge: Tokens.gold; line: 2 }
+            Hexa { r: (k.p?.r ?? s.r) - (k.on ? 6 : 0); x: -r; y: -height / 2; full: !!k.t?.on; light: k.tone(Tokens.ink); edge: k.tone(Tokens.soft); }
             Say { visible: !!k.t?.me; anchors.centerIn: parent; text: "This\ncomputer"; maximumLineCount: 2; tone: Tokens.ground; lineHeight: 0.95; horizontalAlignment: Text.AlignHCenter; font.weight: 500 }
             // The side on which somebody from outside touches this computer
             Rectangle { visible: k.inside; readonly property real a: ((k.p?.a ?? 0) - 90) * Math.PI / 180; width: 46; height: 5; color: Tokens.gold; x: -Math.cos(a) * 21 - 23; y: -Math.sin(a) * 21 - 2.5; rotation: k.p?.a ?? 0 }
-            Corners { visible: k.on; readonly property real r: (k.p?.r ?? s.r) - (k.t?.me ? 9 : 0); x: -r - 9; y: -r * 0.87 - 9; width: 2 * r + 18; height: 1.74 * r + 18 }
             Item {
                 id: said
                 visible: !k.t?.me; readonly property string side: k.p?.side ?? "east"; width: k.p?.w ?? 0; height: 39
                 x: side === "east" ? k.p?.off ?? 0 : side === "west" ? -(k.p?.off ?? 0) - width : -width / 2; y: side === "up" ? -(k.p?.r ?? 0) - 52 : side === "down" ? (k.p?.r ?? 0) + 8 : -20
                 component Row_: Say { width: parent.width; horizontalAlignment: parent.side === "west" ? Text.AlignRight : parent.side === "east" ? Text.AlignLeft : Text.AlignHCenter }
-                Row_ { text: k.t?.name ?? ""; tone: k.tone(k.t?.on ? Tokens.ink : Tokens.soft) } Row_ { y: 20; text: k.t?.note ?? ""; tone: k.tone(k.inside ? Tokens.gold : Tokens.faint); font.pixelSize: 13 }
+                Row_ { text: k.t?.name ?? ""; tone: k.tone(k.t?.on ? Tokens.ink : Tokens.soft) } Row_ { y: 20; text: k.t?.note ?? ""; tone: k.tone(k.inside ? Tokens.gold : Tokens.soft); font: small.font }
             }
             Accessible.role: Accessible.Button; Accessible.selectable: true; Accessible.selected: on; Accessible.name: [t?.name, t?.note].filter(Boolean).join(", "); Accessible.onPressAction: s.pressed(modelData)
         }
@@ -108,5 +108,5 @@ Item {
     signal pressed(id: string)
     component More: Item { id: m; property var p; visible: !!p; x: p?.x ?? 0; y: p?.y ?? 0; Rectangle { x: more.x - 7; y: -3; width: more.width + 14; height: more.height + 6; color: Tokens.ground } property bool middle: false; property alias words: more; Say { id: more; x: m.middle ? -width / 2 : 0; text: m.p?.text ?? ""; tone: Tokens.soft; font.pixelSize: 13 } }
     More { p: s.plan.crowd; middle: true; opacity: s.seen(y) }
-    More { p: s.plan.more; Corners { visible: s.chosen === "more"; x: -12; y: -9; width: parent.words.width + 24; height: 36 } }
+    More { p: s.plan.more; Ring { visible: s.chosen === "more"; x: -12; y: -9; width: parent.words.width + 24; height: 36 } }
 }

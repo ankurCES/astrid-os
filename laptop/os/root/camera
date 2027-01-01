@@ -1,0 +1,11 @@
+#!/bin/sh
+# camera off|on   Every camera of this computer, built in or on a cable. Off: the kernel lets go of them, so no program finds one, whoever runs it, and who was looking sees nothing more.
+# The file keeps it so after a restart and for a camera that is plugged in later (rules.d/80-astrid-camera.rules). Root's helper runs this: off at once, on only after Super+Y
+# ponytail: cameras on USB, as nearly all are, also those inside of laptops. One on the processor's own wires (MIPI) would need its driver named here
+O=${ROOT-}/var/lib/astrid/camera-off; D=${ROOT-}/sys/bus/usb; all() { for i in "$D"/devices/*:*; do [ "$(cat "$i/bInterfaceClass" 2>/dev/null)" != 0e ] || "$@" "$i"; done; }
+word() { echo "$1" > "$2/authorized" || bad=1; }; finds() { [ -e "$1/driver" ] || [ "$(cat "$1/bInterfaceSubClass")" != 01 ] || echo "${1##*/}" > "$D/drivers_probe" || bad=1; }
+case $1 in
+off) mkdir -p "${O%/*}" && : > "$O" && all word 0 ;;
+on) rm -f "$O" && all word 1 && all finds ;;      # first all of them: a camera's first part takes the second one along
+*) exit 2 ;;
+esac && [ -z "${bad-}" ]

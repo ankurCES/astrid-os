@@ -23,7 +23,9 @@ Singleton {
     function spawn(command) { if (events.connected) act("Spawn", { command: command }); else Quickshell.execDetached(command) }
     function change(id, what) { windows = windows.map(w => w.id === id ? Object.assign({}, w, what) : w) }
     // What a program is called, whatever its window says
-    function nameOf(w) { const id = H.flat(w?.app_id); return /^astrid-(piece|sheet|home)$/.test(id) && H.flat(w.title?.split("\n")[0]) || id && H.flat(DesktopEntries.heuristicLookup(id)?.name) || id.replace(/^\w+(\.[\w-]+)+\.(?=\w+$)/, "") || H.flat(w?.title) || "A program" }
+    // What a program is called. There are two entries for the terminal, ours and its own, and Quickshell takes now the one and now the other
+    function programOf(id) { return /^foot(client)?$/.test(id) ? "Terminal" : H.flat(DesktopEntries.heuristicLookup(id)?.name) }
+    function nameOf(w) { const id = H.flat(w?.app_id); return /^astrid-(piece|sheet|home)$/.test(id) && H.flat(w.title?.split("\n")[0]) || id && programOf(id) || id.replace(/^\w+(\.[\w-]+)+\.(?=\w+$)/, "") || H.flat(w?.title) || "A program" }
     // Its title without the program's own name at the end. Two windows of one program are told apart by it
     function titleOf(w) { const all = H.flat(w?.title).slice(0, 300).split(/\s+[-—–|·]\s+/); if (H.fold(all[all.length - 1]).includes(H.fold(nameOf(w)))) all.pop(); return all.join(" - ") }
     readonly property var at: field?.flares.find(x => x.workspace === here?.id) ?? null      // the Flare with the keyboard

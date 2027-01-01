@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
+import Quickshell
+import Quickshell.Io
 import Quickshell.Services.UPower
 
 // The face of the lock and of the sign-in. Nothing here comes from outside this folder: one import that fails, and nothing locks
@@ -16,43 +18,40 @@ Rectangle {
     // a timer in Qt may be 5% late, 3 s in a minute: so a long wait stops short of the full minute, and a short one does the rest
     function tick() { now = new Date(); const left = 60000 - now % 60000; beat.interval = left > 4000 ? left - 3200 : left; beat.restart() }
     function take() { if (!signIn || name) pass.forceActiveFocus(); else who.forceActiveFocus() }
-    color: "#070709"; Component.onCompleted: { tick(); take() }
+    color: c.ground; Component.onCompleted: { tick(); take() }
     Timer { id: beat; onTriggered: d.tick() }
 
-    component Say: Text { textFormat: Text.PlainText; color: "#9b9aa3"; font { family: "Schibsted Grotesk"; pixelSize: 15 } }
-    component Hair: Rectangle { height: 1; color: "#26262f" }
+    // The colors of shell/Tokens.qml, as far as they are needed here. theme: the file with the word for it, "light" or anything else
+    property string theme; readonly property bool light: (Quickshell.env("ASTRID_THEME") || word.text().trim()) === "light"
+    FileView { id: word; path: d.theme; watchChanges: true; blockLoading: true; printErrors: false; onFileChanged: reload() }
+    readonly property var c: light ? { ground: "#e6e9ef", line: "#ffffff", raise: "#eceff5", edge: "#d0d5df", ink: "#171a21", soft: "#545c6c", faint: "#7c8495", on: "#ffffff", gold: "#8a6109", rose: "#c02f5a" }
+        : { ground: "#0b0c10", line: "#171a21", raise: "#20242e", edge: "#2b303c", ink: "#e7e9ef", soft: "#9ba2b3", faint: "#6b7282", on: "#0b0c10", gold: "#e2bd6c", rose: "#f27c9c" }
+
+    component Say: Text { textFormat: Text.PlainText; color: d.c.soft; font { family: "Schibsted Grotesk"; pixelSize: 15 } }
     component Field: TextInput {
         id: f
         property string hint
-        width: 320; height: 42; verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true; activeFocusOnTab: true
-        color: "#f2f1ee"; selectionColor: "#d8b56a"; selectedTextColor: "#111111"; font { family: "Schibsted Grotesk"; pixelSize: 18; letterSpacing: echoMode === TextInput.Password ? 5 : 0 }
-        cursorDelegate: Rectangle { width: 1; color: "#f2f1ee"; visible: f.activeFocus && f.text }    // stands still, so that the panel can rest
+        width: 320; height: 44; leftPadding: 16; rightPadding: 16; verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true; activeFocusOnTab: true
+        color: d.c.ink; selectionColor: d.c.gold; selectedTextColor: d.c.on; font { family: "Schibsted Grotesk"; pixelSize: 17; letterSpacing: echoMode === TextInput.Password ? 5 : 0 }
+        cursorDelegate: Rectangle { width: 1; color: d.c.ink; visible: f.activeFocus && f.text }    // stands still, so that the panel can rest
         Accessible.name: hint
-        Say { visible: !f.text; anchors.verticalCenter: parent.verticalCenter; text: f.hint; color: "#55545e"; font.pixelSize: 18 }
-        Hair { anchors.bottom: parent.bottom; width: parent.width; color: f.activeFocus ? "#d8b56a" : "#26262f" }
+        Rectangle { z: -1; anchors.fill: parent; radius: 14; color: d.c.line; border { width: f.activeFocus ? 2 : 1; color: f.activeFocus ? d.c.gold : d.c.edge } }
+        Say { visible: !f.text; x: 16; anchors.verticalCenter: parent.verticalCenter; text: f.hint; font.pixelSize: 17 }
     }
-    component Press: Item {
+    component Press: Rectangle {
         id: h
         property string text; signal pressed()
-        readonly property bool hot: area.containsMouse || activeFocus
-        implicitWidth: said.implicitWidth + 32; implicitHeight: 33; activeFocusOnTab: true
+        implicitWidth: said.implicitWidth + 32; implicitHeight: 33; radius: 10; color: d.c.line; activeFocusOnTab: true
+        border { width: activeFocus ? 2 : 1; color: activeFocus ? d.c.gold : area.containsMouse ? d.c.faint : d.c.edge }
         Keys.onReturnPressed: pressed(); Keys.onEnterPressed: pressed(); Keys.onSpacePressed: pressed()
         Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: pressed()
-        Shape {
-            anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeWidth: -1; fillColor: h.hot ? "#d8b56a" : "#1a1a21"; startX: 9; startY: 0
-                PathLine { x: h.width - 9; y: 0 } PathLine { x: h.width; y: h.height / 2 } PathLine { x: h.width - 9; y: h.height }
-                PathLine { x: 9; y: h.height } PathLine { x: 0; y: h.height / 2 } PathLine { x: 9; y: 0 }
-            }
-        }
-        Say { id: said; anchors.centerIn: parent; text: h.text; color: h.hot ? "#111111" : "#f2f1ee"; font.pixelSize: 14 }
+        Say { id: said; anchors.centerIn: parent; text: h.text; color: d.c.ink; font.pixelSize: 14 }
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: h.pressed() }
     }
 
     MouseArea { anchors.fill: parent; onPressed: d.take() }
 
-    Say { id: time; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * 0.21; text: d.now.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP").slice(0, -3); color: "#f2f1ee"; font { pixelSize: d.height * 0.17; features: ({ "case": 1 }) } renderTypeQuality: Text.VeryHighRenderTypeQuality }        // so large, the curves have corners without it
+    Say { id: time; anchors.horizontalCenter: parent.horizontalCenter; y: d.height * 0.21; text: d.now.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP").slice(0, -3); color: d.c.ink; font { pixelSize: d.height * 0.17; features: ({ "case": 1 }) } renderTypeQuality: Text.VeryHighRenderTypeQuality }        // so large, the curves have corners without it
     Say { id: day; anchors { horizontalCenter: parent.horizontalCenter; top: time.bottom } text: d.now.toLocaleDateString(Qt.locale("en_US"), "dddd, MMMM d"); font.pixelSize: 21 }
 
     Column {
@@ -70,24 +69,24 @@ Rectangle {
                 else if (e.text.length === 1 && e.text.toLowerCase() !== e.text.toUpperCase()) d.caps = (e.text === e.text.toUpperCase()) !== !!(e.modifiers & Qt.ShiftModifier)
             }
         }
-        Say { width: 320; height: 40; wrapMode: Text.Wrap; text: [d.said, d.waits, d.caps ? "Caps Lock is on" : ""].filter(s => s).join(". "); color: d.said ? "#f07a9a" : "#9b9aa3"; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+        Say { width: 320; height: 40; wrapMode: Text.Wrap; text: [d.said, d.waits, d.caps ? "Caps Lock is on" : ""].filter(s => s).join(". "); color: d.said ? d.c.rose : d.c.soft; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
     }
 
-    // The closed Line: after signing in it stands in the same place
-    Item {
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 22 }
-        width: Math.min(744, d.width - (d.signIn ? 460 : 64)); height: 36
-        Hair { width: (parent.width - 76) / 2; y: 17 }
-        Hair { anchors.right: parent.right; width: Math.max(0, (parent.width - 76) / 2 - (used.visible ? used.width + 16 : 0)); y: 17 }
-        Say { id: used; visible: d.used !== ""; x: parent.width / 2 + 38; width: Math.min(implicitWidth, 640, d.width / 2 - (d.signIn ? 272 : 86)); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: d.used; font.pixelSize: 14 }
-        Shape {
-            anchors.centerIn: parent; width: 44; height: 20; preferredRendererType: Shape.CurveRenderer
-            ShapePath { strokeColor: "#c9c8cf"; strokeWidth: 2.6; fillColor: "transparent"; PathAngleArc { centerX: 11; centerY: 10; radiusX: 7.5; radiusY: 7.5; sweepAngle: 360 } }
-            ShapePath { strokeColor: d.used && !/^(Nobody gets in$|Left open for )/.test(d.used) ? "#d8b56a" : "#74737e"; strokeWidth: 2.6; fillColor: "transparent"; joinStyle: ShapePath.MiterJoin; PathSvg { path: "M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z" } }
-            ShapePath { strokeWidth: -1; fillColor: "#d8b56a"; PathSvg { path: "M20 5.5 24.5 10 20 14.5 15.5 10z" } }
+    // As Astrid's island on the desktop: after signing in it stands in the same place
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter; y: 10; width: island.width + 30; height: 36; radius: 18; color: d.c.line; border { width: 1; color: d.c.edge }
+        Row {
+            id: island; x: 15; height: parent.height; spacing: 13
+            Shape {
+                anchors.verticalCenter: parent.verticalCenter; width: 44; height: 20; preferredRendererType: Shape.CurveRenderer
+                ShapePath { strokeColor: d.c.ink; strokeWidth: 2.6; fillColor: "transparent"; PathAngleArc { centerX: 11; centerY: 10; radiusX: 7.5; radiusY: 7.5; sweepAngle: 360 } }
+                ShapePath { strokeColor: d.used && !/^(Nobody gets in$|Left open for )/.test(d.used) ? d.c.gold : d.c.faint; strokeWidth: 2.6; fillColor: "transparent"; joinStyle: ShapePath.MiterJoin; PathSvg { path: "M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z" } }
+                ShapePath { strokeWidth: -1; fillColor: d.c.gold; PathSvg { path: "M20 5.5 24.5 10 20 14.5 15.5 10z" } }
+            }
+            Say { visible: d.used !== ""; width: Math.min(implicitWidth, d.width - 160); height: parent.height; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: d.used; color: d.c.ink; font { family: "JetBrains Mono"; pixelSize: 13 } }
         }
     }
-    Say { anchors { left: parent.left; leftMargin: 28; bottom: parent.bottom; bottomMargin: 31 } visible: d.cell.ready && d.cell.isLaptopBattery && d.cell.percentage < 0.15; text: "Battery " + Math.round(d.cell.percentage * 100) + "%" + (UPower.onBattery ? "" : ", charging") }
+    Say { anchors { left: parent.left; leftMargin: 28; bottom: parent.bottom; bottomMargin: 31 } visible: d.cell.ready && d.cell.isLaptopBattery && d.cell.percentage < 0.15; text: "Battery " + Math.round(d.cell.percentage * 100) + "%" + (UPower.onBattery ? "" : ", charging"); font { family: "JetBrains Mono"; pixelSize: 13 } }
     Row {
         visible: d.signIn; spacing: 10; anchors { right: parent.right; rightMargin: 28; bottom: parent.bottom; bottomMargin: 23.5 }
         Press { text: "Restart"; onPressed: d.power("reboot") }

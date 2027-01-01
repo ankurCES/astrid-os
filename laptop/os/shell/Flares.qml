@@ -50,12 +50,12 @@ Scope {
             }
             Rectangle {
                 visible: win.named !== null; readonly property rect at: win.named?.rect ?? Qt.rect(0, 0, 0, 0)
-                width: Math.min(at.width, Math.max(200, input.contentWidth + 32)); height: 26; x: at.x + (at.width - width) / 2; y: at.y + at.height + 9; color: Tokens.line; border { width: 1; color: f.taken ? Tokens.rose : Tokens.gold }
+                width: Math.min(at.width, Math.max(200, input.contentWidth + 32)); height: 26; x: at.x + (at.width - width) / 2; y: at.y + at.height + 9; radius: 9; color: Tokens.line; border { width: 1; color: f.taken ? Tokens.rose : Tokens.gold }
                 // The marked name stays marked when the keyboard goes away for a moment, so that the first letter still replaces it
                 TextInput {
                     id: input
                     anchors { fill: parent; leftMargin: 14; rightMargin: 14 } clip: true; selectByMouse: true; persistentSelection: true; maximumLength: 60; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-                    color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; font { family: Tokens.face; pixelSize: 14 }
+                    color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; font { family: Tokens.face; pixelSize: 14 }
                     cursorDelegate: Rectangle { width: 1; color: Tokens.ink; visible: input.activeFocus && input.text }
                     onVisibleChanged: if (visible) { text = f.typed; selectAll(); forceActiveFocus() }
                     onTextEdited: { const line = text.replace(/\s/g, " "), at = cursorPosition; if (line !== text) { text = line; cursorPosition = at } f.typed = text }      // three lines from the clipboard

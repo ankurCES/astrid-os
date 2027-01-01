@@ -13,8 +13,10 @@ pref("browser.sessionstore.interval", 5000);
 pref("browser.startup.page", 3);
 // Our looks: ../../web/userChrome.css, which bin/firefox links into the profile
 pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
-pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
-pref("browser.display.background_color.dark", "#070709");
+// Light or dark is what the desktop says, for Firefox, for its private windows and for the pages
+pref("extensions.activeThemeID", "default-theme@mozilla.org");
+pref("browser.theme.dark-private-windows", false);
+pref("browser.display.background_color.dark", "#12141a");
 pref("browser.tabs.inTitlebar", 0);
 pref("browser.toolbars.bookmarks.visibility", "never");
 // Our extension comes and changes with an update of the desktop: the folder of the program is looked through at each start, it holds nothing else

@@ -7,7 +7,7 @@ Item {
     id: g
     property real px: 0; property real py: 0; property real mpp: 3.4; property bool flat: false        // metres, x to the east and y to the south
     property point mid: Qt.point(width / 2, height * 0.53)
-    property vector4d ends: Qt.vector4d(130, 210, height - 230, height - 130)        // it comes out of the dark below the words, and goes back into it above the days
+    property vector4d ends: Qt.vector4d(130, 210, height - 230, height - 130)        // it comes out of the ground below the words, and goes back into it above the days
     readonly property real tilt: flat ? 0 : lean(mpp)
     // Near .98, at the height of the first picture .72, from far above 0
     function lean(mpp) { return Math.max(0, Math.min(0.98, 1 - 0.16 * Math.log2(mpp))) }
@@ -32,7 +32,7 @@ Item {
     NumberAnimation { id: fade; target: g; property: "come"; from: 0; to: 1; duration: 120; onFinished: g.lies = g.lies.map((l, i) => i === g.front ? l : null) }
 
     // Lines of our own, [[x, y], …] each: Qt reads a picture written as numbers, so none has to be packed. What does not fit into 16 bits is told in steps of 5, 25, … metres
-    property var lines: []; property color tint: "#f2f1ee"; property real least: 1
+    property var lines: []; property color tint: Tokens.ink; property real least: 1
     readonly property var drawn: {
         const all = lines.filter(l => l.length > 1); if (!all.length) return null
         let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const l of all) for (const p of l) { a = Math.min(a, p[0]); c = Math.max(c, p[0]); b = Math.min(b, p[1]); d = Math.max(d, p[1]) }
@@ -66,10 +66,11 @@ Item {
         property real count: 1; property real wide: 80; property int each: 4
         property var data: Pic { id: pic }
         property real mpp: g.mpp / unit; property real tilt: g.tilt; property point at: Qt.point((g.px - (m?.mid[0] ?? 0)) / unit, (g.py - (m?.mid[1] ?? 0)) / unit); property point mid: g.mid; property vector4d ends: g.ends
+        property color plain: Tokens.ground; property color few: Tokens.edge; property color much: Tokens.ink        // where nothing is, a column with little in it, and one with much
         anchors.fill: parent; visible: count > 0 && pic.status === Image.Ready && opacity > 0; mesh: GridMesh { resolution: Qt.size(Math.max(1, count) * each - 1, 1) }
         onLogChanged: if (log) console.warn(log)
     }
-    component Line: Drawn { property real least: 0.55; property color tint: "#34343f"; wide: 300; vertexShader: "shaders/way.vert.qsb"; fragmentShader: "shaders/way.frag.qsb" }
+    component Line: Drawn { property real least: 0.55; property color tint: Qt.alpha(Tokens.faint, .4); wide: 300; vertexShader: "shaders/way.vert.qsb"; fragmentShader: "shaders/way.frag.qsb" }
     function png(s) { return s ? (s.startsWith("data:") ? "" : "data:image/png;base64,") + s : "" }
     function there(i) { return i === front ? come : lies[i] && fade.running ? 1 - come : 0 }
     Repeater { id: streets; model: 2; Line { required property int index; m: g.lies[index]; count: m?.m ?? 0; source: count ? g.png(m.streets) : ""; opacity: g.there(index) } }

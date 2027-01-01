@@ -1,0 +1,2 @@
+# logind looks at a closed lid again only when something happens to it. So the cable that is pulled, or a battery that begins to run down, asks it for something: then a laptop in a bag goes to sleep
+SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager LidClosed"

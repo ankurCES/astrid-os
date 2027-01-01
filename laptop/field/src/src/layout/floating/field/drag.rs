@@ -5,10 +5,10 @@ use std::cell::Cell;
 
 use niri_ipc::field::{Home, Side};
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::Id;
 use smithay::output::Output;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 
+use super::ring::Ring;
 use super::Glide;
 use crate::animation::Animation;
 use crate::layout::field::Place;
@@ -41,8 +41,8 @@ pub struct Hand<I> {
     size: Size<f64, Logical>,
     width: f64,
     shrinks: Option<Animation>,
-    /// Four for its own lines, four for those of the place where it can go.
-    pub lines: [Id; 8],
+    /// Around itself, and around the place where it can go.
+    pub(in crate::layout) rings: [Ring; 2],
 }
 
 impl<I> Hand<I> {
@@ -143,7 +143,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
                 0.,
                 config,
             )),
-            lines: std::array::from_fn(|_| Id::new()),
+            rings: Default::default(),
         })
     }
 

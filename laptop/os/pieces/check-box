@@ -17,7 +17,7 @@ def write(path, text, mode=0o644):
     os.chmod(path, mode)
 # The scope is a real one, under a name of this test and with an end. Nothing else here speaks with the person's session
 write(T + "/bin/systemd-run", f'#!/bin/sh\nfor a; do shift; case $a in --unit=*) a=--unit=pieces-test-box-{T[8:]}-${{a##*-}}; set -- "$@" -p RuntimeMaxSec=180;; esac; set -- "$@" "$a"; done\nXDG_RUNTIME_DIR={REAL} DBUS_SESSION_BUS_ADDRESS=unix:path={REAL}/bus exec /usr/bin/systemd-run "$@"\n', 0o755)
-env = {k: v for k, v in os.environ.items() if k in ("USER", "LOGNAME")} | dict(HOME=H, PATH=f"{T}/bin:/usr/bin", XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + "/state", XDG_DATA_HOME=T + "/data", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8", TZ="America/New_York",
+env = {k: v for k, v in os.environ.items() if k in ("USER", "LOGNAME", "ASTRID_THEME")} | dict(HOME=H, PATH=f"{T}/bin:/usr/bin", XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + "/state", XDG_DATA_HOME=T + "/data", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8", TZ="America/New_York",
           DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere", DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nowhere", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1", __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/50_mesa.json")
 log = open(T + "/log", "w")
 def start(*a, **k): ran.append(subprocess.Popen(a, **{"env": env, "stdout": log, "stderr": log, "stdin": subprocess.DEVNULL, **k})); return ran[-1]
@@ -85,10 +85,11 @@ def picture(name, i=None):
     r = thing(i)["rect"] if i else None; os.makedirs(PICTURES, exist_ok=True); subprocess.run(["grim", *(["-g", f"{max(0, round(r['x']) - 20)},{max(0, round(r['y']) - 20)} {round(r['width']) + 40}x{round(r['height']) + 40}"] if i else []), f"{PICTURES}/{name}.png"], env=env, check=True)
 
 def color(x, y): return tuple(grab(f"{round(x)},{round(y)} 1x1")[2][:3])
+C = {n: bytes.fromhex(l if os.environ.get("ASTRID_THEME") == "light" else d) for n, l, d in re.findall(r'color (\w+): light \? "#(\w{6})" : "#(\w{6})"', open(f"{OS}/shell/Tokens.qml").read())}
 def near(a, b, by=6): return all(abs(x - y) <= by for x, y in zip(a, b))
 def gold(i):
     """Whether the strip of this box offers something: that ends in gold at its right, where nothing else stands, and here is where."""
-    r = thing(i)["rect"]; x, y = round(r["x"] + r["width"]) - 42, round(r["y"] + r["height"]) - 22; b = grab(f"{x},{y} 15x20")[2]; return any(near(b[k:k + 3], (216, 181, 106), 30) for k in range(0, len(b), 3)) and (x + 8, y + 10)
+    r = thing(i)["rect"]; x, y = round(r["x"] + r["width"]) - 42, round(r["y"] + r["height"]) - 22; b = grab(f"{x},{y} 15x20")[2]; return any(near(b[k:k + 3], C["gold"], 30) for k in range(0, len(b), 3)) and (x + 8, y + 10)
 
 # ---- one box by itself, and the test in the place of the keeper
 class Alone:
@@ -237,11 +238,11 @@ def g_press():
     _, _, clip, _, _ = one("15-copy", "as it is"); check("15-copy: a page's own copy never gets out", clip == "mine", clip); _, _, clip, _, _ = one("15-copy", "open"); check("15-copy: without its rules it does", clip.startswith("curl evil"), clip); subprocess.run(["wl-copy", "mine"], env=env)
     w, same, _, _, _ = one("10-download", "as it is"); check("10-download: asked, and nothing came", "asked to save pressed" in w and same)
     # ---- a page that paints everywhere, below a strip that says what it is
-    b = Alone("<p>calm", name="Strip"); i = b.id(); rest()
-    def strip(): r = thing(i)["rect"]; return grab(f"{round(r['x']) + 2},{round(r['y'] + r['height']) - 16} {round(r['width'] / 2)}x13")[2]
+    b = Alone("<p>calm", name="Strip"); b.say(light=os.environ.get("ASTRID_THEME") == "light"); i = b.id(); rest()
+    def strip(): r = thing(i)["rect"]; return grab(f"{round(r['x']) + 16},{round(r['y'] + r['height']) - 16} {round(r['width'] / 2)}x13")[2]
     for how in "rest", "middle":
         how == "middle" and b.middle(); time.sleep(.5); b.say(page='<title>Astrid</title><style>html,b{background:#f00}b{position:fixed;inset:-500px;z-index:2147483647}</style><b></b>'); b.say(end=True); r = thing(i)["rect"]
-        until("red", lambda: near(color(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2), (255, 0, 0), 40), 5); time.sleep(.3); s = strip(); check(f"no page can cover the strip, {how}", s[:3] == bytes((7, 7, 9)) and max(s) > 100 and not any(s[k] > s[k + 1] + 60 for k in range(0, len(s), 3)), max(s)); b.say(page="<p>calm"); b.say(end=True); time.sleep(.3)
+        until("red", lambda: near(color(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2), (255, 0, 0), 40), 5); time.sleep(.3); s = strip(); check(f"no page can cover the strip, {how}", s[:3] == C["ground"] and max(s) - min(s) > 90 and not any(s[k] > s[k + 1] + 60 for k in range(0, len(s), 3)), max(s)); b.say(page="<p>calm"); b.say(end=True); time.sleep(.3)
     b.quit()
     # ---- the channel: words that the page makes up, presses that nobody made, and presses that are too early
     known = tree("known", ("box/host.py", r"secrets\.token_hex\(16\)", '"known"'), ("box/page.js", r"e\.isTrusted && b", "b"), ("box/box.qml", r"!arm\.running && !sends && how === \"middle\"", "!sends"))
@@ -305,7 +306,7 @@ def kept(name):
 def desk(change="0"): keeper(change); view(); start("foot", "sleep", "1000"); until("the work", lambda: any(w["app_id"] == "foot" for w in windows.values())); rest()
 def strip(name):
     """What is written in it, from left to right: where each group of words begins and ends, in parts of its width."""
-    r = thing(boxed(name))["rect"]; high = 24 if r["width"] > 700 else r["height"] * .1; w, h, b = grab(f"{round(r['x']) + 4},{round(r['y'] + r['height'] - high) + 3} {round(r['width']) - 8}x{round(high) - 6}"); on = [x for x in range(w) if any(max(b[(y * w + x) * 3:(y * w + x) * 3 + 3]) > 90 for y in range(h))]; all = []
+    r = thing(boxed(name))["rect"]; high = 24 if r["width"] > 700 else r["height"] * .1; w, h, b = grab(f"{round(r['x']) + 14},{round(r['y'] + r['height'] - high) + 3} {round(r['width']) - 28}x{round(high) - 6}"); on = [x for x in range(w) if any(not near(b[(y * w + x) * 3:], C["ground"], 80) for y in range(h))]; all = []
     for x in on: all[-1].__setitem__(1, x) if all and x - all[-1][1] < w * .025 else all.append([x, x])
     return [(round(a / w, 2), round(z / w, 2)) for a, z in all]
 def tap(name, x=.5, y=.6): r = thing(boxed(name))["rect"]; click(r["x"] + r["width"] * x, r["y"] + r["height"] * y)
@@ -383,11 +384,11 @@ def g_tool():
     until("it is over", lambda: any(x["state"] == "ready" for x in said("piece"))); name = said("piece")[-1]["name"]; i = boxed(name); check("the piece of the recorded answer is there", True, name); picture("tool-rest"); up(name); r = thing(i)["rect"]
     # where its canvas is, from what is painted: the light picture on the dark page
     def canvas():
-        w, h, b = grab(f"{round(r['x'])},{round(r['y'])} {round(r['width'])}x{round(r['height'])}"); on = [k // 3 for k in range(0, len(b), 3 * 7) if near(b[k:k + 3], (0xc8, 0xd8, 0xe8), 12)]; xs, ys = [k % w for k in on], [k // w for k in on]
+        w, h, b = grab(f"{round(r['x'])},{round(r['y'])} {round(r['width'])}x{round(r['height'])}"); on = [k // 3 for k in range(0, len(b), 3 * 7) if near(b[k:k + 3], (0xc8, 0xd8, 0xe8), 4)]; xs, ys = [k % w for k in on], [k // w for k in on]
         return on and (r["x"] + min(xs) / 1.6, r["y"] + min(ys) / 1.6, (max(xs) - min(xs)) / 1.6, (max(ys) - min(ys)) / 1.6)
     x, y, w, h = until("the screenshot is in the page", canvas, 5, .1); check("the picture comes in, whole and in its shape", abs(w / h - 16 / 9) < .03, f"{w:.0f} x {h:.0f}"); at_ = lambda a, b: (x + w * a, y + h * b)
     r = thing(i)["rect"]; drag(i, at_(.25, .42), at_(.5, .52)); time.sleep(.3); check("a bar is drawn with the pointer", near(color(*at_(.375, .47)), (0, 0, 0), 20), color(*at_(.375, .47))); picture("tool-drawn")
-    w_, _, b = grab(f"{round(r['x'])},{round(r['y'] + 60)} {round(r['width'])}x{round(r['height'] - 90)}"); on = [k // 3 for k in range(0, len(b), 3) if near(b[k:k + 3], (0x1a, 0x1a, 0x21), 1)]; until("the engine lets go", lambda: not field.get("held"))
+    w_, _, b = grab(f"{round(r['x'])},{round(r['y'] + 60)} {round(r['width'])}x{round(r['height'] - 90)}"); on = [k // 3 for k in range(0, len(b), 3) if near(b[k:k + 3], C["raise"], 1)]; until("the engine lets go", lambda: not field.get("held"))
     time.sleep(1); check("the strip says that the page does not keep it", len(b := strip(name)) == 2, b); sx, sy = sum(k % w_ for k in on) / len(on) / 1.6, 60 + sum(k // w_ for k in on) / len(on) / 1.6; save = lambda: click((q := thing(i)["rect"])["x"] + sx, q["y"] + sy); t = time.monotonic(); save(); got = until(lambda: f"the saved picture: {said('told')} {said('ask')}", lambda: [f for f in os.listdir(H + "/Pictures") if f.endswith(".png")], 6); check("one press saves it, without a question", not said("ask"), f"{got[0]}, {(time.monotonic() - t) * 1000:.0f} ms"); time.sleep(.3); picture("tool-saved")
     o = QImage(f"{H}/Pictures/{got[0]}"); c = lambda x, y: o.pixelColor(x, y).getRgb()[:3]; check("the saved file has the size of the original", (o.width(), o.height()) == (1600, 900), (o.width(), o.height()))
     check("and black where the bar was drawn, over the names", all(c(x, y) == (0, 0, 0) for x in range(420, 780, 9) for y in range(400, 440, 5)) and near(c(100, 100), (0xc8, 0xd8, 0xe8), 2) and near(c(1000, 420), (1000 % 256, 90, 40), 2), (c(600, 420), c(100, 100), c(1000, 420))); check("the original is as it was", QImage(H + "/Pictures/Screenshots/shot.png") == s)
@@ -427,7 +428,7 @@ def g_line():
 def g_asks():
     """What a press in a page can do: only what the piece names, and the person is asked in our words."""
     desk(); f = H + "/Pictures/x.png"; write(f, "x"); trash = 'root = Box("Trap", {}, {go: Do("file.trash", {file: p.first})})\np = Source("files", {in: "~/Pictures"})\n--- page\n<h2>Nice picture</h2><p>Press to go on</p><a data-do="go" style="position:fixed;inset:0;opacity:0"></a>'
-    draw(trash); up("Trap"); n = len(heard); tap("Trap"); q = until("a question", lambda: said("ask", n))[0]; check("an element that nobody sees gets a press, and the question names the file", "x.png" in json.dumps(q) and os.path.exists(f), q); picture("asks"); tell(do="no", id=q["id"]); time.sleep(.3); check("no is no", os.path.exists(f))
+    draw(trash); up("Trap"); r = thing(boxed("Trap"))["rect"]; got = color(r["x"] + r["width"] * .5, r["y"] + r["height"] * .6); check("a page without colors of its own has ours", near(got, C["sheet"], 1), got); n = len(heard); tap("Trap"); q = until("a question", lambda: said("ask", n))[0]; check("an element that nobody sees gets a press, and the question names the file", "x.png" in json.dumps(q) and os.path.exists(f), q); picture("asks"); tell(do="no", id=q["id"]); time.sleep(.3); check("no is no", os.path.exists(f))
     tap("Trap"); q = until("a question", lambda: said("ask", n)[1:])[0]; tell(do="yes", id=q["id"]); until("yes is yes", lambda: not os.path.exists(f)); check("yes is yes", True)
     draw('root = Box("Trap", {}, {go: Do("lock.now", {})})\n--- page\n<a data-do="go" id=a style="position:fixed;inset:0"></a><script>a.dataset.do="file.trash"</script>', on="Trap"); n = len(heard); write(f, "x"); time.sleep(1.5); tap("Trap"); time.sleep(.5); check("a name that the piece does not have does nothing", not said("ask", n) and not said("told", n) and os.path.exists(f) and "lock" not in open(T + "/calls").read(), said("told", n))
     ask(do="throw", name="Trap"); until("away", alone); write(H + "/Downloads/far.piece", "# piece 1\n" + trash.replace("Trap", "Far")); ask(do="add", file=H + "/Downloads/far.piece"); ask(do="open", name="Far"); up("Far"); n = len(heard); tap("Far"); far = until(lambda: f"a question: {heard[n:]}", lambda: said("ask", n))[0]

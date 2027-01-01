@@ -29,7 +29,7 @@ Part {
         }
     }
     Part.Say { id: words; visible: !p.on || !!p.seen?.ill; anchors.centerIn: parent; width: Math.min(implicitWidth, p.width - 40); font.pixelSize: 15; text: p.on ? "This camera gives no picture" : p.ended ? "The camera rests" : p.instead || "The camera rests" }
-    Part.Say { visible: p.label !== "" && p.on; x: 12; y: 10; text: p.label; color: Tokens.ink }
+    Part.Say { visible: p.label !== "" && p.on; x: 12; y: 10; text: p.label; color: Tokens.ink; Rectangle { z: -1; x: -8; y: -4; width: parent.width + 16; height: parent.height + 8; radius: 8; color: Tokens.ground } }
     // The keeper says again and again that it may. When it falls silent nothing here would change by itself
     Timer { interval: 5000; repeat: true; running: p.on; onTriggered: p.card.refresh() }
     FileView { path: Quickshell.env("XDG_RUNTIME_DIR") + "/astrid/halted"; watchChanges: true; printErrors: false; onFileChanged: { p.ended = true; calm.restart(); reload() } }

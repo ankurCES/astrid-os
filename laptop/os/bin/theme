@@ -1,0 +1,20 @@
+#!/bin/sh
+# theme light|dark|toggle|get   The whole desktop by day or by night, and the programs that run with it. The word stands in ~/.config/astrid/theme, which the shell watches. No file means dark
+C=${XDG_CONFIG_HOME:-$HOME/.config}/astrid
+now() { [ "$(cat "$C/theme" 2>/dev/null)" = light ] && echo light || echo dark; }
+put() { cat > "$C/.$1" && mv -f "$C/.$1" "$C/$1"; }      # in one step: whoever reads it meanwhile finds the old one or the new one, never half of it
+case $1 in get) now; exit ;; light|dark|toggle) ;; *) echo 'theme light|dark|toggle|get' >&2; exit 2 ;; esac
+mkdir -p "$C" && exec 9< "$C" && flock 9 || exit 1      # of two at once the second waits until the first has told everybody, or some programs would keep the word of the first
+w=$1; [ "$w" != toggle ] || case $(now) in light) w=dark ;; *) w=light ;; esac
+
+# The engine's settings and the terminal's are those of the night. These two files, which both of them read if they are there, make it day
+if [ "$w" = light ]; then s=USR2 t=Astrid; ln -sfn /usr/share/astrid/look/day.kdl "$C/theme.kdl"; echo initial-color-theme=light | put foot.ini
+else s=USR1 t=Astrid-dark; rm -f "$C/theme.kdl" "$C/foot.ini"; fi
+echo "$w" | put theme || exit 1
+d=${XDG_DATA_HOME:-$HOME/.local/share}/themes; mkdir -p "$d" && ln -sfn /usr/share/themes/$t "$d/Astrid-now"      # for programs on X11: etc/gtk-3.0/settings.ini
+[ ! -w /var/lib/astrid/theme ] || echo "$w" > /var/lib/astrid/theme      # for the screen where one signs in, which cannot read a home
+{   timeout 5 niri msg action load-config-file &
+    pkill -H -$s -u "$(id -u)" -x foot &      # -H: a terminal that has only just begun does not know the signal yet, and would end
+    g='timeout 5 gsettings set org.gnome.desktop.interface'
+    $g gtk-theme $t; $g color-scheme "prefer-$w"      # GTK 3 goes by the first, everybody else by the second: GTK 4, Qt, Firefox, Chromium, and what runs in a Flatpak
+} > /dev/null 2>&1 &

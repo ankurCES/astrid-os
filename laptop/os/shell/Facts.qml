@@ -11,9 +11,9 @@ import "hits.js" as H
 // Time, network, battery, what listens or watches, and the level that shows for a moment
 Singleton {
     id: f
-    property bool open: false                     // nobody reads the clock while the Line is closed
+    property bool open: false                     // the Line
     property real level: -1; property string shown      // 0 to 1 while it shows, and what it is
-    readonly property string time: Qt.formatTime(clock.date, "h:mm AP")
+    readonly property date now: clock.date; readonly property string time: Qt.formatTime(now, "h:mm AP")
 
     readonly property var up: Networking.devices.values.filter(d => d.connected)
     readonly property string net: H.flat(up.map(d => d.type === DeviceType.Wifi ? d.networks.values.find(x => x.connected)?.name ?? "" : "Cable").filter(Boolean)[0])
@@ -21,7 +21,7 @@ Singleton {
     readonly property string portal: Networking.connectivity === NetworkConnectivity.Portal ? net : ""      // the network that has a page to sign in on
     readonly property string network: (net || "Not connected") + (portal ? ", asks you to sign in" : "") + (tailnet ? ", tailnet on" : "")
 
-    readonly property var cell: UPower.displayDevice
+    readonly property var cell: UPower.displayDevice; readonly property bool fills: cell?.ready && cell.isPresent && cell.state !== UPowerDeviceState.Discharging
     readonly property string battery: {
         if (!cell?.ready) return "Battery unknown"
         if (!cell.isPresent) return "Plugged in"
@@ -51,7 +51,7 @@ Singleton {
     // Short whatever a program calls itself, so that no name pushes the rest of the sentence out of sight
     readonly property string unknown: "a program"
     function called(names) { return names.map(t => H.brief(t, 24) || unknown) }
-    function known(names) { return called(names.map(t => { t = H.flat(t); return t && DesktopEntries.heuristicLookup(t)?.name || t })) }
+    function known(names) { return called(names.map(t => { t = H.flat(t); return t && Niri.programOf(t) || t })) }
     function takers(groups) { return called(groups.filter(g => g.state === PwLinkState.Active).map(g => g.target?.ready ? g.target.properties["application.name"] || g.target.description || g.target.name : "")) }
     // Each one shows for three seconds more, or nobody would see who took only one picture
     component Use: Scope {
@@ -71,7 +71,9 @@ Singleton {
     Use { id: camera; now: f.takers(f.eyes).concat(f.known(f.direct.camera)) }
     Use { id: photos }
     Use { id: microphone; now: f.takers(f.ears).concat(f.known(f.direct.microphone)) }
-    readonly property var listeners: microphone.names
+    readonly property var listeners: microphone.names; readonly property var watchers: camera.names
+    // The camera off for every program, by root's helper (root/camera). On again only after Super+Y, or a program could do it
+    readonly property string eye: direct.eye ?? ""; function look(on) { Quickshell.execDetached(["/usr/bin/os-sys", "camera", on ? "on" : "off"]) }
     readonly property string used: {
         const on = [camera.names.length ? "camera" : "", microphone.names.length ? "microphone" : ""].filter(Boolean).join(" and ")
         const all = [screen.names.length ? "screen shared" : photos.names.length ? "screen photographed" : "", on && on + " on"].filter(Boolean).join(", "); return all && all[0].toUpperCase() + all.slice(1)
@@ -123,7 +125,7 @@ Singleton {
     FileView { id: comm; path: f.filmer ? "/proc/" + f.filmer + "/comm" : ""; blockLoading: true; printErrors: false }
     Process { id: uses; command: ["/usr/lib/astrid/uses"]; running: true; stdout: SplitParser { onRead: line => f.counted(JSON.parse(line)) } onExited: { f.direct = Object.assign({}, f.direct, { missing: ["page"] }); again.start() } }
     Timer { id: again; interval: 1000; onTriggered: uses.running = true }
-    SystemClock { id: clock; precision: SystemClock.Minutes; enabled: f.open }
+    SystemClock { id: clock; precision: SystemClock.Minutes }
     FileView { id: addresses; path: "/proc/net/if_inet6"; printErrors: false }
     Timer { id: moment; interval: 1200; onTriggered: f.level = -1 }
     Process { id: light; command: ["/usr/lib/astrid/light", "get"]; stdout: StdioCollector { onStreamFinished: { const p = parseInt(text); if (p >= 0) f.show(p / 100, "Brightness") } } }

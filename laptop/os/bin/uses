@@ -17,6 +17,7 @@ import ctypes, datetime, functools, glob, json, os, re, select, socket, struct, 
 
 inotify = ctypes.CDLL(None); ear, bell = (inotify.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK) for _ in range(2))
 OPEN, CHANGE = 0x38, 0x304      # opened or closed; a device came, went or may now be read
+OFF = '/var/lib/astrid/camera-off'        # root/camera
 QUICK = .2                      # a camera needs 0.3 s for its first picture. What is shorter, only looked which cameras there are
 
 def read(path, most=1 << 16):
@@ -224,5 +225,5 @@ while True:
             with open(RUN + '/astrid-visit.new', 'w') as f: f.write(text)
             os.replace(f.name, RUN + '/astrid-visit')
         except OSError: pass
-    status |= {'camera': camera, 'microphone': microphone, 'guests': l, 'visit': words, 'missing': missing, 'away': away, 'lets': lets() if was and not locked and not status['nobody'] else ''}
+    status |= {'camera': camera, 'microphone': microphone, 'guests': l, 'visit': words, 'missing': missing, 'away': away, 'eye': 'off' if os.path.exists(OFF) else 'on' if glob.glob('/sys/class/video4linux/*') else '', 'lets': lets() if was and not locked and not status['nobody'] else ''}
     if status != said: said = status; print(json.dumps(status), flush=True)

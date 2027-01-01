@@ -267,7 +267,7 @@ const words = {
         if (!r) throw "Nothing of it can be seen"
         const top = e.getRootNode().elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1), Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1))
         if (![e, ...l].some(x => x.contains(top))) throw "Something lies over it"
-        const f = { outline: "3px solid #d8b56a", outlineOffset: "3px" }; e.animate([f, f], 900); return {}
+        const f = { outline: "3px solid light-dark(#8a6109, #e2bd6c)", outlineOffset: "3px" }; e.animate([f, f], 900); return {}
     },
     click(n, stamp) {
         const e = thing(n, stamp); if (field(e)) { e.focus(); return {} }

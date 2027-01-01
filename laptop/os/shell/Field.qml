@@ -89,7 +89,7 @@ Scope {
             // The number, the name and the title of each thing, and the thing's lower edge on this screen. Those that made room for a wide one stand outside of it
             readonly property var things: !f.names || f.full(modelData) ? [] : (f.flareOn(modelData)?.things ?? []).map((t, i, all) => {
                 const windowOf = t => Niri.windows.find(w => w.id === t.id), w = windowOf(t), name = w?.app_id === "astrid-home" ? "" : Niri.nameOf(w), x = Math.max(0, t.rect.x), right = Math.min(modelData.width, t.rect.x + t.rect.width)
-                const room = Math.min(400, right - x) - 20 - (t.number ? 21 : 0), title = name && all.some(o => o !== t && Niri.nameOf(windowOf(o)) === name) ? Niri.titleOf(w) : ""
+                const room = Math.min(400, right - x) - 44 - (t.number ? 19 : 0), title = name && all.some(o => o !== t && Niri.nameOf(windowOf(o)) === name) ? Niri.titleOf(w) : ""
                 const own = f.cut(name, room), beside = own && title ? f.cut(title, room - met.advanceWidth(own) - 7) : "", alone = beside ? "" : f.cut(title, room)
                 return { number: t.number ?? "", name: alone ? "" : own, title: beside || alone, x: x, right: right, bottom: Math.min(modelData.height - 58, t.rect.y + t.rect.height) }
             }).filter(t => t.right - t.x > 30 && (t.number || t.name || t.title))
@@ -100,19 +100,19 @@ Scope {
             WlrLayershell.namespace: "astrid-names"; WlrLayershell.layer: WlrLayer.Top
             mask: Region {}
             Rectangle {
-                visible: win.at !== null; x: Math.round(win.at?.x ?? 0) + 10; y: Math.round(win.at?.y ?? 0) + 10; width: who.width + 20; height: 28; color: Tokens.line
-                Text { id: who; x: 10; anchors.verticalCenter: parent.verticalCenter; text: win.at?.says ?? ""; textFormat: Text.PlainText; color: Tokens.gold; font: met.font }
+                visible: win.at !== null; x: Math.round(win.at?.x ?? 0) + 10; y: Math.round(win.at?.y ?? 0) + 10; width: who.width + 22; height: 28; radius: Tokens.row; color: Tokens.line
+                Text { id: who; x: 11; anchors.verticalCenter: parent.verticalCenter; text: win.at?.says ?? ""; textFormat: Text.PlainText; color: Tokens.gold; font: met.font }
             }
             Repeater {
                 model: win.things
                 Rectangle {
                     required property var modelData
                     function whole(v) { return Math.round(v * win.devicePixelRatio) / win.devicePixelRatio }
-                    x: whole(modelData.x); y: whole(modelData.bottom) - height; width: whole(modelData.right) - x; height: 32; color: Tokens.line
+                    x: whole(modelData.x + 10); y: whole(modelData.bottom) - height - 10; width: last.x + last.width + 12; height: 30; radius: Tokens.row; color: Tokens.line; border { width: 1; color: Tokens.edge } readonly property Item last: title.text ? title : name.text ? name : number
                     component Word: Text { textFormat: Text.PlainText; font: met.font; anchors.baseline: number.baseline }
-                    Text { id: number; x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.number; color: Tokens.gold; font { family: Tokens.face; pixelSize: 20; weight: Font.Medium } }
-                    Word { id: name; x: number.text ? 31 : 10; text: modelData.name; color: Tokens.ink }
-                    Word { x: name.text ? name.x + name.width + 7 : name.x; text: modelData.title; color: name.text ? Tokens.soft : Tokens.ink }
+                    Text { id: number; x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData.number; color: Tokens.gold; font { family: Tokens.mono; pixelSize: 14 } }
+                    Word { id: name; x: number.text ? 31 : 12; text: modelData.name; color: Tokens.ink }
+                    Word { id: title; x: name.text ? name.x + name.width + 7 : name.x; text: modelData.title; color: name.text ? Tokens.soft : Tokens.ink }
                 }
             }
         }

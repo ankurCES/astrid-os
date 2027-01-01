@@ -77,6 +77,10 @@ s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(\"/run/astrid/mai
 t 'systemctl --user is-active -q astrid-sheets.socket && [ -s /usr/share/astrid/shell/code.ttf ] && { sheet find quartz >/dev/null 2>&1; systemctl --user is-active -q astrid-sheets.service; }' || no 'the clerk of the sheets'
 t 'python3 -m zipfile -t /usr/lib/firefox/browser/extensions/web@astrid.xpi >/dev/null && [ -s /usr/lib/mozilla/native-messaging-hosts/astrid_web.json ] && python3 -c "import json; p = json.load(open(\"/etc/firefox/policies/policies.json\"))[\"policies\"][\"Preferences\"]; assert p[\"dom.fullscreen.keyboard_lock.enabled\"][\"Value\"] is False" && [ -s ~/.config/gtk-4.0/gtk.css ]' || no 'our part of Firefox, or our look for the programs of others'
 wait 'Flathub is not known' 'flatpak remotes --system --columns=name | grep -qx flathub'; echo "mail, windows for work, browser, Flathub: ok ($SECONDS s)"
+# the islands, and both themes: with keys alone, seen by the engine, GTK programs and the shell, and kept
+hmp sendkey meta_l-a; isline 'Super+A does not open the quick actions' '.island == "right"'; shot quick; hmp sendkey esc; isline 'Escape does not close them' '.island == ""'
+tone() { wait "$1" "export XDG_RUNTIME_DIR=/run/user/\$(id -u) \$(systemctl --user show-environment | grep ^WAYLAND_DISPLAY=); [ \"\$(gsettings get org.gnome.desktop.interface color-scheme)\" = \"'prefer-$2'\" ] && v=\$(grim -t ppm -g '4,4 1x1' - | tail -c 1 | od -An -tu1) && [ \$v $3 128 ]"; }
+t '/usr/lib/astrid/theme light' || no 'the light theme'; tone 'the desktop is not light' light -gt; shot light; t '/usr/lib/astrid/theme dark' || no 'the dark theme'; tone 'the desktop is not dark again' dark -lt; echo "islands, light and dark: ok ($SECONDS s)"
 # the sheets people work in: each kind opens in a window under its name, says what stands there and leaves no fault in the clerk's log
 t 'mkdir -p ~/work/app ~/Documents && cd ~/work/app && printf "def two(): return 1 + 1\n" > two.py && git init -q && git add . && git -c user.name=t -c user.email=t@example.org commit -qm "First" && printf "def two(): return 3 - 1\n" > two.py && sheet add Shopping "a quartz needle" >/dev/null' || no 'a project and a note'
 sheet() { t "sheet open $1 && sheet read $1" > sheet.log 2>&1 && grep -q "$3" sheet.log || { cat sheet.log; no "the sheet $1"; }; wait "no window for $1" "export \$(systemctl --user show-environment | grep ^NIRI_SOCKET); niri msg --json windows | jq -e 'any(.[]; .app_id == \"astrid-sheet\" and (.title | test(\"$2\")))'"; shot "sheet-${4}"; t 'export $(systemctl --user show-environment | grep ^NIRI_SOCKET); for i in $(niri msg --json windows | jq ".[] | select(.app_id == \"astrid-sheet\").id"); do niri msg action close-window --id $i; done'; }  # ADDRESS, its window's name, a word in it, the picture's name
@@ -189,6 +193,23 @@ builtin wait $W || { cat awake.log; no 'awake while Astrid works'; }; tail -1 aw
 # nobody was there for long, 1 s here, so it looks when to sleep. Opening the lid ends that. After check-awake, which has an idle-sleep too
 t 'u=astrid-idle.service d=~/.config/systemd/user; /usr/lib/astrid/lock-now; mkdir -p $d; sed "s/timeout 1800/timeout 1/" /usr/lib/systemd/user/$u > $d/$u; systemctl --user daemon-reload; systemctl --user restart $u
   for _ in $(seq 40); do p=$(pgrep -x idle-sleep) && break; sleep .2; done; rm $d/$u; systemctl --user daemon-reload; [ -n "$p" ] && { /usr/lib/astrid/lid open 2>/dev/null; sleep 1; ! kill -0 $p 2>/dev/null; }' || no 'it may go to sleep in front of who opens the lid'; opens; echo "opening the lid counts as a touch: ok ($SECONDS s)"
+# a pretend lid, charger and battery, and a sleep that only leaves a mark. Closed on the charger it only locks, and it sleeps as soon as the cable is pulled, or it would run hot in a bag
+t 'sudo python3 -' <<'END' || no 'the lid'
+import fcntl, os, struct, subprocess, time
+def sh(c): return subprocess.run(c, shell=True, capture_output=True, text=True).stdout.strip()
+def put(closed): os.write(f, struct.pack('qqHHi', 0, 0, 5, 0, closed) + struct.pack('qqHHi', 0, 0, 0, 0, 0))
+D, P, M = '/run/systemd/system/systemd-suspend.service.d', '/sys/module/test_power/parameters/', '/run/slept'
+os.makedirs(D); open(D + '/test.conf', 'w').write('[Service]\nExecStart=\nExecStart=/usr/bin/touch ' + M + '\n'); sh('systemctl daemon-reload; modprobe -a uinput test_power')
+f = os.open('/dev/uinput', os.O_WRONLY); fcntl.ioctl(f, 0x40045564, 5); fcntl.ioctl(f, 0x4004556d, 0)       # a switch, the lid's
+os.write(f, struct.pack('80sHHHHi256i', b'Lid', 0x19, 0, 5, 0, 0, *[0] * 256)); fcntl.ioctl(f, 0x5501); time.sleep(2)
+put(1); time.sleep(4); assert not os.path.exists(M), 'it sleeps on the charger'
+assert sh('loginctl show-session $(loginctl show-seat seat0 -p ActiveSession --value) -p LockedHint --value') == 'yes', 'the closed lid does not lock'
+for n, v in ('ac_online', 'off'), ('battery_status', 'discharging'): open(P + n, 'w').write(v)
+t = time.time()
+while not os.path.exists(M): assert time.time() - t < 3, 'it stays awake with the lid closed and no cable'; time.sleep(.05)
+time.sleep(1); put(0); time.sleep(1); sh('modprobe -r test_power; rm -r ' + D + '; systemctl daemon-reload')
+END
+opens; echo "a closed lid locks on the charger and sleeps without it: ok ($SECONDS s)"
 # what is open now is to be back after the restart, the terminal in its folder too
 has() { t 'export $(systemctl --user show-environment | grep ^NIRI_SOCKET); niri msg --json windows | jq -c "map(.app_id) | sort"'; }; folder='for p in $(pgrep -P "$(pgrep -d, -x foot)"); do readlink /proc/$p/cwd; done | grep -qx /usr/share'
 t 'u=$(systemctl --user list-units --all --plain --no-legend "app-*@autostart.service" | cut -d" " -f1 | head -1); systemctl --user show "$u" -p After | grep -q astrid-flares.service' || no 'what starts by itself does not wait for what was open'

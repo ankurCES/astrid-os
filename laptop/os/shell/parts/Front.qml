@@ -46,7 +46,7 @@ FocusScope {
             }
         }
     }
-    Rectangle { visible: flick.visible && flick.contentHeight > flick.height + 1; x: f.width - 6; y: flick.y + flick.visibleArea.yPosition * flick.height; width: 2; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.faint }
+    Rectangle { visible: flick.visible && flick.contentHeight > flick.height + 1; x: f.width - 6; y: flick.y + flick.visibleArea.yPosition * flick.height; width: 3; radius: 1.5; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.faint }
     Loader { id: behind; active: f.back; visible: f.back; y: 60; width: f.width; height: f.height - y; sourceComponent: Back { card: f.card; side: f.side } }
     Text { id: foot; visible: !f.back && text !== ""; x: f.side; anchors { bottom: parent.bottom; bottomMargin: 18 } width: f.width - 2 * f.side; elide: Text.ElideRight; text: f.card.told[""] || f.card.foot; textFormat: Text.PlainText; color: f.card.byHand ? Tokens.ink : Tokens.soft; font { family: Tokens.face; pixelSize: 13 } Accessible.role: Accessible.StaticText; Accessible.name: text }
     // Last in the order of the keyboard: what the card is for comes first

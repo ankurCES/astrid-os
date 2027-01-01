@@ -23,11 +23,11 @@ ShellRoot {
         model: Quickshell.screens
         PanelWindow {
             required property ShellScreen modelData
-            screen: modelData; color: "#070709"; exclusionMode: ExclusionMode.Ignore; anchors { top: true; bottom: true; left: true; right: true }
+            screen: modelData; color: door.color; exclusionMode: ExclusionMode.Ignore; anchors { top: true; bottom: true; left: true; right: true }
             WlrLayershell.layer: WlrLayer.Overlay; WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive; WlrLayershell.namespace: "astrid-greet"
             Door {
                 id: door
-                anchors.fill: parent; signIn: true; name: root.name; said: root.said; busy: root.busy; used: root.visit
+                anchors.fill: parent; theme: "/var/lib/astrid/theme"; signIn: true; name: root.name; said: root.said; busy: root.busy; used: root.visit
                 onTyping: root.said = ""
                 onEntered: (name, password) => { root.said = ""; root.wait = 0; root.busy = true; root.name = name; root.secret = password; if (!rest.running) root.go() }
                 onPower: what => ending.exec(["systemctl", what])

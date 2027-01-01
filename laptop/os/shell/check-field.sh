@@ -1,16 +1,18 @@
 #!/bin/sh
 # FIELD=ENGINE check-field.sh   The shell on the real engine, as a hidden screen of 2560x1600 at 1.5 (../pieces/check-pieces.sh says what FIELD is): what the stand-in of check-line.sh can not tell. Who gets the
-# keys and the clicks from afar, whether the ways that the Line names lead there, which surfaces are on the screen and in front. Needs the laptop: quickshell, grim, foot, bwrap, wl-copy, pipewire. A minute and a half. PICTURES=FOLDER keeps the pictures
+# keys and the clicks from afar, whether the ways that the Line names lead there, which surfaces are on the screen and in front. Needs the laptop: quickshell, grim, foot, bwrap, wl-copy, pipewire. Two minutes, or at the same time PART=islands and PART=rest. PICTURES=FOLDER keeps the pictures
 [ "$FIELD" ] || { echo "FIELD= has to name the engine, built as a hidden screen. It runs on the laptop"; exit 2; }
 exec python3 - "$(cd "$(dirname "$0")/.." && pwd)" <<'PY'
 import atexit, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
-OS, FIELD, PICTURES = sys.argv[1], os.environ["FIELD"], os.environ.get("PICTURES"); T = tempfile.mkdtemp(prefix="cf-", dir="/tmp"); R, ran = T + "/r", []
-os.makedirs(R + "/astrid", 0o700); os.chmod(R, 0o700); os.makedirs(T + "/home"); shutil.copytree(OS + "/shell", T + "/shell"); os.makedirs(T + "/data/applications"); shutil.copy(OS + "/applications/foot.desktop", T + "/data/applications"); os.mkdir(T + "/bin")
+OS, FIELD, PICTURES, PART = sys.argv[1], os.environ["FIELD"], os.environ.get("PICTURES"), os.environ.get("PART"); T = tempfile.mkdtemp(prefix="cf-", dir="/tmp"); R, ran = T + "/r", []
+os.makedirs(R + "/astrid", 0o700); os.chmod(R, 0o700); os.makedirs(T + "/home"); os.makedirs(T + "/config/astrid"); shutil.copytree(OS + "/shell", T + "/shell"); os.makedirs(T + "/data/applications"); shutil.copy(OS + "/applications/foot.desktop", T + "/data/applications"); os.mkdir(T + "/bin")
 def write(name, text, mode=0o644): open(f"{T}/{name}", "w").write(text); os.chmod(f"{T}/{name}", mode)
 # Nothing here touches the person's things: every program that could is a stand-in
 write("bin/line", open(OS + "/bin/line").read(), 0o755)
-for n, what in {"nmcli": "", "wpctl": "", "gdbus": "exec sleep 1000", "busctl": "", "pactl": "exec sleep 1000", "playerctl": "", "let-go": "", "halt": "", "uses": "exec sleep 1000", "light": "", "systemctl": "", "loginctl": ""}.items(): write("bin/" + n, f"#!/bin/sh\n{what}\n", 0o755)
-for q in ("Facts.qml",): write("shell/" + q, open(f"{T}/shell/{q}").read().replace("/usr/lib/astrid", T + "/bin"))
+for n, what in {"nmcli": "", "wpctl": "", "gdbus": "exec sleep 1000", "busctl": "", "pactl": "exec sleep 1000", "playerctl": "", "let-go": "", "halt": "", "uses": f"exec tail -n +1 -f {T}/uses", "os-sys": f'echo "$*" >> {T}/os-sys', "mpv": f'echo "$*" >> {T}/mpv', "v4l2-ctl": f'echo "$*" >> {T}/v4l2; printf "%s\\n" "User Controls" "" "    brightness 0x00980900 (int)    : min=-64 max=64 step=1 default=0 value=0" "      contrast 0x00980901 (int)    : min=0 max=100 step=1 default=50 value=50"', "light": "", "systemctl": "", "loginctl": "", "theme": 'echo "$1" > "$XDG_CONFIG_HOME/astrid/theme"'}.items(): write("bin/" + n, f"#!/bin/sh\n{what}\n", 0o755)
+for q in ("Facts.qml", "Islands.qml", "Quick.qml", "Hits.qml"): write("shell/" + q, open(f"{T}/shell/{q}").read().replace("/usr/lib/astrid", T + "/bin").replace("/usr/bin/os-sys", T + "/bin/os-sys"))
+open(T + "/uses", "w").close()
+def there(**of): open(T + "/uses", "a").write(json.dumps({"camera": [], "microphone": [], "guests": [], "visit": "", "missing": ["page"], "eye": ""} | of) + "\n")
 env = {k: v for k, v in os.environ.items() if k in ("USER", "LOGNAME")} | dict(HOME=T + "/home", PATH=T + "/bin:/usr/bin", XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + "/state", XDG_DATA_HOME=T + "/data", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8", TZ="America/New_York",
     DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere", DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nowhere", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1", __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/50_mesa.json")
 log = open(T + "/log", "w")
@@ -30,11 +32,11 @@ def wait(what, test, seconds=6):
     return got
 
 # A sound system without any sound: something to hear with, a microphone, and a program that can listen to it
-nodes = ("node.name = test-sink media.class = Audio/Sink", "node.name = test-mic media.class = Audio/Source/Virtual", 'node.name = chat application.name = "Voice chat" media.class = Stream/Input/Audio')
+nodes = ("node.name = test-sink media.class = Audio/Sink", "node.name = test-mic media.class = Audio/Source", 'node.name = chat application.name = "Voice chat" media.class = Stream/Input/Audio')
 write("sound.conf", '''context.properties = { core.daemon = true core.name = pipewire-0 support.dbus = false }
 context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }
 context.modules = [ ''' + " ".join("{ name = libpipewire-module-" + m + " }" for m in ("protocol-native", "metadata", "spa-node-factory", "client-node", "access", "adapter", "link-factory")) + ''' ]
-context.objects = [ { factory = metadata args = { metadata.name = default metadata.values = [ { key = default.audio.sink type = "Spa:String:JSON" value = { name = test-sink } } ] } }
+context.objects = [ { factory = metadata args = { metadata.name = default metadata.values = [ { key = default.audio.sink type = "Spa:String:JSON" value = { name = test-sink } } { key = default.audio.source type = "Spa:String:JSON" value = { name = test-mic } } ] } }
   { factory = spa-node-factory args = { factory.name = support.node.driver node.name = driver priority.driver = 20000 } }
 ''' + "\n".join("  { factory = adapter args = { factory.name = support.null-audio-sink " + n + " audio.position = [ FL FR ] object.linger = true adapter.auto-port-config = { mode = dsp monitor = true position = preserve } } }" for n in nodes) + " ]\n")
 
@@ -52,7 +54,7 @@ def watch():
     for m in map(json.loads, c.makefile()): field.update(m.get("FieldChanged", {}))
 threading.Thread(target=watch, daemon=True).start()
 def hand(words): e.stdin.write(words + "\n"); e.stdin.flush(); time.sleep(.04)
-CODES = {c: n for row, first in (("1234567890-", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)) for n, c in enumerate(row, first)} | {" ": 57, "`": 41, "esc": 1, "back": 14, "tab": 15, "enter": 28, "shift": 42, "ctrl": 29, "f2": 60, "right": 106, "left": 105, "super": 125}
+CODES = {c: n for row, first in (("1234567890-", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)) for n, c in enumerate(row, first)} | {" ": 57, "`": 41, "esc": 1, "back": 14, "tab": 15, "enter": 28, "shift": 42, "ctrl": 29, "f2": 60, "right": 106, "left": 105, "up": 103, "down": 108, "super": 125}
 def key(*k): hand("press " + " ".join(str(CODES[x]) for x in k))
 def types(t): [key(c) for c in t]
 def pastes(t): subprocess.run(["wl-copy", "--", t], env=env, check=True); time.sleep(.1); key("ctrl", "v"); time.sleep(.2)      # the clipboard of this screen, not the person's
@@ -119,19 +121,35 @@ def day():
 
     # ---- who listens and who looks, over a fullscreen program
     quiet(); do("FullscreenWindow", id=ids["Plan"]); wait("the closed Line goes", lambda: "astrid-line" not in surfaces()); assert "astrid-mark" not in surfaces()
-    listens = lambda *off: subprocess.run(["pw-link", *off, "test-mic:capture_FL", "chat:input_FL"], env=env, check=True); listens(); becomes("a program listens", say="Microphone on (Voice chat)"); since = time.monotonic(); wait("its sentence", lambda: {"astrid-line", "astrid-mark"} <= set(surfaces()))
+    port = next(p for p in subprocess.run(["pw-link", "-o"], env=env, capture_output=True, text=True).stdout.split() if p.startswith("test-mic:")); listens = lambda *off: subprocess.run(["pw-link", *off, port, "chat:input_FL"], env=env, check=True); listens(); becomes("a program listens", say="Microphone on (Voice chat)"); since = time.monotonic(); wait("its sentence", lambda: {"astrid-line", "astrid-mark"} <= set(surfaces()))
     wait("and then the mark alone", lambda: "astrid-line" not in surfaces(), 7); assert "astrid-mark" in surfaces() and 3 < time.monotonic() - since < 6, time.monotonic() - since; time.sleep(2); assert "astrid-line" not in surfaces() and "astrid-mark" in surfaces(), "it stays as long as somebody listens"; picture("11-mark")
-    gold = lambda: (p := grab()) and b"\xd8\xb5\x6a" in {p[(1540 * 2560 + x) * 3:(1540 * 2560 + x) * 3 + 3] for x in range(1224, 1336)}; assert gold(), "gold in the middle of it"
+    gold = lambda: (p := grab()) and b"\xe2\xbd\x6c" in {p[(1556 * 2560 + x) * 3:(1556 * 2560 + x) * 3 + 3] for x in range(1224, 1336)}; assert gold(), "gold in the middle of it"
     write("shell.qml", 'import QtQuick\nimport Quickshell\nimport Quickshell.Wayland\nPanelWindow { anchors.bottom: true; margins.bottom: 10; exclusionMode: ExclusionMode.Ignore; implicitWidth: 400; implicitHeight: 60; color: "#f0f0f0"; WlrLayershell.namespace: "cover"; WlrLayershell.layer: WlrLayer.Overlay }'); cover = start("quickshell", "--no-color", "-p", T + "/shell.qml")
     wait("a program lays something above everything", lambda: "cover" in surfaces()); time.sleep(.3); picture("11-covered"); assert gold(), "nothing covers the mark (the engine needs mark.patch)"; cover.terminate(); cover.wait(); time.sleep(3); grab(); becomes("grim took a picture", say="Screen photographed, microphone on (grim and 1 more)"); time.sleep(.2); picture("12-photographed")
-    click(1706.67 / 2, 1066.67 - 40); becomes("a click opens the Line", open=True); assert "astrid-mark" not in surfaces(); time.sleep(.2); picture("13-line-over"); key("esc"); becomes("and it goes", open=False); wait("the mark is there again", lambda: "astrid-mark" in surfaces())
+    click(1706.67 / 2, 1066.67 - 29); becomes("a click opens the Line", open=True); assert "astrid-mark" not in surfaces(); time.sleep(.2); picture("13-line-over"); key("esc"); becomes("and it goes", open=False); wait("the mark is there again", lambda: "astrid-mark" in surfaces())
     listens("-d"); wait("nobody listens any more", lambda: "astrid-mark" not in surfaces() and "astrid-line" not in surfaces(), 12); listens(); becomes("once more", say="Microphone on (Voice chat)"); time.sleep(.2); picture("10-microphone"); do("FullscreenWindow", id=ids["Plan"]); rest(); assert "astrid-mark" in surfaces(), "also where the Line says it all the time"; time.sleep(.3); picture("10-near"); done("over a fullscreen program: the sentence for 4 s, then a mark of its own size as long as somebody listens")
+
+def islands():
+    # ---- the islands: with the mouse, and with the keys alone
+    ids = windows(); do("FocusWindow", id=ids["Plan"]); rest(); quiet(); did = lambda n: open(f"{T}/{n}").read() if os.path.exists(f"{T}/{n}") else ""; at = lambda x, y: grab()[(round(y * 1.5) * 2560 + round(x * 1.5)) * 3:][:3]
+    key("super", "a"); becomes("the quick actions", island="right"); time.sleep(.5); picture("16-quick"); dark = at(1200, 240); click(1280, 202); wait("the other theme", lambda: did("config/astrid/theme") == "light\n"); wait(lambda: f"at once: {at(1200, 240)}", lambda: min(at(1200, 240)) > 200 > 60 > max(dark)); picture("16-light"); assert state()["island"] == "right", "it stays open"
+    click(1152, 272); becomes("awake for an hour", awake=1); wait("the engine is told", lambda: "astrid-awake" in surfaces()); click(1068, 272); becomes("and no more", awake=0); wait("nor is the engine", lambda: "astrid-awake" not in surfaces())
+    key("tab"); key("tab"); key("tab"); key("left"); wait("the keys do the same", lambda: did("config/astrid/theme") == "dark\n"); key("esc"); becomes("Escape", island=""); wait("the keys are the program's again", lambda: focused() == "Plan")
+    say("say The tide turned"); becomes("a card", cards=["The tide turned"]); time.sleep(.4); picture("16-card"); click(1030, 77); becomes("put away", cards=[], say="")
+    key("super", "shift", "a"); becomes("the middle one", island="middle"); time.sleep(.3); picture("16-middle"); key("super", "a"); becomes("one at a time", island="right"); key("super", "a"); becomes("the same key closes it", island=""); key("super", "a"); becomes("again", island="right"); key("super", " "); becomes("the Line has the keys", open=True, island=""); key("esc")
+    # the camera and the microphone. Nothing real is opened or switched: who uses them comes from a file here, and so do the words for root
+    there(eye="on", camera=["firefox"]); becomes("who looks", say="Camera on (Firefox)"); time.sleep(.5); picture("16-camera"); key("super", "a"); time.sleep(.5); picture("16-quick-camera")
+    click(1052, 120); wait("off, by root", lambda: did("os-sys") == "camera off\n"); there(eye="off"); becomes("nobody looks", say=""); time.sleep(.4); picture("16-camera-off"); click(1052, 120); wait("on again is a question for root", lambda: did("os-sys") == "camera off\ncamera on\n"); there(eye="on")
+    sounds = lambda: {n["info"]["props"].get("node.name"): [p.get("mute") for p in n["info"].get("params", {}).get("Props", []) if "mute" in p] for n in json.loads(subprocess.run(["pw-dump"], env=env, capture_output=True, text=True).stdout) if n.get("type") == "PipeWire:Interface:Node"}; muted = lambda: sounds().get("test-mic") == [True]; assert not muted(); click(1222, 120); time.sleep(.5); picture("16-mute"); wait(lambda: f"nobody hears anything: {sounds()}", muted); click(1222, 120); wait("and again", lambda: not muted()); key("esc")
+    say("card camera"); becomes("the card", open=True, card="camera"); wait("what it can change", lambda: "-l" in did("v4l2")); time.sleep(.4); picture("16-card-camera"); key("down"); key("down"); key("right"); wait(lambda: f"brighter: {did('v4l2')}", lambda: "-c brightness=" in did("v4l2")); key("up"); key("enter"); wait("a mirror", lambda: "av://v4l2:/dev/video" in did("mpv")); say("close"); there()
+    click(400, 28); becomes("the windows", island="left"); time.sleep(.4); picture("16-left"); key("esc"); becomes("closed", island=""); assert focused() == "Plan"; done("the islands: theme, staying awake, cards that go, one open at a time, all with the keys too")
 
 try:
     start("pipewire", "-c", T + "/sound.conf"); wait("the sound system", lambda: os.path.exists(R + "/pipewire-0")); time.sleep(.5)
     start("quickshell", "--no-color", "-p", T + "/shell"); wait("the Line", lambda: os.path.exists(R + "/astrid/line.sock"), 15); stop = time.monotonic() + 1.5
     while time.monotonic() < stop: assert "Volume" not in (s := state()["say"]), ("nobody has changed the volume", s); time.sleep(.03)
-    subprocess.run(["pw-cli", "s", "test-sink", "Props", "{ channelVolumes: [ 0.064, 0.064 ] }"], env=env, stdout=subprocess.DEVNULL, check=True); becomes("now somebody has", say="Volume 40%"); done("the volume shows when it changes, not when the shell starts"); day()
+    subprocess.run(["pw-cli", "s", "test-sink", "Props", "{ channelVolumes: [ 0.064, 0.064 ] }"], env=env, stdout=subprocess.DEVNULL, check=True); becomes("now somebody has", say="Volume 40%"); done("the volume shows when it changes, not when the shell starts")
+    [opens(n, a) for n, a in (("Plan", "org.gnome.TextEditor"), ("Notes", "foot"), ("Pictures", "org.gnome.Nautilus"))] if PART == "islands" else day(); PART == "rest" or islands()
     bad = [l for l in open(T + "/log") if any(w in l for w in ("TypeError", "ReferenceError", "Binding loop", "is not a type"))]; assert not bad, bad; print("The shell and the field work together")
 except BaseException:
     print("\n".join(l for l in open(T + "/log", errors="replace").read().splitlines() if "PeerClosed" not in l)[-2500:], file=sys.stderr); raise

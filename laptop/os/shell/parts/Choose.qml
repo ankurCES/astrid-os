@@ -10,7 +10,7 @@ Part {
     Accessible.role: Accessible.ComboBox; Accessible.name: label + ", " + (d.value ?? instead)
     function pick(i) { if (dead || i < 0 || i >= options.length) return; if (i !== at) card.set(name, options[i]); card.acts(name) }
     Keys.onLeftPressed: pick(at - 1); Keys.onRightPressed: pick(at + 1)
-    Rectangle { visible: p.activeFocus; x: -12; width: p.width + 24; height: p.height; color: Tokens.raise }
+    Rectangle { visible: p.activeFocus; x: -12; width: p.width + 24; height: p.height; radius: Tokens.row; color: Tokens.raise }
     Part.Say { id: name_; height: 42; verticalAlignment: Text.AlignVCenter; text: p.label; font.pixelSize: 15; Accessible.ignored: true }
     Flow {
         id: all
@@ -22,7 +22,7 @@ Part {
                 required property int index; readonly property bool on: index === p.at
                 height: p.wraps ? 32 : 42; verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, all.width); elide: Text.ElideRight
                 text: p.options[index] ?? ""; textFormat: Text.PlainText; color: on || over.containsMouse ? Tokens.ink : Tokens.soft; font: met.font
-                Rectangle { visible: parent.on; y: parent.height / 2 + 13; width: parent.width; height: 2; color: Tokens.gold }
+                Rectangle { visible: parent.on; z: -1; anchors.centerIn: parent; width: parent.width + 20; height: 28; radius: 8; color: p.activeFocus ? Tokens.edge : Tokens.raise; border { width: p.activeFocus ? 2 : 0; color: Tokens.gold } }
                 Accessible.role: Accessible.RadioButton; Accessible.name: text; Accessible.checked: on; Accessible.onPressAction: p.pick(index)
                 MouseArea { id: over; anchors { fill: parent; margins: -8 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPressed: { p.forceActiveFocus(); p.pick(parent.index) } }
             }

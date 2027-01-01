@@ -44,7 +44,7 @@ for c in os-sys desk blend on-nvidia piece sheet web world; do [ ! -e os/bin/$c 
 install -Dm644 -t /usr/local/share/applications os/applications/*.desktop  # where they win over Arch's: Firefox starts through ours, and foot is called Terminal
 # What belongs to the programs of others. A part that is not there yet is left out
 part() { [ ! -e "$1" ] || install -Dm644 -t "$2" "$1"; }
-part os/web/astrid_web.json /usr/lib/mozilla/native-messaging-hosts; part os/sheets/astrid.theme /usr/share/org.kde.syntax-highlighting/themes
+part os/web/astrid_web.json /usr/lib/mozilla/native-messaging-hosts; for f in astrid astrid-day; do part os/sheets/$f.theme /usr/share/org.kde.syntax-highlighting/themes; done
 [ ! -d os/web/extension ] || { x=/usr/lib/firefox/browser/extensions; mkdir -p $x; (cd os/web/extension; python3 -m zipfile -c "$new/web.xpi" *); install -m644 "$new/web.xpi" $x/web@astrid.xpi.new; mv $x/web@astrid.xpi.new $x/web@astrid.xpi; }
 [ ! -s ggml-base.en-q5_1.bin ] || install -Dm644 -t /usr/share/astrid/ears ggml-base.en-q5_1.bin os/ears/LICENSE
 install -Dm644 -t /usr/share/fonts/astrid fonts/*.ttf; fc-cache -sf  # all anew: in the image every folder has the same time, so a list made before the last fonts came looks right for ever
@@ -59,7 +59,7 @@ grep -q pam_gnome_keyring /etc/pam.d/passwd || echo 'password	optional	pam_gnome
 
 # this laptop's own power modes: Linux knows them only when told
 grep -qx 'Predator PHN16S-71' /sys/class/dmi/id/product_name 2>/dev/null && echo 'options acer_wmi predator_v4=1' > /etc/modprobe.d/astrid-acer.conf
-rm -f /etc/modprobe.d/astrid-nvidia.conf  # the driver's own settings are right
+rm -f /etc/modprobe.d/astrid-nvidia.conf /etc/udev/rules.d/80-astrid-wired.rules  # the driver's own settings are right, and the rule did not keep the wired port through a sleep
 [ ! -e /proc/driver/nvidia/version ] || systemctl enable -q nvidia-powerd
 
 if [ -d core ]; then
@@ -76,11 +76,17 @@ if [ -n "$U" ]; then
   f=$H/.config/niri/config.kdl; ! head -1 "$f" 2>/dev/null | grep -q '^// The base only' || rm "$f"  # the settings are in /etc/niri now
   install -d -o "$U" -g "$U" "$H/Astrid"; [ -e "$H/Astrid/AGENTS.md" ] && ! grep -q 'astrid-os: replaced by updates' "$H/Astrid/AGENTS.md" || { ln -sfn /usr/share/astrid/skills/AGENTS.md "$H/Astrid/AGENTS.md"; chown -h "$U:$U" "$H/Astrid/AGENTS.md"; }
 fi
-# Our look in the programs of others, where the person has nothing of their own, and Flatpaks may read it. Copies, as a Flatpak does not see our /usr
+# Our look in the programs of others. Two themes, so that a change of the name recolors those that run: GTK 3 reads Astrid*.css, and GTK 4 without libadwaita takes the shapes of GTK 3 too, where it asks for gtk-dark.css or for gtk.css
 if [ -e os/look/gtk-3.css ]; then
-  for n in 3 4; do install -Dm644 os/look/gtk-$n.css /etc/skel/.config/gtk-$n.0/gtk.css; done; f=/etc/skel/.local/share/flatpak/overrides; mkdir -p $f; printf '[Context]\nfilesystems=xdg-config/gtk-3.0/gtk.css:ro;xdg-config/gtk-4.0/gtk.css:ro;\n' > $f/global
-  [ -z "$U" ] || runuser -u "$U" -- sh -c 'cd /etc/skel; for f in .config/gtk-3.0/gtk.css .config/gtk-4.0/gtk.css .local/share/flatpak/overrides/global; do
-    [ ! -e "$0/$f" ] && [ ! -L "$0/$f" ] || head -1 "$0/$f" 2>/dev/null | grep -q "An update replaces this file" || continue; install -Dm644 "$f" "$0/$f"; done' "$H"
+  for w in light dark; do t=Astrid; [ $w = light ] || t=Astrid-dark; d=/usr/share/themes/$t; install -Dm644 os/look/$t.css $d/gtk-3.0/gtk.css; mkdir -p $d/gtk-4.0
+    printf '@import url("%s");\n' resource:///org/gtk/libgtk/theme/Default/Default-$w.css file:///usr/share/astrid/look/gtk-3.css > $d/gtk-4.0/gtk.css; ln -sf gtk.css $d/gtk-4.0/gtk-dark.css; done
+  ln -sfn Astrid-dark /usr/share/themes/Astrid-now  # for programs on X11, until somebody chooses: etc/gtk-3.0/settings.ini
+  # The shapes, and the colors of GTK 4, where the person has nothing of their own. Copies, as a Flatpak does not see our /usr: it may read the two, and has the themes laid into it from "extension"
+  ( cd /etc/skel; e=.local/share/flatpak/extension/org.gtk.Gtk3theme; l='.config/gtk-3.0/gtk.css .config/gtk-4.0/gtk.css .local/share/flatpak/overrides/global'
+    for n in 3 4; do install -Dm644 /usr/share/astrid/look/gtk-$n.css .config/gtk-$n.0/gtk.css; done; for t in Astrid Astrid-dark; do f=$e.$t/$(uname -m)/3.22/gtk.css; install -Dm644 /usr/share/astrid/look/$t.css $f; l+=" $f"; done
+    install -Dm644 /dev/stdin .local/share/flatpak/overrides/global <<< $'[Context]\nfilesystems=xdg-config/gtk-3.0/gtk.css:ro;xdg-config/gtk-4.0/gtk.css:ro;'
+    [ -z "$U" ] || runuser -u "$U" -- sh -c 'for f in '"$l"'; do
+      [ ! -e "$0/$f" ] && [ ! -L "$0/$f" ] || head -1 "$0/$f" 2>/dev/null | grep -q "An update replaces this file" || continue; install -Dm644 "$f" "$0/$f"; done' "$H" )
 fi
 install -Dm755 os/root/off /usr/lib/systemd/system-shutdown/astrid
 # What a start needs beyond one state is in the menu's entries, which are in no state, so it holds for each state one goes back to. New systems have it from astrid-install
@@ -97,7 +103,7 @@ fi
 # What has to wait from the start says so in [Install]. A unit that is empty, or whose program has not come yet, is left out. astrid-root is not looked for: without it nothing can be repaired
 m=(); for u in os/units/system/astrid-[!r]*; do p=$(grep -ohm1 '/usr/\(lib\|share\)/astrid/[^ ]*' "${u%.*}.service" 2>/dev/null) && [ -e "$p" ] && grep -q '^\[Install\]' "$u" && m+=("${u##*/}"); done
 systemctl enable -q astrid-root.socket astrid-flathub astrid-sleep "${m[@]}"; systemctl --global enable -q astrid-shell astrid-lock astrid-idle astrid-flares astrid-guest.path; [ ! -x /opt/astrid/core/bin/astrid ] || systemctl --global enable -q astrid
-if live; then systemd-tmpfiles --create /etc/tmpfiles.d/astrid.conf; systemctl daemon-reload; udevadm control --reload; systemctl reload dbus  # its rule for the world counts only once that user is there
+if live; then systemd-tmpfiles --create /etc/tmpfiles.d/astrid.conf; systemctl daemon-reload; udevadm control --reload; systemctl reload systemd-logind dbus  # its rule for the world counts only once that user is there
   systemctl start astrid-root.socket "${m[@]}"; systemctl try-restart astrid-root.socket "${m[@]}" "${m[@]/%.*/.service}"  # in one step, or the mail would be away twice
   systemctl reload polkit 2>/dev/null || systemctl try-restart polkit
   systemctl reload 'user@*.service' || true; systemctl start --no-block astrid-flathub; fi  # the person's own service manager outlives signing out while anything of theirs stays connected, and would not know the new units

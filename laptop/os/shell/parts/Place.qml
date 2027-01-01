@@ -14,7 +14,6 @@ FocusScope {
     Hex { x: 28; y: says.y + says.height + 24; visible: !p.rest && p.card.place !== ""; text: "Start"; focus: true; onPressed: if (p.card.armed) p.card.view.send({ do: "start", name: p.card.name }) }
     Rectangle {
         anchors.bottom: parent.bottom; width: parent.width; height: p.rest ? 48 : 24; color: Tokens.ground
-        Rectangle { width: parent.width; height: 1; color: Tokens.edge }
-        Say { anchors.verticalCenter: parent.verticalCenter; text: "Box. No network, no files"; font.pixelSize: p.rest ? 24 : 13 }
+        Say { anchors.verticalCenter: parent.verticalCenter; text: "Box. No network, no files"; font { family: Tokens.mono; pixelSize: p.rest ? 22 : 12 } }
     }
 }

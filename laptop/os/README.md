@@ -29,7 +29,7 @@ How the parts fit together. The [plan](../PLAN.md) says why, [the concept](../co
 | `mail/` | `/usr/share/astrid/mail` | the user `astrid-mail`, `astrid-mail.service`: the only one that knows the password of a mailbox. `mail/send` is what root starts after Super+Y |
 | `world/` | `/usr/share/astrid/world` | the user `astrid-world`: where the person's own devices were and what they heard. `shell/world-view.qml` draws it, `astrid-world-view.service` |
 | `web/` | `/usr/share/astrid/web` | our part of Firefox: the extension, and `host.py`, which Firefox starts as the person. `bin/web` speaks with it |
-| `look/` | `/usr/share/astrid/look` | style files that give other programs our ground, gold and corners |
+| `look/` | `/usr/share/astrid/look` | the day colors of the engine, and style files that give GTK and Qt programs our colors by day and by night. `bin/theme light\|dark` switches everything |
 | `ears/`, `../out/ggml-base.en-q5_1.bin` | `/usr/share/astrid/ears` | what `bin/ears` hears with, and its licence. The rest of the folder tries `bin/ears` and `shell/Ears.qml` with recorded sentences and no microphone |
 | `box/` | `/usr/share/astrid/box` | the person, one process tree for each piece with a page of its own, started by `bin/box`: no network, no files, its own limits. `box/hostile/` holds what tries to get out, `pieces/check-box` runs it |
 | `blender/` | `/usr/share/astrid/blender` | inside each open Blender; `blend` speaks with it |
@@ -200,4 +200,12 @@ Measured with made-up data on this laptop (the store with 150,000 lines), the la
 
 ## Look
 
-Tokens, sizes and times come from `shell/Tokens.qml` and the concept. No rounded corners, no shadow, no blur, no icons in rows, no popups: what needs you is one sentence in the Line. Text from anywhere else is always `Text.PlainText`. Nothing moves while nothing happens: no endless animation, no polling faster than a minute (only `uses` reads a few small kernel files each second), clocks tick by the minute. US units, 12-hour clock. Plain words: "Not connected", never an error code alone.
+Colors, sizes and times come from `shell/Tokens.qml`, for the day and for the night. The word for it stands in `~/.config/astrid/theme`; `bin/theme light|dark|toggle` writes it and tells every program. Two typefaces: Schibsted Grotesk for sentences, JetBrains Mono for figures, names and keys. Each quick action has a color of its own, as in code, and wears it only while it is on.
+
+**Islands** (`shell/Islands.qml`) float above the window in the middle and grow into a panel: left the window in front and the others, in the middle the time, what goes on, music and messages, right the quick actions (Super+A): Wi-Fi, Bluetooth, camera, microphone, theme, staying awake, performance, volume, light, battery. What comes shows as a card below the middle one, goes by itself after six seconds, and waits behind the bell until you put it away. Over a fullscreen program only what must be seen appears. One panel is open at a time, and each can be used with Tab, the arrows, Enter and Escape alone.
+
+**The camera** is off for every program when the island says so (`root/camera`): the kernel lets go of it, also after a restart and for one that is plugged in later. Off needs no question. On needs Super+Y, or a program could do it. The microphone is muted in PipeWire, which a program of yours could undo.
+
+**Who follows the theme.** At once: the shell, our own windows, the window engine (`look/day.kdl`, through a link in `~/.config/astrid`), the terminal, GTK 3 and 4, Qt 6, Firefox and the pages in it. mpv when it is looked at next. Programs on X11 when they start again, as they know no other way. The screen where you sign in reads `/var/lib/astrid/theme`. The numbers of the night stand in `etc/niri/config.kdl` and `etc/xdg/foot/foot.ini`, and the same colors once more in `look/`; `check-theme` finds any that differ from `shell/Tokens.qml`, and text that is too weak to read.
+
+Shadows only below what floats. Text from anywhere else is always `Text.PlainText`. Nothing moves while nothing happens: no endless animation, no polling faster than a minute (only `uses` reads a few small kernel files each second), clocks tick by the minute. US units, 12-hour clock. Plain words: "Not connected", never an error code alone.

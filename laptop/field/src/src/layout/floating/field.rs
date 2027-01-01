@@ -8,6 +8,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
+use niri_config::CornerRadius;
 use niri_ipc::field::{Home, Side};
 use smithay::backend::renderer::element::utils::{
     CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement,
@@ -17,10 +18,12 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::Color32F;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
 
+use self::ring::{Ring, Style};
 use super::{FloatingSpace, FloatingSpaceRenderElement};
 use crate::animation::{Animation, Clock};
 use crate::layout::closing_window::{ClosingWindow, ClosingWindowRenderElement};
 use crate::layout::field::{next_home, pair_side, Near, Place, Slot};
+use crate::layout::focus_ring::FocusRingRenderElement;
 use crate::layout::tile::{Tile, TileRenderElement};
 use crate::layout::{HitType, LayoutElement};
 use crate::niri_render_elements;
@@ -35,6 +38,7 @@ use crate::utils::transaction::TransactionBlocker;
 pub mod drag;
 mod hand;
 mod picture;
+pub(in crate::layout) mod ring;
 mod steps;
 
 /// After a swap a click on the two things does nothing for so long, or a double click on a thing at
@@ -47,14 +51,12 @@ const READ_AFTER: Duration = Duration::from_millis(400);
 /// Lines of things that are seen smaller than this are left out.
 const LINES_FROM: f64 = 0.25;
 
-pub(in crate::layout) const GOLD: Color32F = Color32F::new(0.847, 0.71, 0.416, 1.);
-pub(in crate::layout) const LINE: Color32F = Color32F::new(0.149, 0.149, 0.184, 1.);
 /// How much darker things at rest are, and one that is about to be closed.
 const SHADE: f64 = 0.12;
 const SHADE_CLOSING: f64 = 0.6;
 
-/// The two corners that mark the thing with the keyboard: length, thickness, distance.
-const CORNER: (f64, f64, f64) = (22., 2., 7.);
+/// How thick the line is around the thing with the keyboard, if another one is beside it.
+const KEYS: f64 = 2.;
 /// The line above a new thing at rest, and one that calls: thickness, distance.
 const NEW: (f64, f64) = (2., 3.);
 
@@ -84,7 +86,9 @@ pub struct State<I> {
     drag: Option<drag::Drag<I>>,
     looks: Vec<Look<I>>,
     closing: Vec<Closing>,
-    corners: [Id; 4],
+    keys_ring: Ring,
+    /// The line around this Flare from afar.
+    rim: Ring,
     hand: hand::Frame<I>,
 }
 
@@ -104,7 +108,8 @@ impl<I> Default for State<I> {
             drag: None,
             looks: vec![],
             closing: vec![],
-            corners: ids(),
+            keys_ring: Ring::default(),
+            rim: Ring::default(),
             hand: hand::Frame::default(),
         }
     }
@@ -136,9 +141,9 @@ struct Look<I> {
     new: bool,
     /// It gets darker while the button that closes it is held.
     closing: Option<Animation>,
-    shade: Id,
-    lines: [Id; 4],
-    outline: [Id; 4],
+    shade: Ring,
+    line: Ring,
+    outline: Ring,
     mark: Id,
     picture: picture::Picture,
 }
@@ -191,9 +196,9 @@ impl<I> Look<I> {
             shared: false,
             new: false,
             closing: None,
-            shade: Id::new(),
-            lines: ids(),
-            outline: ids(),
+            shade: Ring::default(),
+            line: Ring::default(),
+            outline: Ring::default(),
             mark: Id::new(),
             picture: Default::default(),
         }
@@ -897,15 +902,26 @@ impl<W: LayoutElement> FloatingSpace<W> {
         has_keys: bool,
         push: &mut dyn FnMut(FloatingSpaceRenderElement<R>),
     ) -> bool {
-        let Some(field) = &self.field else {
+        let (Some(field), Some(colors)) = (&self.field, &self.options.layout.field) else {
             return false;
         };
         let scale = self.scale;
         let px = 1. / scale;
+        let style = |width, round, color| Style {
+            width,
+            round,
+            color,
+            alpha: 1.,
+        };
+        let ring = |ctx: &mut RenderCtx<R>, ring: &Ring, rect, style, push: Push<R>| {
+            ring.render(ctx.renderer, rect, style, scale, &mut |elem| {
+                push(FieldRenderElement::from(elem).into())
+            });
+        };
 
         // Nothing can hide where she works.
-        for (id, line, color) in self.hand_lines() {
-            push(solid(id, line, color).into());
+        if let Some((rect, style)) = self.hand_frame() {
+            ring(ctx, &field.hand.ring, rect, style, push);
         }
         for Closing { window, place, cut } in field.closing.iter().rev() {
             let elem = window.render(ctx.as_gles(), view_rect, Scale::from(scale));
@@ -927,36 +943,36 @@ impl<W: LayoutElement> FloatingSpace<W> {
             }
             // The hand draws it. Its place stays marked.
             if self.in_hand(id).is_some() {
-                for (id, line) in look.lines.iter().zip(frame(goal.place.rect, px)) {
-                    push(solid(id, line, LINE).into());
-                }
+                let style = style(px, round(tile, goal.place.zoom), colors.line);
+                ring(ctx, &look.line, goal.place.rect, style, push);
                 continue;
             }
             let size = tile.animated_tile_size();
             let place = look.drawn(&goal, size);
             let Place { rect, zoom } = place;
 
-            if has_keys && field.keys.as_ref() == Some(id) && field.full.is_none() {
-                for (id, rect) in field.corners.iter().zip(corners(rect)) {
-                    push(solid(id, rect, GOLD).into());
-                }
+            let round = round(tile, zoom);
+
+            // Alone in the middle it is clear where the keys go.
+            let is_pair = field.middle.len() > 1 && field.full.is_none();
+            if has_keys && is_pair && field.keys.as_ref() == Some(id) {
+                let style = style(KEYS, round.expanded_by(KEYS as f32), colors.soft);
+                ring(ctx, &field.keys_ring, grow(rect, KEYS), style, push);
             }
             if look.new || tile.window().is_urgent() {
                 let (width, away) = NEW;
-                let loc = rect.loc - Point::from((0., away + width));
-                let line = Rectangle::new(loc, Size::from((rect.size.w, width)));
-                push(solid(&look.mark, line, GOLD).into());
+                let round = f64::from(round.top_left);
+                let loc = rect.loc + Point::from((round, -away - width));
+                let line = Rectangle::new(loc, Size::from((rect.size.w - 2. * round, width)));
+                push(solid(&look.mark, line, colors.gold.into()).into());
             }
             // From afar the lines are as thin as from near.
             let px = px / xray_pos.zoom;
             if zoom * xray_pos.zoom >= LINES_FROM {
                 // Nothing covers what is in the middle, not even its outermost pixels.
-                let grow = if goal.rest { 0. } else { px };
-                let loc = rect.loc - Point::from((grow, grow));
-                let size = rect.size + Size::from((2. * grow, 2. * grow));
-                for (id, line) in look.lines.iter().zip(frame(Rectangle::new(loc, size), px)) {
-                    push(solid(id, line, LINE).into());
-                }
+                let by = if goal.rest { 0. } else { px };
+                let style = style(px, round.expanded_by(by as f32), colors.line);
+                ring(ctx, &look.line, grow(rect, by), style, push);
             }
 
             let rest = match &look.glide {
@@ -966,8 +982,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
             let closing = look.closing.as_ref().map_or(0., Animation::value);
             let shade = SHADE * rest + (SHADE_CLOSING - SHADE * rest) * closing;
             if shade > 0. {
-                let color = Color32F::new(0., 0., 0., shade as f32);
-                push(solid(&look.shade, rect, color).into());
+                let style = style(0., round, colors.shade * shade as f32);
+                ring(ctx, &look.shade, rect, style, push);
             }
 
             let pos = xray_pos.offset(rect.loc);
@@ -998,9 +1014,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
             let Some(home) = look.goal.and_then(|goal| goal.home) else {
                 continue;
             };
-            for (id, line) in look.outline.iter().zip(frame(home, px)) {
-                push(solid(id, line, LINE).into());
-            }
+            let style = style(px, self.round_at(&look.id, home.size.w), colors.line);
+            ring(ctx, &look.outline, home, style, push);
         }
         true
     }
@@ -1010,6 +1025,19 @@ impl<W: LayoutElement> FloatingSpace<W> {
     pub fn is_seen(&self, id: &W::Id) -> bool {
         let field = self.field.as_ref();
         field.is_some_and(|field| !field.is_unseen(id))
+    }
+
+    /// The radius of the corners of a window that is drawn so wide.
+    pub(in crate::layout) fn round_at(&self, id: &W::Id, width: f64) -> CornerRadius {
+        let tile = self.tiles.iter().find(|tile| tile.window().id() == id);
+        tile.map_or_else(Default::default, |tile| {
+            round(tile, width / tile.tile_size().w)
+        })
+    }
+
+    /// The line around this Flare from afar.
+    pub(in crate::layout) fn rim(&self) -> Option<&Ring> {
+        self.field.as_ref().map(|field| &field.rim)
     }
 
     /// Where a window is drawn at this moment.
@@ -1029,9 +1057,12 @@ niri_render_elements! {
     FieldRenderElement<R> => {
         Small = RelocateRenderElement<RescaleRenderElement<CropRenderElement<SmallRenderElement<R>>>>,
         Solid = SolidColorRenderElement,
+        Ring = FocusRingRenderElement,
         Picture = PrimaryGpuTextureRenderElement,
     }
 }
+
+type Push<'a, R> = &'a mut dyn FnMut(FloatingSpaceRenderElement<R>);
 
 niri_render_elements! {
     SmallRenderElement<R> => {
@@ -1071,37 +1102,14 @@ fn solid<R: NiriRenderer>(
     SolidColorRenderElement::new(id.clone(), rect, commit, color, Kind::Unspecified).into()
 }
 
-fn ids() -> [Id; 4] {
-    std::array::from_fn(|_| Id::new())
+/// The radius of its corners when it is drawn so much smaller.
+fn round(tile: &Tile<impl LayoutElement>, zoom: f64) -> CornerRadius {
+    tile.window().geometry_corner_radius().scaled_by(zoom as f32)
 }
 
-/// The four lines along the inside of a rectangle.
-pub(in crate::layout) fn frame(
-    rect: Rectangle<f64, Logical>,
-    width: f64,
-) -> [Rectangle<f64, Logical>; 4] {
-    let Rectangle { loc, size } = rect;
-    let line = |x, y, w, h| Rectangle::new(loc + Point::from((x, y)), Size::from((w, h)));
-    [
-        line(0., 0., size.w, width),
-        line(0., size.h - width, size.w, width),
-        line(0., 0., width, size.h),
-        line(size.w - width, 0., width, size.h),
-    ]
-}
-
-/// The two corners around a rectangle, at the upper left and the lower right.
-fn corners(rect: Rectangle<f64, Logical>) -> [Rectangle<f64, Logical>; 4] {
-    let (length, width, away) = CORNER;
-    let Rectangle { loc, size } = rect;
-    let line = |x, y, w, h| Rectangle::new(loc + Point::from((x, y)), Size::from((w, h)));
-    let (right, bottom) = (size.w + away, size.h + away);
-    [
-        line(-away, -away, length, width),
-        line(-away, -away, width, length),
-        line(right - length, bottom - width, length, width),
-        line(right - width, bottom - length, width, length),
-    ]
+pub(in crate::layout) fn grow(rect: Rectangle<f64, Logical>, by: f64) -> Rectangle<f64, Logical> {
+    let loc = rect.loc - Point::from((by, by));
+    Rectangle::new(loc, rect.size + Size::from((2. * by, 2. * by)))
 }
 
 /// What to ask a program for, so that its tile gets this size.

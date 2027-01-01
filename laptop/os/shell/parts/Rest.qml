@@ -24,7 +24,7 @@ Item {
                 Component.onCompleted: r.card.enter(s); Component.onDestruction: r.card?.leave(s)
                 readonly property string instead: d.instead || (d.wait ? "–" : "")
                 readonly property string brief: instead.split(":")[0]       // why there is no reading stands in the middle, here is no room for it
-                readonly property bool old: !!d.old; readonly property color ink: old || d.wait ? Tokens.faint : Tokens.ink; readonly property color gold: old ? Tokens.faint : Tokens.gold
+                readonly property bool old: !!d.old; readonly property color ink: old || d.wait ? Tokens.soft : Tokens.ink; readonly property color gold: old ? Tokens.faint : Tokens.gold
                 readonly property bool figure: first && !d.instead && /^(Stat|Time|Timer|Hours|Progress|Trend)$/.test(d.part)
                 readonly property string value: instead || ([d.figure, d.unit].filter(Boolean).join(" ") + (d.of && !first ? " of " + d.of : "")) || d.words || String(d.value ?? "")
                 // What has rows shows them as rows; as the first part as many as there is room for
@@ -42,7 +42,7 @@ Item {
                     Say { visible: s.first && text !== ""; width: parent.width; bottomPadding: s.rows && !s.figure ? 8 : 0; text: s.label }
                     Figure { visible: s.figure; width: parent.width; size: 104; text: s.d.wait ? "–" : s.d.figure ?? ""; unit: s.d.unit ?? ""; color: s.ink; soft: s.old ? Tokens.faint : Tokens.soft }
                     Say { visible: s.first && !s.figure && s.rows === null && s.line === null && s.d.part !== "Lines" && s.d.part !== "Picture"; width: parent.width; topPadding: 6; bottomPadding: 10; text: s.value; wrapMode: Text.Wrap; maximumLineCount: 3; color: s.instead ? Tokens.soft : s.d.part === "State" && !s.d.on ? Tokens.rose : s.ink; font { pixelSize: s.instead ? 30 : s.d.part === "State" ? 60 : 40; letterSpacing: -0.6 } }
-                    Rectangle { visible: s.first && s.d.share !== undefined && !s.instead; width: parent.width; height: 7; color: Tokens.raise; Rectangle { width: parent.width * Math.max(0, Math.min(1, s.d.share ?? 0)); height: 7; color: s.gold } }
+                    Rectangle { visible: s.first && s.d.share !== undefined && !s.instead; width: parent.width; height: 9; radius: 4.5; color: Tokens.edge; Rectangle { width: parent.width * Math.max(0, Math.min(1, s.d.share ?? 0)); height: 9; radius: 4.5; color: s.gold } }
                     Say { visible: s.first && s.d.part === "Timer" && text !== ""; width: parent.width; topPadding: 16; text: s.d.words ?? "" }
                     // all others
                     Item {

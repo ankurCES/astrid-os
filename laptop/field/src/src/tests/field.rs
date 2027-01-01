@@ -1031,8 +1031,8 @@ fn egl_the_picture_is_right() {
         }
     };
 
-    // The middle as it is, what rests 12% darker, a gold corner at the one with the keys, a gold
-    // line on the two that were not used yet.
+    // The middle as it is with a thin line around it, what rests 12% darker, a gold line on the two
+    // that were not used yet.
     let at = look(&mut f, "one.ppm");
     assert_eq!(at(960, 540), [0x40, 0x60, 0x80]);
     let rests = centre(&mut f, &wins[1]);
@@ -1043,7 +1043,7 @@ fn egl_the_picture_is_right() {
     );
     let gold = [216, 181, 106];
     let rect = thing(&mut f, &wins[0]).rect;
-    assert_eq!(at(rect.x as usize - 7, rect.y as usize - 7), gold);
+    assert_eq!(at(rect.x as usize - 1, 540), [38, 38, 47]);
     let rect = thing(&mut f, &wins[1]).rect;
     let top = rect.y.round() as usize;
     // Above it, over its whole width.

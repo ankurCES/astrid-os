@@ -127,7 +127,7 @@ class Piece:
     """One of them. n is its number: what was typed, its yeses and its timers hang on that, never on the name."""
     KEPT = {'why': '', 'at': 0, 'gone': False, 'here': False, 'sha': '', 'mt': 0, 'bad': '', 'turn': '', 'own': ''}        # in index.json, beside n and name. here: made on this computer. bad: the text that the view could not draw. mt: when its file was written last. own: the marks of the programs that Astrid wrote into it
     def __init__(p, n, name, **k):
-        p.n, p.name = n, name; p.__dict__ |= p.KEPT | k; p.text = None; p.values, p.chosen, p.said, p.born, p.kept = {}, [], [], time.time(), ''; p.old = p.again = None; p.wait, p.auto, p.gives, p.foot, p.wrote = '', False, {}, '', 0        # of a box: the one that is still leaving, and whether another one follows it; what stands in its place while none is there, and whether it comes when it is called; what the view gave it last; when she wrote its page
+        p.n, p.name = n, name; p.__dict__ |= p.KEPT | k; p.text = None; p.values, p.chosen, p.said, p.born, p.kept = {}, [], [], time.time(), ''; p.old = p.again = None; p.wait, p.auto, p.gives, p.foot, p.light, p.wrote = '', False, {}, '', False, 0        # of a box: the one that is still leaving, and whether another one follows it; what stands in its place while none is there, and whether it comes when it is called; what the view gave it last; when she wrote its page
         p.names_had, p.over = set(), []; p.open = p.there = p.typed = p.shut = False; p.how, p.reads, p.alerts, p.draft = 'away', [], [], None; p.given, p.names, p.mute, p.nos, p.faults, p.box, p.cut, p.told, p.loud, p.shows = {}, {}, {}, set(), [], None, False, 0, [], ''
     @property
     def path(p): return f'{PIECES}/{p.name}.piece'
@@ -603,6 +603,7 @@ class Keeper:
         p = k.named(m.get('name'))
         if type(m.get('values')) is dict: p.gives = m['values']
         if type(m.get('foot')) is str: p.foot = m['foot'][:300]
+        if type(m.get('light')) is bool: p.light = m['light']
         if p.box: p.box.given(); type(m.get('back')) is dict and p.box.say({'back': m['back']})
 
     # ---- reading. What nobody sees is not read, and what two see is read once
@@ -970,7 +971,7 @@ class Box:
     """One page in its own process. It says only which button was pressed; what that does stands in the piece, and the view and this file judge it like any other press."""
     MOST = 1 << 30        # bytes of the graphics chip. The scope of the box counts only its other memory
     def __init__(b, k, p, called):
-        b.k, b.p, b.buf, b.picture, b.parts, b.sent, b.over, b.gave, b.foot, b.wrong, b.loose, b.odd, b.came = k, p, bytearray(), b'', bytearray(), None, False, {}, '', [], False, {}, collections.Counter(); b.how, b.since, b.cold, b.freezes, b.slows, b.closed, b.ends = '', time.monotonic(), False, None, None, False, None; b.short = killed(APPS)
+        b.k, b.p, b.buf, b.picture, b.parts, b.sent, b.over, b.gave, b.foot, b.light, b.wrong, b.loose, b.odd, b.came = k, p, bytearray(), b'', bytearray(), None, False, {}, '', False, [], False, {}, collections.Counter(); b.how, b.since, b.cold, b.freezes, b.slows, b.closed, b.ends = '', time.monotonic(), False, None, None, False, None; b.short = killed(APPS)
         b.c = subprocess.Popen([BOX, p.name, *['called'] * called], stdin=subprocess.PIPE, stdout=subprocess.PIPE); k.sel.register(b.c.stdout, 1, b.ready); b.q = queue.SimpleQueue(); threading.Thread(target=b.tell, daemon=True).start()        # from this thread, as bwrap ends with the one that started it
         if p.kept: b.say({'keep': p.kept})
         b.given(); b.write(p.page, not (p.draft and p.draft['draw']['kind'] == 'piece' and p.draft['draw']['open'])); b.looks = k.at(5, b.look)
@@ -994,6 +995,7 @@ class Box:
         if plain: b.say({'values': plain})
         foot = b.p.foot or next(iter(b.odd.values()), '')
         if foot != b.foot: b.foot = foot; b.say({'foot': foot})
+        if b.p.light != b.light: b.light = b.p.light; b.say({'light': b.light})
     def lacks(b, n, words): b.odd[n] = words.replace('The', 'The newer', 1) if b.came[n] > 0 else words; b.given()        # a picture did not come into the page. With none before it, what is saved would be empty
 
     # Out of sight it stands still: first its state is fetched, then the kernel stops all of it at once, and its last picture stays

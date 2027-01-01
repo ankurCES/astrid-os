@@ -8,6 +8,7 @@
 use std::iter::zip;
 use std::time::Duration;
 
+use niri_config::CornerRadius;
 use smithay::backend::renderer::element::utils::{
     Relocate, RelocateRenderElement, RescaleRenderElement,
 };
@@ -20,7 +21,8 @@ use super::{Monitor, MonitorInnerRenderElement, MonitorRenderElement, WorkspaceS
 use crate::animation::{Animation, Curve};
 use crate::layout::field::{between, row, Far, Place};
 use crate::layout::floating::field::drag::{Hand, Spot};
-use crate::layout::floating::field::{frame, GOLD, LINE};
+use crate::layout::floating::field::grow;
+use crate::layout::floating::field::ring::{Ring, Style};
 use crate::layout::tile::TileRenderElement;
 use crate::layout::workspace::{Workspace, WorkspaceId};
 use crate::layout::{
@@ -43,12 +45,8 @@ const MARK: (f64, f64) = (2., 6.);
 /// The plus in the empty Flare: length and thickness, as parts of the height of the Flare.
 const PLUS: (f64, f64) = (0.12, 0.006);
 
-/// Its colour and that of the place for a thing in the hand: quiet words in the shell have it too.
-const SOFT: Color32F = Color32F::new(0.608, 0.604, 0.639, 1.);
-
-/// The line around a Flare from afar. The one around a thing is darker, but here nothing else says
-/// where a Flare with dark things ends.
-const RIM: Color32F = Color32F::new(0.333, 0.329, 0.369, 1.);
+/// The radius of the corners of a Flare from afar.
+const ROUND: f32 = 14.;
 
 /// How much darker a Flare gets that is about to be deleted.
 const SHADE: f64 = 0.6;
@@ -72,6 +70,8 @@ pub struct State<I> {
     seen: Vec<Seen<I>>,
     /// Everything we draw is a part of it.
     id: Id,
+    /// The gold line around the present Flare.
+    present: Ring,
 }
 
 #[derive(Debug)]
@@ -120,6 +120,7 @@ impl<I> Default for State<I> {
             is_carrying: false,
             seen: vec![],
             id: Id::new(),
+            present: Ring::default(),
         }
     }
 }
@@ -205,7 +206,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     /// Where these Flares stand at the far end of the way.
     fn grid_rects(&self, flares: &[WorkspaceId]) -> Vec<Rect> {
-        let far = Far::new(self.view_size, flares.len());
+        let far = self.grid(flares.len());
         let world = self.far.world();
         let rects = (0..flares.len()).map(|slot| far.flare(slot, world));
         let Some(Moves { from, width, anim }) = &self.far.moves else {
@@ -260,7 +261,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
         let shown = self.shown();
         let slot = shown.iter().position(|id| *id == self.workspaces[idx].id());
-        let far = Far::new(self.view_size, shown.len());
+        let far = self.grid(shown.len());
         let world = f64::from(u8::from(self.far.is_world));
         far.flare(slot.unwrap_or(shown.len() - 1), world)
     }
@@ -271,7 +272,7 @@ impl<W: LayoutElement> Monitor<W> {
         let shown = self.shown();
         let present = self.workspaces[self.active_workspace_idx].id();
         let at = shown.iter().position(|id| *id == present)?;
-        let columns = Far::new(self.view_size, shown.len()).columns;
+        let columns = self.grid(shown.len()).columns;
         let to = if is_ring {
             (at + shown.len()).checked_add_signed(right)? % shown.len()
         } else if down == 0 {
@@ -388,9 +389,16 @@ impl<W: LayoutElement> Monitor<W> {
         Some(when)
     }
 
+    /// Where this many Flares stand from afar.
+    fn grid(&self, flares: usize) -> Far {
+        let top = self.options.layout.field.as_ref().map_or(0., |x| x.top);
+        Far::new(self.view_size, flares, top)
+    }
+
     /// Gold around the present Flare. The world is dark.
     pub(super) fn render_far<R: NiriRenderer>(
         &self,
+        renderer: &mut R,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
     ) {
         let progress = self.far_progress().clamp(0., 1.);
@@ -416,16 +424,26 @@ impl<W: LayoutElement> Monitor<W> {
         };
         let idx = self.far_idx().max(0.);
         let present = between(at(idx.floor()), at(idx.ceil()), idx.fract());
-        let lines = frame(grow(present, MARK.0 + MARK.1), MARK.0);
-        for (n, line) in lines.into_iter().enumerate() {
-            push(self.mark(n + 1, line, GOLD, progress));
-        }
+        let Some(colors) = &self.options.layout.field else {
+            return;
+        };
+        let style = Style {
+            width: MARK.0,
+            round: CornerRadius::from(ROUND + (MARK.0 + MARK.1) as f32),
+            color: colors.gold,
+            alpha: progress,
+        };
+        let scale = self.scale.fractional_scale();
+        let rect = grow(present, MARK.0 + MARK.1);
+        let push = &mut |elem| push(still(MonitorInnerRenderElement::from(elem)));
+        self.far.present.render(renderer, rect, style, scale, push);
     }
 
     /// What is above the things of this Flare from afar: a line around it, and a plus if it is the
     /// empty one.
     pub(super) fn render_marks<R: NiriRenderer>(
         &self,
+        renderer: &mut R,
         ws: &Workspace<W>,
         rect: Rect,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
@@ -434,16 +452,29 @@ impl<W: LayoutElement> Monitor<W> {
         if !self.is_far() || progress == 0. {
             return;
         }
+        let Some(colors) = &self.options.layout.field else {
+            return;
+        };
         // Flares are counted from 1, so the first numbers are free for the marks above all.
         let first = ws.id().get() as usize * 8;
-        let px = 1. / self.scale.fractional_scale();
-        for (n, line) in frame(grow(rect, px), px).into_iter().enumerate() {
-            push(self.mark(first + n, line, RIM, progress));
+        let scale = self.scale.fractional_scale();
+        let px = 1. / scale;
+        if let Some(rim) = ws.field().rim() {
+            // The one around a thing is darker, but here nothing else says where a Flare with dark
+            // things ends.
+            let style = Style {
+                width: px,
+                round: ROUND.into(),
+                color: colors.rim,
+                alpha: progress,
+            };
+            let push = &mut |elem| push(still(MonitorInnerRenderElement::from(elem)));
+            rim.render(renderer, grow(rect, px), style, scale, push);
         }
         let closing = self.far.closing.as_ref();
         if let Some((_, closing)) = closing.filter(|(flare, _)| *flare == ws.id()) {
             let shade = SHADE * closing.value();
-            push(self.mark(first + 4, rect, Color32F::BLACK, shade));
+            push(self.mark(first + 4, rect, colors.shade.into(), shade));
         }
         if ws.id() == self.workspaces[self.empty_flare_idx()].id() {
             let long = PLUS.0 * rect.size.h;
@@ -452,7 +483,7 @@ impl<W: LayoutElement> Monitor<W> {
             for (n, size) in [(5, (long, thick)), (6, (thick, long))] {
                 let size = Size::from(size);
                 let bar = Rectangle::new(centre - size.to_point().downscale(2.), size);
-                push(self.mark(first + n, bar, SOFT, progress));
+                push(self.mark(first + n, bar, colors.soft.into(), progress));
             }
         }
     }
@@ -478,21 +509,20 @@ impl<W: LayoutElement> Monitor<W> {
         alpha: f64,
     ) -> MonitorRenderElement<R> {
         let elem = solid(self.far.id.namespaced(part), rect, color * alpha as f32);
-        let elem = MonitorInnerRenderElement::from(elem);
-        let elem = RescaleRenderElement::from_element(elem, Point::default(), 1.);
-        RelocateRenderElement::from_element(elem, Point::default(), Relocate::Relative)
+        still(MonitorInnerRenderElement::from(elem))
     }
+}
+
+/// It is where it is, whatever the Flares do.
+fn still<R: NiriRenderer>(elem: MonitorInnerRenderElement<R>) -> MonitorRenderElement<R> {
+    let elem = RescaleRenderElement::from_element(elem, Point::default(), 1.);
+    RelocateRenderElement::from_element(elem, Point::default(), Relocate::Relative)
 }
 
 fn solid(id: Id, rect: Rect, color: Color32F) -> SolidColorRenderElement {
     // If only the shade changes, the counter is what makes the renderer draw it again.
     let commit = ((color.a() * 65535.) as usize).into();
     SolidColorRenderElement::new(id, rect, commit, color, Kind::Unspecified)
-}
-
-fn grow(rect: Rect, by: f64) -> Rect {
-    let loc = rect.loc - Point::from((by, by));
-    Rectangle::new(loc, rect.size + Size::from((2. * by, 2. * by)))
 }
 
 /// Where a place of a Flare is on the screen.
@@ -878,7 +908,7 @@ impl<W: LayoutElement> Layout<W> {
     /// Draws the thing in the hand, and a line around the place where it would go.
     pub(in crate::layout) fn render_hand<R: NiriRenderer>(
         &self,
-        ctx: RenderCtx<R>,
+        mut ctx: RenderCtx<R>,
         output: &Output,
         push: &mut dyn FnMut(RescaleRenderElement<TileRenderElement<R>>),
     ) {
@@ -887,20 +917,40 @@ impl<W: LayoutElement> Layout<W> {
             return;
         };
         let scale = output.current_scale().fractional_scale();
-        let ids = &hand.lines;
-        let lines = |ids: &[Id], rect, width, color| {
-            let lines = zip(ids.to_vec(), frame(rect, width));
-            let lines = lines.map(move |(id, line)| solid(id, line, color));
-            lines.map(|elem| RescaleRenderElement::from_element(elem.into(), Point::default(), 1.))
+        let Some(colors) = ws.field_settings() else {
+            return;
+        };
+        let round = |width| ws.field().round_at(&hand.thing, width);
+        let ring = |renderer: &mut R, n: usize, rect, style, push: &mut dyn FnMut(_)| {
+            hand.rings[n].render(renderer, rect, style, scale, &mut |elem| {
+                let elem = TileRenderElement::from(elem);
+                push(RescaleRenderElement::from_element(elem, Point::default(), 1.))
+            });
         };
         // Above the thing, which often covers this place. Not in gold: a gold line around the
         // middle says that Astrid works there.
-        if let Some((_, rect)) = self.drop_at() {
-            lines(&ids[4..], rect, MARK.0, SOFT).for_each(&mut *push);
+        if let Some((drop, rect)) = self.drop_at() {
+            let style = Style {
+                width: MARK.0,
+                round: match drop {
+                    Drop::Spot(_) => round(rect.size.w),
+                    Drop::Flare(..) => ROUND.into(),
+                },
+                color: colors.soft,
+                alpha: 1.,
+            };
+            ring(ctx.renderer, 1, rect, style, push);
         }
         let screen = output_size(output);
-        ws.field().render_in_hand(ctx, screen, scale, push);
+        ws.field().render_in_hand(ctx.r(), screen, scale, push);
         // A fullscreen thing stays in its Flare, and only its frame is in the hand.
-        lines(&ids[..4], hand.rect(), 1. / scale, LINE).for_each(push);
+        let rect = hand.rect();
+        let style = Style {
+            width: 1. / scale,
+            round: round(rect.size.w),
+            color: colors.line,
+            alpha: 1.,
+        };
+        ring(ctx.renderer, 0, rect, style, push);
     }
 }

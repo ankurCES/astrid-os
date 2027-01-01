@@ -45,18 +45,18 @@ Part {
         Rectangle {
             id: row
             required property int index; readonly property var r: p.rows[index] ?? null; readonly property bool on: p.chosen === index && r !== null
-            visible: r !== null; x: -12; y: 28 + index * p.high; width: p.width + 24; height: p.high; color: on ? Tokens.raise : "transparent"
+            visible: r !== null; x: -12; y: 28 + index * p.high; width: p.width + 24; height: p.high; radius: Tokens.row; color: on ? Tokens.raise : "transparent"; border { width: on && p.activeFocus ? 2 : 0; color: Tokens.gold }
             Accessible.role: p.can ? Accessible.Button : Accessible.ListItem; Accessible.name: r ? p.columns.map((c, i) => c.title + " " + r.cells[i]).join(", ") + (row.on && does.text ? ", " + does.text : "") : ""; Accessible.onPressAction: p.press(r)
             Repeater {
                 model: p.columns.length
                 Text {
                     required property int index; readonly property var c: p.columns[index]
                     x: 12 + (p.lefts[index] ?? 0); width: (p.widths[index] ?? 0) - (index === p.wide && does.visible ? does.width + 16 : 0); height: p.high; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; horizontalAlignment: c?.right ? Text.AlignRight : Text.AlignLeft
-                    text: row.r?.cells[index] ?? ""; textFormat: Text.PlainText; color: p.old || row.r?.gone ? Tokens.faint : index === p.wide || c?.right ? Tokens.ink : Tokens.soft; font { family: c?.right ? Tokens.mono : Tokens.face; pixelSize: c?.right ? 14 : 15 } Accessible.ignored: true
+                    text: row.r?.cells[index] ?? ""; textFormat: Text.PlainText; color: !p.old && !row.r?.gone && (index === p.wide || c?.right) ? Tokens.ink : Tokens.soft; font { family: c?.right ? Tokens.mono : Tokens.face; pixelSize: c?.right ? 14 : 15 } Accessible.ignored: true
                 }
             }
             // In our words what a press does, beside the name so that it covers no figure
-            Part.Say { id: does; visible: row.on && text !== "" && !row.r.gone; x: 12 + (p.lefts[p.wide] ?? 0) + (p.widths[p.wide] ?? 0) - width; height: p.high; verticalAlignment: Text.AlignVCenter; text: row.on && p.can ? p.card.press(p.name, row.r?.row) : ""; color: p.dead ? Tokens.soft : Tokens.gold; font.pixelSize: 13; Accessible.ignored: true }
+            Part.Say { id: does; visible: row.on && text !== "" && !row.r.gone; x: 12 + (p.lefts[p.wide] ?? 0) + (p.widths[p.wide] ?? 0) - width; height: p.high; verticalAlignment: Text.AlignVCenter; text: row.on && p.can ? p.card.press(p.name, row.r?.row) : ""; color: p.dead ? Tokens.soft : Tokens.gold; font { family: Tokens.mono; pixelSize: 12 } Accessible.ignored: true }
         }
     }
     // The row is fixed when the button goes down: whatever comes until it is let go, this one is meant

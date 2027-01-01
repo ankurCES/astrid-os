@@ -21,10 +21,10 @@ Part {
             Rectangle {
                 id: row
                 required property int index; readonly property var r: p.rows[index] ?? ({ words: "", done: false }); readonly property bool on: over.containsMouse || all.activeFocus && p.chosen === index
-                x: -12; y: index * 34; width: p.width + 24; height: 34; color: on ? Tokens.raise : "transparent"
+                x: -12; y: index * 34; width: p.width + 24; height: 34; radius: Tokens.row; color: on ? Tokens.raise : "transparent"; border { width: all.activeFocus && p.chosen === index ? 2 : 0; color: Tokens.gold }
                 Accessible.role: Accessible.CheckBox; Accessible.name: r.words; Accessible.checked: r.done; Accessible.onToggleAction: p.tick(index); Accessible.onPressAction: p.tick(index)
-                Rectangle { x: 14; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; rotation: 45; antialiasing: true; color: row.r.done ? Tokens.faint : "transparent"; border { width: row.r.done ? 0 : 1.4; color: row.on ? Tokens.gold : Tokens.soft } }
-                Part.Say { anchors { left: parent.left; leftMargin: 40; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: row.r.words; color: row.r.done ? Tokens.faint : Tokens.ink; font { pixelSize: 15; strikeout: row.r.done } Accessible.ignored: true }
+                Rectangle { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 17; height: 17; radius: 5; color: row.r.done ? Tokens.good : "transparent"; border { width: row.r.done ? 0 : 1.5; color: Tokens.soft } Text { visible: row.r.done; anchors.centerIn: parent; text: "✓"; textFormat: Text.PlainText; color: Tokens.on; font { family: Tokens.mono; pixelSize: 13; weight: 700 } } }
+                Part.Say { anchors { left: parent.left; leftMargin: 40; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: row.r.words; color: row.r.done ? Tokens.soft : Tokens.ink; font { pixelSize: 15; strikeout: row.r.done } Accessible.ignored: true }
                 MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPressed: { p.chosen = row.index; all.forceActiveFocus() } onClicked: p.tick(row.index) }
             }
         }

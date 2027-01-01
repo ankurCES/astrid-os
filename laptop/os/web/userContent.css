@@ -1,13 +1,15 @@
-/* Firefox's own pages (new tab, settings, errors) on our ground. Pages of the web stay as they are */
+/* Firefox's own pages (new tab, settings, errors) on the ground of a window, by night and by day. Pages of the web stay as they are and are told which of the two it is */
 @-moz-document url-prefix("about:") {
-  :root { color-scheme: dark !important; font-family: "Schibsted Grotesk", sans-serif !important;
-    --background-color-canvas: #070709 !important; --background-color-box: #111116 !important; --in-content-page-background: #070709 !important; --in-content-page-color: #f2f1ee !important; --in-content-box-background: #111116 !important; --in-content-border-color: #26262f !important;
-    --color-accent-primary: #d8b56a !important; --color-accent-primary-hover: #ecd08f !important; --in-content-primary-button-background: #d8b56a !important; --in-content-primary-button-text-color: #111111 !important; --button-text-color-primary: #111111 !important; --link-color: #d8b56a !important; --in-content-link-color: #d8b56a !important; --focus-outline-color: #d8b56a !important;
-    --border-radius-xsmall: 0px !important; --border-radius-small: 0px !important; --border-radius-medium: 0px !important; --border-radius-large: 0px !important; --border-radius-xlarge: 0px !important; --button-border-radius: 0px !important; }
+  :root { --sheet: #12141a; --float: #171a21; --raise: #20242e; --edge: #2b303c; --ink: #e7e9ef; --soft: #9ba2b3; --on: #0b0c10; --gold: #e2bd6c; --bright: color-mix(in srgb, var(--gold), var(--ink) 20%);
+    color-scheme: light dark !important; font-family: "Schibsted Grotesk", sans-serif !important;
+    --background-color-canvas: var(--sheet) !important; --background-color-box: var(--float) !important; --in-content-page-background: var(--sheet) !important; --in-content-page-color: var(--ink) !important; --in-content-box-background: var(--float) !important; --in-content-border-color: var(--edge) !important;
+    --color-accent-primary: var(--gold) !important; --color-accent-primary-hover: var(--bright) !important; --in-content-primary-button-background: var(--gold) !important; --in-content-primary-button-text-color: var(--on) !important; --button-text-color-primary: var(--on) !important; --link-color: var(--gold) !important; --in-content-link-color: var(--gold) !important; --focus-outline-color: var(--gold) !important;
+    --border-radius-xsmall: 4px !important; --border-radius-small: 6px !important; --border-radius-medium: 10px !important; --border-radius-large: 10px !important; --border-radius-xlarge: 14px !important; --button-border-radius: 10px !important; }
+  @media (prefers-color-scheme: light) { :root { --sheet: #fbfcfe; --float: #ffffff; --raise: #eceff5; --edge: #d0d5df; --ink: #171a21; --soft: #545c6c; --on: #ffffff; --gold: #8a6109; } }
 }
 @-moz-document url("about:home"), url("about:newtab"), url("about:privatebrowsing") {
-  :root, body { background: #070709 !important; --newtab-background-color: #070709 !important; --newtab-background-color-secondary: #111116 !important; --newtab-text-primary-color: #f2f1ee !important; --newtab-text-secondary-color: #9b9aa3 !important; --newtab-primary-action-background: #d8b56a !important; --newtab-element-hover-color: #1a1a21 !important; --newtab-border-color: #26262f !important; }
+  :root, body { background: var(--sheet) !important; --newtab-background-color: var(--sheet) !important; --newtab-background-color-secondary: var(--raise) !important; --newtab-text-primary-color: var(--ink) !important; --newtab-text-secondary-color: var(--soft) !important; --newtab-primary-action-background: var(--gold) !important; --newtab-element-hover-color: var(--raise) !important; --newtab-border-color: var(--edge) !important; }
   * { font-family: "Schibsted Grotesk", sans-serif !important; }
-  .search-handoff-button, .search-wrapper input, content-search-handoff-ui { border-radius: 0 !important; background-color: #111116 !important; border: 1px solid #26262f !important; box-shadow: none !important; }
-  .top-site-outer :is(.tile, .icon-wrapper, .rich-icon) { border-radius: 0 !important; background-color: #111116 !important; box-shadow: none !important; }
+  .search-handoff-button, .search-wrapper input, content-search-handoff-ui { border-radius: 10px !important; background-color: var(--raise) !important; border: 0 !important; box-shadow: none !important; }
+  .top-site-outer :is(.tile, .icon-wrapper, .rich-icon) { border-radius: 10px !important; background-color: var(--raise) !important; box-shadow: none !important; }
 }

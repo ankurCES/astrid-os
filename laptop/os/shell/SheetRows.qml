@@ -19,7 +19,7 @@ Item {
     height: lines.length ? lines[lines.length - 1].y + lines[lines.length - 1].h : 0
 
     Text { id: probe; visible: false; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; textFormat: Text.PlainText; font { family: Tokens.face; pixelSize: 15 } lineHeight: 22; lineHeightMode: Text.FixedHeight }
-    FontMetrics { id: wide; font: probe.font }
+    FontMetrics { id: wide; font: probe.font } FontMetrics { id: tight; font { family: Tokens.mono; pixelSize: 13 } }
     readonly property int reads: wide.advanceWidth("0") * 62; property var known: ({})
     function high(row, width) {
         const t = H.plain(row.note || row.text), k = known[row.id]; if (k && k.t === t && k.width === width) return k.h
@@ -37,7 +37,7 @@ Item {
                 group.words.push({ row, x: group.x, long }); group.x += long; continue
             }
             group = null
-            const h = k === "head" ? over && row === list[list.length - 1] ? 49 : 37 : k === "diff" || k === "line" ? 24 : unfolded(row) ? 16 + high(row, Math.min(reads, row.note && !slim ? width - names - 36 - Math.max(16, wide.advanceWidth(ends(row)) + 16) : width - 20)) + (slim && row.note ? 24 : 0) : 38.5
+            const h = k === "head" ? over && row === list[list.length - 1] ? 49 : 37 : k === "diff" || k === "line" ? 24 : unfolded(row) ? 16 + high(row, Math.min(reads, row.note && !slim ? width - names - 36 - Math.max(16, tight.advanceWidth(ends(row)) + 16) : width - 20)) + (slim && row.note ? 24 : 0) : 38.5
             out.push({ y, h, row }); y += h
         }
         return out
@@ -48,7 +48,7 @@ Item {
     function idAt(y) { const l = lines[find(y)]; return l?.row?.id ?? "" }
     readonly property int first: find(head); readonly property int pool: Math.max(0, Math.min(lines.length, Math.ceil((low - head) / 24) + 2))
     function chosen(id) { return id !== "" && (all || id === cur || marked.includes(id)) }
-    function tone(row, other) { return row.tone === "bad" ? Tokens.rose : row.tone === "good" ? Tokens.good : row.tone === "faint" ? Tokens.faint : other }
+    function tone(row, other) { return row.tone === "bad" ? Tokens.rose : row.tone === "good" ? Tokens.good : row.tone === "faint" ? Tokens.soft : other }
 
     Repeater {
         model: r.pool
@@ -58,15 +58,16 @@ Item {
             readonly property int n: r.first + ((index - r.first) % r.pool + r.pool) % r.pool; readonly property var line: r.lines[n] ?? null; readonly property var row: line?.row ?? null; readonly property string kind: row?.kind ?? ""
             readonly property bool mono: kind === "diff" || kind === "line"; readonly property bool open: row !== null && r.unfolded(row); readonly property bool on: row !== null && kind !== "head" && kind !== "diff" && r.chosen(row.id); readonly property bool lone: !row?.note       // no middle: the name has the whole line
             readonly property int step: (row?.step ?? 0) * 16; readonly property string note: open ? H.plain(row.note ?? "") : H.flat((row?.note ?? "").slice(0, 400)); readonly property bool writes: row !== null && r.naming === row.id
-            visible: line !== null; y: line?.y ?? 0; width: r.width; height: line?.h ?? 0; color: on ? Tokens.raise : area.containsMouse ? Qt.alpha(Tokens.raise, .5) : "transparent"
+            visible: line !== null; y: line?.y ?? 0; width: r.width; height: line?.h ?? 0; color: "transparent"
+            Rectangle { anchors { fill: parent; topMargin: d.mono ? 0 : 1; bottomMargin: d.mono ? 0 : 1 } radius: d.kind === "diff" ? 0 : d.mono ? 6 : Tokens.row; color: d.kind === "diff" ? /^\+/.test(d.row.text) ? Qt.alpha(Tokens.good, .1) : /^-/.test(d.row.text) ? Qt.alpha(Tokens.rose, .1) : "transparent" : d.on ? Tokens.raise : area.containsMouse ? Qt.alpha(Tokens.raise, .5) : "transparent" }
             Accessible.role: Accessible.ListItem; Accessible.name: row ? [row.text, row.note, row.end].filter(Boolean).join(", ") : ""; Accessible.selected: on; Accessible.onPressAction: r.pressed(row.id, 0)
             Text {
                 id: name; x: 10 + d.step; width: d.mono ? r.width - x - 10 : d.lone || r.slim ? right.x - 16 - x : r.names - d.step; horizontalAlignment: Text.AlignLeft; visible: d.row !== null && !d.writes; elide: d.mono ? Text.ElideNone : Text.ElideRight; clip: d.mono; textFormat: Text.PlainText
                 y: d.kind === "head" ? d.height - 23 : d.open ? 9 : 0; height: d.kind === "head" ? 19 : d.open && !d.lone ? 22 : d.height - y; verticalAlignment: d.open ? Text.AlignTop : Text.AlignVCenter
                 wrapMode: d.open && d.lone ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap; lineHeight: d.open ? 22 : 1; lineHeightMode: d.open ? Text.FixedHeight : Text.ProportionalHeight
                 text: !d.row ? "" : d.mono ? H.plain(d.row.text).replace(/\t/g, "    ") : d.open && d.lone ? H.plain(d.row.text) : H.flat(d.row.text)
-                color: !d.row ? "transparent" : d.kind === "head" ? Tokens.faint : d.kind === "diff" ? /^\+/.test(d.row.text) ? Tokens.good : /^-/.test(d.row.text) ? Tokens.rose : /^@@/.test(d.row.text) ? Tokens.faint : Tokens.soft : r.tone(d.row, Tokens.ink)
-                font { family: d.mono ? Tokens.mono : Tokens.face; pixelSize: d.mono ? 14 : d.kind === "head" ? 13 : 15 }
+                color: !d.row ? "transparent" : d.kind === "head" ? Tokens.soft : d.kind === "diff" ? /^\+/.test(d.row.text) ? Tokens.good : /^-/.test(d.row.text) ? Tokens.rose : /^@@/.test(d.row.text) ? Tokens.cyan : Tokens.soft : r.tone(d.row, Tokens.ink)
+                font { family: d.mono ? Tokens.mono : Tokens.face; pixelSize: d.mono ? 14 : d.kind === "head" ? 13 : 15; weight: d.kind === "head" ? 600 : 400 }
             }
             Text {
                 id: note; horizontalAlignment: Text.AlignLeft; visible: !d.writes && d.note !== "" && !d.mono && (!r.slim || d.open || !d.row.text); readonly property bool below: d.open && r.slim
@@ -74,18 +75,18 @@ Item {
                 text: d.note; textFormat: Text.PlainText; wrapMode: d.open ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap; elide: d.open ? Text.ElideNone : Text.ElideRight; lineHeight: d.open ? 22 : 1; lineHeightMode: d.open ? Text.FixedHeight : Text.ProportionalHeight
                 color: r.tone(d.row ?? {}, d.on || d.open || d.row?.gold ? Tokens.ink : Tokens.soft); font: probe.font
             }
-            Text { id: right; visible: !d.writes; anchors { right: parent.right; rightMargin: 10 } y: d.open ? 8 : 0; height: d.open ? 22 : parent.height; verticalAlignment: Text.AlignVCenter; width: d.mono ? 0 : Math.min(implicitWidth, r.width * 0.45); horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle; text: d.row ? r.ends(d.row) : ""; textFormat: Text.PlainText; color: d.kind === "head" ? Tokens.faint : Tokens.soft; font: probe.font }
-            Loader { active: d.writes; x: 10 + d.step; width: parent.width * 0.6; height: parent.height; sourceComponent: Entry { hint: "New name"; input.activeFocusOnTab: false; onDone: r.named(text); Component.onCompleted: { text = d.row.text; take(); const dot = text.lastIndexOf("."); input.select(0, dot > 0 ? dot : text.length) } Keys.onEscapePressed: r.named("") } }
-            Rectangle { visible: d.row?.gold ?? false; width: 2; height: parent.height; color: Tokens.gold }
+            Text { id: right; visible: !d.writes; anchors { right: parent.right; rightMargin: 10 } y: d.open ? 8 : 0; height: d.open ? 22 : parent.height; verticalAlignment: Text.AlignVCenter; width: d.mono ? 0 : Math.min(implicitWidth, r.width * 0.45); horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle; text: d.row ? r.ends(d.row) : ""; textFormat: Text.PlainText; color: Tokens.soft; font: tight.font }
+            Loader { active: d.writes; x: d.step; y: 2; width: parent.width * 0.6; height: 34; sourceComponent: Entry { hint: "New name"; input.activeFocusOnTab: false; onDone: r.named(text); Component.onCompleted: { text = d.row.text; take(); const dot = text.lastIndexOf("."); input.select(0, dot > 0 ? dot : text.length) } Keys.onEscapePressed: r.named("") } }
+            Rectangle { visible: d.row?.gold ?? false; x: 2; y: 9; width: 3; height: parent.height - 18; radius: 1.5; color: Tokens.gold }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; enabled: d.row !== null && d.kind !== "head" && d.kind !== "diff" && !d.writes; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; drag.target: r.held ? out : null; drag.onActiveChanged: if (drag.active) Qt.callLater(r.take, d.row.id)        // later, as Qt ends when the target goes away while it still drags
                 onPressed: e => r.held = r.pulls(d.row.id) && e.source === Qt.MouseEventNotSynthesized; onReleased: r.held = false; onCanceled: r.held = false; onClicked: e => r.pressed(d.row.id, e.modifiers & Qt.ControlModifier ? 1 : e.modifiers & Qt.ShiftModifier ? 2 : 0); onDoubleClicked: {} }        // so its second click is none: the next sheet stands under it by then
             Repeater {
                 model: d.line?.words ?? []
                 Rectangle {
                     id: word; required property var modelData; readonly property var row: modelData.row; readonly property bool on: r.chosen(row.id)
-                    x: modelData.x + 2.5; width: modelData.long; height: 38.5; color: on ? Tokens.raise : hot.containsMouse ? Qt.alpha(Tokens.raise, .5) : "transparent"
+                    x: modelData.x + 2.5; y: 2; width: modelData.long; height: 34; radius: Tokens.row; color: on ? Tokens.raise : hot.containsMouse ? Qt.alpha(Tokens.raise, .5) : "transparent"
                     Text { x: 7.5; width: parent.width - 8; height: parent.height; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: H.flat(word.row.text); textFormat: Text.PlainText; color: word.on ? Tokens.ink : r.tone(word.row, Tokens.soft); font: probe.font }
-                    Rectangle { visible: word.row.gold ?? false; width: 2; height: parent.height; color: Tokens.gold }
+                    Rectangle { visible: word.row.gold ?? false; y: 9; width: 3; height: 16; radius: 1.5; color: Tokens.gold }
                     MouseArea { id: hot; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: r.pressed(word.row.id, 0); onDoubleClicked: {} }
                 }
             }

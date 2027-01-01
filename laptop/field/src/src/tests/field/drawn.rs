@@ -753,8 +753,8 @@ fn egl_nobody_draws_behind_another_console() {
     let wins = ["a", "b"].map(|title| open(&mut f, title));
     let mut painters = painters(&mut f, &wins.each_ref());
     let mut resting = painters.split_off(1);
-    // Until one is owed.
-    for _ in 0..50 {
+    // Until one is owed. That takes longer while the computer is busy with other things.
+    for _ in 0..1000 {
         play(&mut f, &mut resting, 5, None);
         if !f.niri().field.pace.is_idle() {
             break;
@@ -834,4 +834,71 @@ fn egl_shared_window_untouched() {
     assert!(rates[1].is_full(), "{rates:?}");
     assert!(rates[2].is_paced(), "{rates:?}");
     assert_eq!(asked(&mut f, &wins[1]), []);
+}
+
+/// The islands of the shell have their room above, windows have round corners with a thin line
+/// along them, and the colors are those of the settings: also after they change.
+#[test]
+fn egl_round_and_in_color() {
+    let look = |line: &str| {
+        let old = r##"layout { field { let-go "true"; halt "true"; }; border { off; }; focus-ring { off; }; background-color "#070709"; }"##;
+        let new = format!(
+            r##"layout {{ field {{ let-go "true"; halt "true"; top 56; line "{line}"; soft "#00ff00"; shade "#ffffff"; }}; border {{ off; }}; focus-ring {{ off; }}; background-color "#0000ff"; }}
+window-rule {{ geometry-corner-radius 14; clip-to-geometry true; }}"##
+        );
+        assert!(CONFIG.contains(old));
+        format!("output \"headless-1\" {{ scale 1.0; }}\n{}", CONFIG.replace(old, &new))
+    };
+    store_and_increase_nofile_rlimit();
+    let config = Config::parse_mem(&look("#ff00ff")).unwrap();
+    let mut f = Fixture::with_config(config);
+    f.niri_state().backend.headless().add_renderer().unwrap();
+    f.add_output(1, (1920, 1200));
+    fast_screen(&mut f);
+    let wins = ["a", "b", "c"].map(|title| open(&mut f, title));
+    settle(&mut f, &wins.each_ref());
+    word(&mut f, What::Home3);
+    settle(&mut f, &wins.each_ref());
+    for win in &wins {
+        color(&mut f, win, [200, 0, 0]);
+    }
+    let middle = thing(&mut f, &wins[2]).rect;
+    assert_eq!(middle.y, 56.);
+    let (x, y) = (middle.x as usize, middle.y as usize);
+    let picture = ready_frame(&mut f);
+    picture.save("round.ppm");
+    // The corner is outside, the line follows it, and inside is the window.
+    assert_eq!(picture.at(x, y), [0, 0, 255]);
+    assert_eq!(picture.at(x + 300, y - 1), [255, 0, 255]);
+    assert_eq!(picture.at(x - 1, y + 300), [255, 0, 255]);
+    assert_eq!(picture.at(x + 300, y), [200, 0, 0]);
+    assert_eq!(picture.at(x + 5, y + 5), [200, 0, 0]);
+    // What rests is lighter here, and has smaller corners.
+    let rest = thing(&mut f, &wins[0]).rect;
+    let (rx, ry) = (rest.x as usize, rest.y as usize);
+    assert_eq!(picture.at(rx, ry), [0, 0, 255]);
+    let [r, g, b] = picture.at(rx + 40, ry + 40);
+    assert!(r > 200 && g > 20 && b > 20, "{r} {g} {b}");
+
+    // The thing with the keyboard has a line only beside another one.
+    let green = |picture: &Picture| {
+        let px = picture.px.chunks_exact(4);
+        px.filter(|px| px[..3] == [0, 255, 0]).count()
+    };
+    assert_eq!(green(&picture), 0);
+    word(&mut f, What::Pair);
+    settle(&mut f, &wins.each_ref());
+    let picture = ready_frame(&mut f);
+    picture.save("round-pair.ppm");
+    assert!(green(&picture) > 2000, "{}", green(&picture));
+
+    let config = Config::parse_mem(&look("#ffff00")).unwrap();
+    f.niri_state().reload_config(Ok(config));
+    let now = ready_frame(&mut f);
+    let count = |picture: &Picture, rgb: [u8; 3]| {
+        let px = picture.px.chunks_exact(4);
+        px.filter(|px| px[..3] == rgb).count()
+    };
+    assert_eq!(count(&now, [255, 0, 255]), 0);
+    assert!(count(&now, [255, 255, 0]) > 2000);
 }

@@ -59,7 +59,7 @@ Column {
             readonly property var one: m.parts[index] ?? ({ html: "" })
             readonly property var piece: "n" in one ? m.look(one) : null
             readonly property bool code: "code" in one && !piece; readonly property string words: piece ? "" : one.code ?? one.html     // a string of its own: what stays the same is not laid out again
-            width: m.width; height: piece ? row.height : said.height + (code ? 20 : 0); color: code ? Tokens.sheet : "transparent"
+            width: m.width; height: piece ? row.height : said.height + (code ? 20 : 0); radius: Tokens.row; color: code ? Tokens.raise : "transparent"
             Loader {
                 id: row
                 active: !!part.piece?.name; height: active ? 38.5 : 0; x: -10; width: m.width + 20
@@ -76,7 +76,7 @@ Column {
                 x: part.code ? 12 : 0; y: part.code ? 10 : 0; width: part.width - 2 * x
                 readOnly: true; selectByMouse: true; activeFocusOnPress: false; persistentSelection: true; wrapMode: TextEdit.Wrap
                 textFormat: part.code ? TextEdit.PlainText : TextEdit.RichText; text: part.words
-                color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; font { family: part.code ? Tokens.mono : Tokens.face; pixelSize: part.code ? 13 : 15 }
+                color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; font { family: part.code ? Tokens.mono : Tokens.face; pixelSize: part.code ? 13 : 15 }
                 onSelectedTextChanged: if (selectedText) m.picked(said)
                 onLinkActivated: url => m.open(url)
                 Accessible.role: Accessible.StaticText; Accessible.name: getText(0, length)

@@ -42,20 +42,21 @@ Part {
     Timer { id: pause; interval: 700; onTriggered: p.take(false) }
 
     Part.Say { height: parent.height; verticalAlignment: Text.AlignVCenter; width: Math.min(implicitWidth, p.width * 0.5); text: p.label; font.pixelSize: 15; Accessible.ignored: true }
+    Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: p.width * 0.48; height: 34; radius: Tokens.row; color: Tokens.raise; border { width: p.wrong || input.activeFocus || chooser.activeFocus ? 2 : 0; color: p.wrong ? Tokens.rose : Tokens.gold } }
     TextInput {
         id: input
         property string shows
-        visible: !p.picks; enabled: visible && !p.dead; focus: visible; activeFocusOnTab: visible; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: p.width * 0.48; horizontalAlignment: TextInput.AlignRight; clip: true; selectByMouse: true; maximumLength: 2000
+        visible: !p.picks; enabled: visible && !p.dead; focus: visible; activeFocusOnTab: visible; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: p.width * 0.48 - 24; horizontalAlignment: TextInput.AlignRight; clip: true; selectByMouse: true; maximumLength: 2000
         // what is longer than its place ends in dots while nobody types in it
         readonly property bool cut: !activeFocus && contentWidth > width
-        color: cut ? "transparent" : Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; font { family: p.counts ? Tokens.mono : Tokens.face; pixelSize: p.counts ? 14 : 15 }
+        color: cut ? "transparent" : Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; font { family: p.counts ? Tokens.mono : Tokens.face; pixelSize: p.counts ? 14 : 15 }
         cursorDelegate: Rectangle { width: 1; color: Tokens.ink; visible: input.activeFocus }     // Qt's own blinks and draws all the time
         onTextEdited: { p.wrong = false; if (p.counts) p.take(false); else pause.restart() }
         onActiveFocusChanged: { if (activeFocus) { if (!p.wrong) text = p.plain(p.d); selectAll() } else { p.take(true); if (!p.wrong) { text = p.said; cursorPosition = 0 } deselect() } }
         onAccepted: { p.take(true); if (!p.wrong) p.card.go(true) }
         Accessible.role: Accessible.EditableText; Accessible.name: p.label
         Text { visible: input.cut; anchors.fill: parent; elide: Text.ElideRight; text: input.text; textFormat: Text.PlainText; color: Tokens.ink; font: input.font; Accessible.ignored: true }
-        Text { visible: !input.text; anchors.fill: parent; horizontalAlignment: Text.AlignRight; text: p.hint; textFormat: Text.PlainText; color: Tokens.faint; font { family: Tokens.face; pixelSize: 15 } }
+        Text { visible: !input.text; anchors.fill: parent; horizontalAlignment: Text.AlignRight; text: p.hint; textFormat: Text.PlainText; color: Tokens.soft; font { family: Tokens.face; pixelSize: 15 } }
     }
     Item {
         id: chooser
@@ -64,9 +65,8 @@ Part {
         function ask() { hers = held(); dialog.setSource("Dialog.qml", { folder: p.kind === "folder", holds: p.d.holds ?? "", start: !p.has && p.d.holds in p.homes ? p.card.url(Quickshell.env("HOME") + "/" + p.homes[p.d.holds]) : p.card.url(!p.has ? Quickshell.env("HOME") : p.kind === "folder" ? p.d.value : p.d.value.replace(/\/[^\/]*$/, "")) }) }
         Keys.onReturnPressed: e => { if (!e.isAutoRepeat) ask() } Keys.onEnterPressed: e => { if (!e.isAutoRepeat) ask() } Keys.onSpacePressed: e => { if (!e.isAutoRepeat) ask() }
         Accessible.role: Accessible.Button; Accessible.name: p.label + ", " + (p.said || p.hint); Accessible.onPressAction: ask()
-        Part.Say { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: Math.min(implicitWidth, p.width * 0.6); elide: Text.ElideLeft; text: p.said || p.hint; color: !p.has || over.containsMouse || chooser.activeFocus ? Tokens.gold : Tokens.ink; font.pixelSize: 15; Accessible.ignored: true }
+        Part.Say { anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: Math.min(implicitWidth, p.width * 0.48 - 24); elide: Text.ElideLeft; text: p.said || p.hint; color: p.has || over.containsMouse ? Tokens.ink : Tokens.soft; font.pixelSize: 15; Accessible.ignored: true }
         MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { chooser.forceActiveFocus(); chooser.ask() } }
     }
     Loader { id: dialog; onLoaded: item.open(); Connections { target: dialog.item; function onChosen(path) { p.card.hers[p.name] = chooser.hers || chooser.held(); p.card.set(p.name, path); p.card.commit() } function onDone() { dialog.source = "" } } }
-    Rectangle { anchors.bottom: parent.bottom; width: p.width; height: 1; color: p.wrong ? Tokens.rose : input.activeFocus || chooser.activeFocus ? Tokens.gold : Tokens.edge }
 }

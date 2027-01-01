@@ -7,19 +7,21 @@ Window {
     required property var prof; required property string token; required property string script; required property string name; required property bool called      // called: it was in the middle once, or was opened by name
     property string how; property string foot; property var back: null      // back: what the view says about it: rows as in a card, and the text
     signal said(string what, string value)
-    readonly property color ink: "#f2f1ee"; readonly property color soft: "#9b9aa3"; readonly property color edge: "#26262f"; readonly property color sheet: "#111116"; readonly property color gold: "#d8b56a"
-    component Say: Text { textFormat: Text.PlainText; color: w.soft; font { family: "Schibsted Grotesk"; pixelSize: 14 } Accessible.role: Accessible.StaticText; Accessible.name: text }
+    // The colors of shell/Tokens.qml, which is not in here. The page gets the same ones, see head.html
+    property bool light: false; onLightChanged: shine(); function shine() { v.runJavaScript(`document.documentElement?.toggleAttribute("light", ${light})`, WebEngineScript.ApplicationWorld) }
+    readonly property var c: light ? { ground: "#e6e9ef", sheet: "#fbfcfe", raise: "#eceff5", faint: "#7c8495", ink: "#171a21", soft: "#545c6c", gold: "#8a6109", rose: "#c02f5a" } : { ground: "#0b0c10", sheet: "#12141a", raise: "#20242e", faint: "#6b7282", ink: "#e7e9ef", soft: "#9ba2b3", gold: "#e2bd6c", rose: "#f27c9c" }
+    component Say: Text { textFormat: Text.PlainText; color: w.c.soft; font { family: "Schibsted Grotesk"; pixelSize: 14 } Accessible.role: Accessible.StaticText; Accessible.name: text }
     component Press: Rectangle {
         id: p; property alias text: t.text; signal pressed()
-        implicitWidth: t.width + 32; implicitHeight: 33; color: "#1a1a21"; border.color: area.containsMouse || activeFocus ? w.gold : w.edge; activeFocusOnTab: true
+        implicitWidth: t.width + 32; implicitHeight: 33; radius: 10; color: w.c.raise; border { width: activeFocus ? 2 : area.containsMouse ? 1 : 0; color: activeFocus ? w.c.gold : w.c.faint } activeFocusOnTab: true
         Keys.onPressed: e => { if (!e.isAutoRepeat && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(e.key)) pressed(); else e.accepted = false }
-        Say { id: t; anchors.centerIn: parent; color: area.containsMouse || p.activeFocus ? w.gold : w.ink }
+        Say { id: t; anchors.centerIn: parent; color: w.c.ink }
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.pressed() }
         Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: pressed()
     }
 
     // ---- its size, as a card's: 500 wide until it is called, then 760 and as high as the page, two frames later: the engine says its old size once more when it gets the keyboard, and that would win. At rest the page keeps its size and is drawn smaller, or it would lose what is painted
-    title: name; color: sheet; visible: true; width: wide ? 760 : 500; height: wide ? tall : 466
+    title: name; color: c.sheet; visible: true; width: wide ? 760 : 500; height: wide ? tall : 466
     minimumWidth: 320; minimumHeight: 200; maximumWidth: wide ? 760 : 500; maximumHeight: wide ? tall : 466
     required property bool wide; onCalledChanged: if (called) widen.start()
     Timer { id: widen; interval: 40; onTriggered: w.wide = true }
@@ -32,9 +34,9 @@ Window {
     onRestChanged: arm.restart()
     function seen() { v.visible = false; Qt.callLater(() => { v.visible = Qt.binding(() => !w.back); if (!back) v.forceActiveFocus() }) }
 
-    Say { x: 28; y: 22; width: (w.rest ? w.width : source.x) - 52; elide: Text.ElideRight; text: w.name; color: w.ink; font { pixelSize: w.rest ? 28 : 21; letterSpacing: w.rest ? -0.3 : 0 } Accessible.role: Accessible.Heading }
+    Say { x: 28; y: 22; width: (w.rest ? w.width : source.x) - 52; elide: Text.ElideRight; text: w.name; color: w.c.ink; font { pixelSize: w.rest ? 28 : 21; letterSpacing: w.rest ? -0.3 : 0 } Accessible.role: Accessible.Heading }
     Say {
-        id: source; visible: !w.rest; anchors { right: parent.right; rightMargin: 28 } y: 28; text: w.back ? "Box" : "Source"; color: over.containsMouse ? w.gold : w.soft; font.pixelSize: 13; Accessible.role: Accessible.Button; Accessible.onPressAction: w.turn()
+        id: source; visible: !w.rest; anchors { right: parent.right; rightMargin: 28 } y: 28; text: w.back ? "Box" : "Source"; color: over.containsMouse ? w.c.gold : w.c.soft; font.pixelSize: 13; Accessible.role: Accessible.Button; Accessible.onPressAction: w.turn()
         MouseArea { id: over; anchors { fill: parent; margins: -10 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: w.turn() }
     }
 
@@ -42,7 +44,7 @@ Window {
     WebEngineView {
         id: v
         x: Math.max(0, (w.width - width * scale) / 2); y: w.rest ? 72 : 60; width: 760; height: w.tall - 84; scale: w.big; transformOrigin: Item.TopLeft; visible: !w.back; focus: true
-        profile: w.prof; backgroundColor: w.sheet
+        profile: w.prof; backgroundColor: w.c.sheet
         settings {
             localContentCanAccessRemoteUrls: false; localContentCanAccessFileUrls: false; allowRunningInsecureContent: false
             javascriptCanOpenWindows: false; javascriptCanAccessClipboard: false; javascriptCanPaste: false; allowWindowActivationFromJavaScript: false
@@ -80,7 +82,7 @@ Window {
     // ---- what our script in the page says. A press counts only 0.7 s after the page stands where it is
     property bool newer: false; property bool sends: false; Timer { id: arm; interval: 700 }
     function hears(what, more) {
-        if (what === "ready") said("ready", "")
+        if (what === "ready") { shine(); said("ready", "") }
         else if (what === "size") fit(+more)
         else if (what === "keep") keep()
         else if (what === "newer") newer = true
@@ -102,15 +104,14 @@ Window {
 
     // ---- the strip. It is always there, for a page can paint any number and any question
     Rectangle {
-        anchors.bottom: parent.bottom; width: parent.width; height: w.strip; color: "#070709"
-        Rectangle { width: parent.width; height: 1; color: w.edge }
-        Say { id: is; x: 28; anchors.verticalCenter: parent.verticalCenter; text: w.rest && says.text ? "Box" : "Box. No network, no files"; font.pixelSize: w.rest ? 24 : 13 }
+        anchors.bottom: parent.bottom; width: parent.width; height: w.strip; color: w.c.ground
+        Say { id: is; x: 28; anchors.verticalCenter: parent.verticalCenter; text: w.rest && says.text ? "Box" : "Box. No network, no files"; font { family: "JetBrains Mono"; pixelSize: w.rest ? 22 : 12 } }
         Say {
-            id: says; anchors { left: is.right; leftMargin: w.rest ? 20 : 28; right: does.left; rightMargin: does.text ? 24 : 0; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; color: w.ink; font.pixelSize: is.font.pixelSize
+            id: says; anchors { left: is.right; leftMargin: w.rest ? 20 : 28; right: does.left; rightMargin: does.text ? 24 : 0; verticalCenter: parent.verticalCenter } horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; color: w.c.ink; font.pixelSize: w.rest ? 24 : 13
             text: w.ill || (w.rest ? w.foot.split(". ")[0] : w.foot) || (w.much ? "This is too much to be kept" : w.loose && !w.rest ? "What you do here is not kept" : "")
         }
         Say {
-            id: does; visible: text !== ""; anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter } color: w.gold; font.pixelSize: 13; text: w.rest ? "" : w.ill ? "Start again" : w.newer ? "Take the newer picture" : ""; Accessible.role: Accessible.Button; Accessible.onPressAction: act()
+            id: does; visible: text !== ""; anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter } color: w.c.gold; font.pixelSize: 13; text: w.rest ? "" : w.ill ? "Start again" : w.newer ? "Take the newer picture" : ""; Accessible.role: Accessible.Button; Accessible.onPressAction: act()
             function act() { if (w.ill) w.start(); else { w.newer = w.loose = false; w.foot = ""; v.runJavaScript("self.take?.()", WebEngineScript.ApplicationWorld) } }
             MouseArea { anchors { fill: parent; margins: -6 } cursorShape: Qt.PointingHandCursor; onClicked: does.act() }
         }
@@ -130,13 +131,12 @@ Window {
                 model: w.back?.rows ?? []
                 Item {
                     required property var modelData; width: col.width; height: says.height
-                    Say { width: 176; text: parent.modelData.of; elide: Text.ElideRight; color: w.ink }
-                    Column { id: says; x: 200; width: parent.width - 200; spacing: 3; Say { width: parent.width; wrapMode: Text.Wrap; text: modelData.says; color: modelData.wrong ? "#f07a9a" : w.ink } Say { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: modelData.more; font.pixelSize: 13 } }
+                    Say { width: 176; text: parent.modelData.of; elide: Text.ElideRight; color: w.c.ink }
+                    Column { id: says; x: 200; width: parent.width - 200; spacing: 3; Say { width: parent.width; wrapMode: Text.Wrap; text: modelData.says; color: modelData.wrong ? w.c.rose : w.c.ink } Say { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: modelData.more; font { family: "JetBrains Mono"; pixelSize: 12 } } }
                 }
             }
-            Rectangle { width: col.width; height: 1; color: w.edge }
             Item { width: col.width; height: 33; Say { anchors.verticalCenter: parent.verticalCenter; text: "As it is written" } Press { id: edit; anchors.right: parent.right; text: "Edit"; onPressed: w.said("state", "edit") } }
-            Say { width: col.width; wrapMode: Text.WrapAnywhere; text: w.back?.text ?? ""; color: w.ink; lineHeight: 1.3; font { family: "JetBrains Mono"; pixelSize: 13 } }
+            Say { width: col.width; wrapMode: Text.WrapAnywhere; text: w.back?.text ?? ""; color: w.c.ink; lineHeight: 1.3; font { family: "JetBrains Mono"; pixelSize: 13 } }
         }
     }
 }

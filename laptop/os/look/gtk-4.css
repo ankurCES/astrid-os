@@ -1,12 +1,36 @@
-/* Astrid OS: our ground, our gold and square corners for GTK 4 programs. An update replaces this file as long as this line stands here. To have your own, take the line away */
-@define-color window_bg_color #070709; @define-color window_fg_color #f2f1ee; @define-color view_bg_color #0c0c10; @define-color view_fg_color #f2f1ee;
-@define-color headerbar_bg_color #070709; @define-color headerbar_fg_color #f2f1ee; @define-color headerbar_backdrop_color #070709; @define-color headerbar_border_color #26262f; @define-color headerbar_shade_color #26262f;
-@define-color sidebar_bg_color #0c0c10; @define-color sidebar_fg_color #f2f1ee; @define-color sidebar_backdrop_color #0c0c10; @define-color sidebar_border_color #26262f; @define-color secondary_sidebar_bg_color #0c0c10; @define-color secondary_sidebar_backdrop_color #0c0c10;
-@define-color card_bg_color #111116; @define-color card_fg_color #f2f1ee; @define-color dialog_bg_color #111116; @define-color dialog_fg_color #f2f1ee; @define-color popover_bg_color #111116; @define-color popover_fg_color #f2f1ee; @define-color overview_bg_color #070709; @define-color thumbnail_bg_color #111116;
-@define-color accent_color #d8b56a; @define-color accent_bg_color #d8b56a; @define-color accent_fg_color #111111;
-:root { --accent-color: #d8b56a; --accent-bg-color: #d8b56a; --accent-fg-color: #111111; --window-radius: 0px; }
-* { border-radius: 0; }
-radio, .avatar { border-radius: 100%; }
-window.csd, window.solid-csd, popover > contents, popover > arrow, .card, .toolbar, .osd, headerbar, dialog-host > dialog.floating sheet { box-shadow: none; }
+/* Astrid OS: our colors for GTK 4 programs, which change them by themselves with the theme. An update replaces this file as long as this line stands here. To have your own, take the line away */
+/* A GTK before 4.20, as in an old Flatpak, skips both of these and stays with its own light and dark */
+@media (prefers-color-scheme: light) {
+  @define-color window_bg_color #fbfcfe; @define-color view_bg_color #fbfcfe; @define-color headerbar_bg_color #fbfcfe; @define-color headerbar_backdrop_color #fbfcfe; @define-color sidebar_bg_color #fbfcfe; @define-color sidebar_backdrop_color #fbfcfe; @define-color secondary_sidebar_bg_color #fbfcfe; @define-color secondary_sidebar_backdrop_color #fbfcfe;
+  @define-color window_fg_color #171a21; @define-color view_fg_color #171a21; @define-color headerbar_fg_color #171a21; @define-color sidebar_fg_color #171a21; @define-color secondary_sidebar_fg_color #171a21; @define-color card_fg_color #171a21; @define-color dialog_fg_color #171a21; @define-color popover_fg_color #171a21; @define-color thumbnail_fg_color #171a21;
+  @define-color dialog_bg_color #ffffff; @define-color popover_bg_color #ffffff;
+  @define-color card_bg_color #eceff5; @define-color thumbnail_bg_color #eceff5;
+  @define-color overview_bg_color #e6e9ef;
+  @define-color headerbar_border_color #d0d5df; @define-color headerbar_shade_color #d0d5df; @define-color headerbar_darker_shade_color #d0d5df; @define-color sidebar_border_color #d0d5df; @define-color sidebar_shade_color #d0d5df; @define-color secondary_sidebar_border_color #d0d5df; @define-color secondary_sidebar_shade_color #d0d5df; @define-color card_shade_color #d0d5df; @define-color popover_shade_color #d0d5df; @define-color shade_color #d0d5df;
+  @define-color theme_bg_color #fbfcfe; @define-color theme_fg_color #171a21; @define-color theme_base_color #fbfcfe; @define-color theme_text_color #171a21; @define-color theme_selected_bg_color #8a6109; @define-color theme_selected_fg_color #ffffff; @define-color borders #d0d5df; @define-color insensitive_bg_color #eceff5; @define-color insensitive_fg_color #7c8495; @define-color insensitive_base_color #fbfcfe; @define-color theme_unfocused_fg_color #545c6c; @define-color theme_unfocused_base_color #ffffff; @define-color error_color #c02f5a; @define-color warning_color #8a6109; @define-color success_color #17774a;
+  :root { --edge: #d0d5df; --accent-color: #8a6109; --accent-bg-color: #8a6109; --accent-fg-color: #ffffff; --success-color: #17774a; --success-bg-color: #17774a; --success-fg-color: #ffffff; --warning-color: #8a6109; --warning-bg-color: #8a6109; --warning-fg-color: #ffffff; --error-color: #c02f5a; --error-bg-color: #c02f5a; --error-fg-color: #ffffff; --destructive-color: #c02f5a; --destructive-bg-color: #c02f5a; --destructive-fg-color: #ffffff; }
+}
+@media (prefers-color-scheme: dark) {
+  @define-color window_bg_color #12141a; @define-color view_bg_color #12141a; @define-color headerbar_bg_color #12141a; @define-color headerbar_backdrop_color #12141a; @define-color sidebar_bg_color #12141a; @define-color sidebar_backdrop_color #12141a; @define-color secondary_sidebar_bg_color #12141a; @define-color secondary_sidebar_backdrop_color #12141a;
+  @define-color window_fg_color #e7e9ef; @define-color view_fg_color #e7e9ef; @define-color headerbar_fg_color #e7e9ef; @define-color sidebar_fg_color #e7e9ef; @define-color secondary_sidebar_fg_color #e7e9ef; @define-color card_fg_color #e7e9ef; @define-color dialog_fg_color #e7e9ef; @define-color popover_fg_color #e7e9ef; @define-color thumbnail_fg_color #e7e9ef;
+  @define-color dialog_bg_color #171a21; @define-color popover_bg_color #171a21;
+  @define-color card_bg_color #20242e; @define-color thumbnail_bg_color #20242e;
+  @define-color overview_bg_color #0b0c10;
+  @define-color headerbar_border_color #2b303c; @define-color headerbar_shade_color #2b303c; @define-color headerbar_darker_shade_color #2b303c; @define-color sidebar_border_color #2b303c; @define-color sidebar_shade_color #2b303c; @define-color secondary_sidebar_border_color #2b303c; @define-color secondary_sidebar_shade_color #2b303c; @define-color card_shade_color #2b303c; @define-color popover_shade_color #2b303c; @define-color shade_color #2b303c;
+  @define-color theme_bg_color #12141a; @define-color theme_fg_color #e7e9ef; @define-color theme_base_color #12141a; @define-color theme_text_color #e7e9ef; @define-color theme_selected_bg_color #e2bd6c; @define-color theme_selected_fg_color #0b0c10; @define-color borders #2b303c; @define-color insensitive_bg_color #20242e; @define-color insensitive_fg_color #6b7282; @define-color insensitive_base_color #12141a; @define-color theme_unfocused_fg_color #9ba2b3; @define-color theme_unfocused_base_color #171a21; @define-color error_color #f27c9c; @define-color warning_color #e2bd6c; @define-color success_color #7ddf9c;
+  :root { --edge: #2b303c; --accent-color: #e2bd6c; --accent-bg-color: #e2bd6c; --accent-fg-color: #0b0c10; --success-color: #7ddf9c; --success-bg-color: #7ddf9c; --success-fg-color: #0b0c10; --warning-color: #e2bd6c; --warning-bg-color: #e2bd6c; --warning-fg-color: #0b0c10; --error-color: #f27c9c; --error-bg-color: #f27c9c; --error-fg-color: #0b0c10; --destructive-color: #f27c9c; --destructive-bg-color: #f27c9c; --destructive-fg-color: #0b0c10; }
+}
+/* The engine cuts the corners of the window and draws its edge. Nothing in it casts a shadow */
+:root { --window-radius: 0px; }
 window.csd, window.solid-csd { outline: none; margin: 0; }
-popover > contents { border: 1px solid #26262f; }
+window.csd, window.solid-csd, popover > contents, popover > arrow, .card, .toolbar, .osd, headerbar, dialog-host > dialog.floating sheet { box-shadow: none; }
+popover > contents, dialog-host > dialog.floating sheet { border: 1px solid var(--edge); }
+/* the chosen row is a tile */
+row:selected, listview > row:selected, columnview row:selected, gridview > child:selected, flowboxchild:selected { background-color: @card_bg_color; color: @card_fg_color; }
+list > row:selected { border-radius: 10px; }
+/* where the theme of a program without libadwaita is more exact than gtk-3.css, which it takes too */
+scale > trough > highlight, progressbar > trough > progress, levelbar > trough > block.filled { background: var(--accent-bg-color); }
+entry:focus-within, spinbutton:focus-within { border-color: var(--accent-bg-color); box-shadow: none; }
+:focus-visible, entry:focus-within, spinbutton:focus-within { outline-color: var(--accent-bg-color); }
+switch > slider { border-color: transparent; }
+selection { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }

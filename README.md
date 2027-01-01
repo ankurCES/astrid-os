@@ -1,40 +1,119 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/astrid-light.svg">
+  <img alt="Astrid" src="docs/images/astrid-dark.svg" width="260">
+</picture>
+
 # Astrid OS
 
-**Astrid OS is an open, local-first ecosystem for intelligence gathering.** It listens to what is broadcast around you, remembers it with time, place and strength, lets an on-device assistant act on it, and rebuilds the ground from that in 3D. It began as a custom Linux operating system for an old phone and is growing into a family of devices that share one idea and one data format:
+**Your laptop, your phone and your radios as one system that runs on hardware you own.**<br>
+Say or type what you want, and the computer opens it, does it or makes it.
 
-- **Phone** — Google Pixel 3a (`sargo`): mainline Linux 6.11 and a Rust userspace with its own HUD shell, on-device AI assistant, wardriving, offline street maps, browser, eSIM/SMS, home-grown car screen.
-- **Cyberdeck** — ClockworkPi uConsole with a Raspberry Pi CM4: the deck driven by arrow keys and four buttons, an inbox that sorts itself, music, notes and code, SSH and remote desktops, a consent-gated lab, and an assistant that asks before it acts.
-- **Pocket companions** — M5Stack Cardputer-Adv and CardputerZero with the Cap LoRa-1262: Wi-Fi, Bluetooth, mesh radios, satellites and sound levels on a handheld, the full deck on HDMI on the Zero, LoRa messages without a phone or network.
-- **Desktop** — Astrid Deck (PyQt/QML, Mac and the devices above): a 3D map of what was heard, search in plain words, patterns, WiGLE survey import, cameras and wristband control.
-- **On the wall** — Astrid Screen: an Android TV or projector home screen and the deck cast to it.
+<a href="https://github.com/ankurCES/astrid-os/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/ankurCES/astrid-os?include_prereleases&sort=date&style=flat-square&labelColor=0b0c10&color=3d4354"></a>
+<a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/ankurCES/astrid-os?style=flat-square&labelColor=0b0c10&color=3d4354"></a>
+<a href="https://github.com/ankurCES/astrid-os/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/ankurCES/astrid-os?style=flat-square&labelColor=0b0c10&color=3d4354"></a>
+<a href="https://github.com/ankurCES/astrid-os/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/ankurCES/astrid-os?style=flat-square&labelColor=0b0c10&color=3d4354"></a>
 
-Everything runs locally, keeps what it collects on hardware you own, and follows one rule: **it only listens** — no attacks, no contents of other people, no recordings. And it now reaches the laptop: **Astrid OS for laptops**, a complete Linux desktop built on the same foundations.
+<img alt="Arch Linux" src="https://img.shields.io/badge/Arch%20Linux-1793d1?style=flat-square&labelColor=0b0c10&logo=archlinux&logoColor=white">
+<img alt="Wayland" src="https://img.shields.io/badge/Wayland-3d4354?style=flat-square&labelColor=0b0c10&logo=wayland&logoColor=white">
+<img alt="Rust" src="https://img.shields.io/badge/Rust-3d4354?style=flat-square&labelColor=0b0c10&logo=rust&logoColor=white">
+<img alt="Qt 6 and QML" src="https://img.shields.io/badge/Qt%206%20and%20QML-3d4354?style=flat-square&labelColor=0b0c10&logo=qt&logoColor=white">
+<img alt="Python" src="https://img.shields.io/badge/Python-3d4354?style=flat-square&labelColor=0b0c10&logo=python&logoColor=white">
+<img alt="CUDA" src="https://img.shields.io/badge/CUDA-5b8a00?style=flat-square&labelColor=0b0c10&logo=nvidia&logoColor=white">
+<img alt="Blender" src="https://img.shields.io/badge/Blender-3d4354?style=flat-square&labelColor=0b0c10&logo=blender&logoColor=white">
+<img alt="Tailscale" src="https://img.shields.io/badge/Tailscale-3d4354?style=flat-square&labelColor=0b0c10&logo=tailscale&logoColor=white">
 
-**Topics:** open-source intelligence-gathering OS ecosystem · Linux phone OS · cyberdeck OS (ClockworkPi uConsole, Raspberry Pi CM4) · laptop OS in progress · Google Pixel 3a (`sargo`) · mainline Linux · Rust userspace · on-device AI assistant · wardriving and Wi-Fi/Bluetooth mapping · offline OpenStreetMap streets · car screen · Astrid Deck (PyQt/QML) · M5Stack Cardputer, Cardputer-Adv and CardputerZero · Meshtastic and LoRa · passive, privacy-first sensing
+<a href="#astrid-os-for-laptops"><img alt="Laptop x86_64" src="https://img.shields.io/badge/Laptop-x86__64-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
+<a href="#install-the-phone"><img alt="Phone Pixel 3a" src="https://img.shields.io/badge/Phone-Pixel%203a-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
+<a href="#uconsole"><img alt="Cyberdeck uConsole" src="https://img.shields.io/badge/Cyberdeck-uConsole-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
+<a href="#cardputer"><img alt="Pocket Cardputer" src="https://img.shields.io/badge/Pocket-Cardputer-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
+<a href="#cardputerzero"><img alt="Pocket CardputerZero" src="https://img.shields.io/badge/Pocket-CardputerZero-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
+<a href="#desktop-app"><img alt="Mac Astrid Deck" src="https://img.shields.io/badge/Mac-Astrid%20Deck-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
+<a href="#tv-app"><img alt="TV Astrid Screen" src="https://img.shields.io/badge/TV-Astrid%20Screen-e2bd6c?style=flat-square&labelColor=0b0c10"></a>
 
-[![Latest release](https://img.shields.io/github/v/release/ankurCES/astrid-os?include_prereleases&sort=date)](https://github.com/ankurCES/astrid-os/releases) [![License](https://img.shields.io/github/license/ankurCES/astrid-os)](LICENSE) [![Devices](https://img.shields.io/badge/devices-Pixel%203a%20%C2%B7%20Cardputer%20%C2%B7%20CardputerZero%20%C2%B7%20uConsole-161618)](docs/DEVICES.md) [![Platform](https://img.shields.io/badge/platform-mainline%20Linux%20%C2%B7%20Rust%20%C2%B7%20Qt-161618)](docs/UI.md)
+[Laptop](#astrid-os-for-laptops) · [Devices](#devices) · [Film](#film) · [It only listens](#it-only-listens) · [Quick start](#quick-start) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing-and-licence)
+
+</div>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-work-light.jpg"><img alt="The desktop: code in the middle, a terminal and files at rest beside it, islands above" src="docs/images/laptop-work-dark.jpg"></picture>
+
+## Astrid OS for laptops
+
+A complete Linux system, based on Arch, with a desktop of its own. There is no dock, no start menu and no desktop full of icons. One thing stands in the middle, the others rest beside it, and you ask for what you want.
+
+| The Line: type it or say it | Quick actions in an island |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-line-light.jpg"><img alt="The Line with what it found" src="docs/images/laptop-line-dark.jpg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-quick-light.jpg"><img alt="Mail, and the quick actions with theme, performance and battery" src="docs/images/laptop-quick-dark.jpg"></picture> |
+| **Music and messages** | **All Flares from afar** |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-middle-light.jpg"><img alt="What plays, and messages as cards" src="docs/images/laptop-middle-dark.jpg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-afar-light.jpg"><img alt="Four places with their windows" src="docs/images/laptop-afar-dark.jpg"></picture> |
+| **The world: your devices and what they heard** | **The lock screen** |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-world-light.jpg"><img alt="A made-up town with the ways of a phone" src="docs/images/laptop-world-dark.jpg"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/laptop-lock-light.jpg"><img alt="The time and a field for the password" src="docs/images/laptop-lock-dark.jpg"></picture> |
+
+*Every picture shows made-up people, places and data. They follow your own light or dark setting, as the desktop does.*
+
+| Part | What it does |
+| --- | --- |
+| **The Line** | Super+Space finds programs, files, mail, tabs and settings. Hold it and speak instead. What it does not find, it asks Astrid |
+| **Islands** | Three small islands float at the top. Left: the window and its Flare. Middle: the time, music and messages. Right: Wi-Fi, Bluetooth, microphone, camera, light or dark, stay awake, performance, battery. Press one and it opens |
+| **Light and dark** | One switch for everything: the desktop, terminals, Firefox, GTK and Qt programs, while they run |
+| **Flares** | A place of its own for each project, with its windows, files, chat and, if you like, a GitHub repository. It is as you left it, also after a restart |
+| **Pieces** | Small tools that Astrid makes while you wait, from live data or your files. They stay beside your work, and you can change them by asking |
+| **Mail, files, code, notes** | In one kind of window, with the same keys everywhere. Mail sorts itself into who waits for you and what can wait |
+| **Astrid** | The assistant in the system. She runs programs, edits files and works in Firefox and Blender. What needs the rights of the system waits until you hold Super+Y |
+| **From your phone** | Look at the laptop or work on it from a browser, over Tailscale and only for devices you let in. The laptop shows who is there |
+| **The way back** | Every change of the system keeps the state before it, and one command returns to it |
+
+Programs of others run as on any Linux: from Arch's repositories, from Flathub, and older ones over X11. NVIDIA's driver and CUDA are included, and the performance mode is one press away.
+
+### Put it on a laptop
+
+It is built and used on one machine, an Acer Predator with Intel and NVIDIA graphics. Other x86_64 laptops with UEFI are untested. There is no ready image to download: you build your own, on a Linux computer with Docker or Podman. First the window engine, then the image:
+
+```bash
+sudo laptop/field/build.sh
+```
+
+```bash
+sudo laptop/build.sh
+```
+
+Then write it to a USB stick on a Mac (without a name it only lists the sticks), and start the laptop from it. **Installing erases the laptop's disk.**
+
+```bash
+laptop/write-stick.sh
+```
+
+The assistant's core comes from a repository of its own that is not public yet. Without it the desktop works, but nobody answers your questions. More: [the plan](laptop/PLAN.md), [how the desktop is put together](laptop/os/README.md), [the window engine](laptop/field/README.md).
+
+## Devices
+
+| Device | Runs | What it does | State |
+| --- | --- | --- | --- |
+| **x86_64 laptop**<br>Acer Predator PHN16S-71 | [Astrid OS for laptops](#astrid-os-for-laptops) | The desktop above | In use. You build the image yourself |
+| **Google Pixel 3a**<br>`sargo` | [Astrid OS](#install-the-phone) | Linux instead of Android. Maps networks, towers, satellites, aircraft and sound; offline streets, camera, browser, mobile data over eSIM, text messages, mesh radio, an assistant, and its own screens in a car | In daily use |
+| **ClockworkPi uConsole**<br>with a CM4 and the 4G module (SIM7600G-H) | [Astrid uConsole](#uconsole) | A cyberdeck for the road and the lab: the map worked with keys, serial, flashing and network tools, Firefox, mail, music, code, and an assistant that asks first | [Card image](https://github.com/ankurCES/astrid-os/releases/tag/uconsole-2026-12-27) |
+| **M5Stack CardputerZero**<br>with the Cap LoRa-1262 | [Astrid CardputerZero](#cardputerzero) | Maps, photos, video and mesh messages in the hand, the whole deck on HDMI | [Card image](https://github.com/ankurCES/astrid-os/releases/tag/cardputerzero-2026-12-26) |
+| **M5Stack Cardputer-Adv**<br>with the Cap LoRa-1262 | [Astrid Cardputer](#cardputer) | A pocket companion: Wi-Fi, Bluetooth, mesh radios, satellites, loudness | [Firmware](cardputer/firmware-2026-12-26.bin) |
+| **Mac** | [Astrid Deck](#desktop-app) | Everything that was heard as a 3D map: search in plain words, patterns, cameras, [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone | In daily use |
+| **Android TV or projector**<br>built for an Anker Nebula | [Astrid Screen](#tv-app) | The TV's home screen, and the deck's picture on the wall | Works |
+| **Meshtastic radio**<br>tested: Heltec V3 | its own firmware | Connects to the phone over Bluetooth | Works |
+
+Other small devices can join over the same cable and the same few lines of text: [docs/DEVICES.md](docs/DEVICES.md).
+
+## Film
+
+<div align="center">
 
 [![Watch the film: This Old Phone Maps Every Signal Around You](https://img.youtube.com/vi/C_CkUOuInqU/maxresdefault.jpg)](https://www.youtube.com/watch?v=C_CkUOuInqU)
 
-**[Watch the film on YouTube](https://www.youtube.com/watch?v=C_CkUOuInqU)**
+**[This Old Phone Maps Every Signal Around You, on YouTube](https://www.youtube.com/watch?v=C_CkUOuInqU)**
 
-![The desktop app walking through collected signals](docs/images/desktop-street.jpg)
+</div>
 
-*All pictures here come from the real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
+## How the devices work together
 
-**Contents:** [What it is](#what-it-is) · [Latest updates](#latest-updates) · [Screens](#screens) · [Supported devices](#supported-devices) · [What you need](#what-you-need) · [Quick start](#quick-start) · [Keys and accounts](#keys-and-accounts) · [Install the phone](#install-the-phone) · [Offline maps](#offline-maps) · [Screen lock](#screen-lock) · [Car screen](#car-screen) · [Cardputer](#cardputer) · [CardputerZero](#cardputerzero) · [uConsole](#uconsole) · [Desktop app](#desktop-app) · [TV app](#tv-app) · [Updating and going back](#updating-and-going-back-to-android) · [Try it without a phone](#try-it-without-a-phone) · [Troubleshooting](#troubleshooting) · [How it is built](#how-it-is-built) · [Contributing and licence](#contributing-and-licence)
-
-## What it is
-
-| Part | Runs on | Does |
-| --- | --- | --- |
-| **Astrid OS** | Google Pixel 3a | Own Linux system instead of Android. Maps networks, Bluetooth devices, mobile towers, satellites, aircraft and sound levels; camera that names what it sees; street maps that work without a network; a web browser and sign-in pages of open Wi-Fi; mobile data over eSIM or SIM and text messages; private messages; mesh radio; an assistant; its own screens in a car (experimental) |
-| **Astrid OS for laptops** | x86_64 laptop (built on an Acer Predator PHN16S-71) | A complete Linux system in which you say or type what you want and the computer opens it, does it or makes it. No dock, bar, start menu or desktop icons: the Line (Super key or voice) is always there, one thing in the middle, others at rest beside it, Flares keep projects (windows, files, pieces, chat, optional GitHub repo) as you left them, three distances to the world map. Arch base, own window engine "the field" (niri fork, GPL-3.0), Pieces (tools Astrid grows beside your work), mail/files/notes/projects in sheets, Blender and Firefox integration, speech ears |
-| **Astrid Cardputer** | M5Stack Cardputer-Adv with the Cap LoRa-1262 | A pocket companion with keys: maps Wi-Fi as you travel, hears Bluetooth, mesh radios and the 902 to 928 MHz band, finds its place by satellite, measures loudness. The deck collects it all over USB |
-| **Astrid CardputerZero** | M5Stack CardputerZero with the Cap LoRa-1262 | A small Linux computer with nothing on it but Astrid. In the hand a menu: map Wi-Fi as you travel, photos and video, Bluetooth, messages over the LoRa mesh, satellites, sound. With an HDMI cable the whole deck appears on the big screen, and its keys steer it. Syncs to the same private repository as the phone |
-| **Astrid uConsole** | ClockworkPi uConsole with a Raspberry Pi CM4 and the 4G module | A cyberdeck for the road and the lab. The deck with a flat map, worked with arrow keys and four buttons; Wi-Fi, Bluetooth, mobile towers and satellites; serial consoles, flashing, network and server tools; Firefox, mail, music, videos, notes, code and projects on GitHub; speech through a headset; and an assistant built into the system that can run all of it, and asks first |
-| **Astrid Deck** | Mac, the CardputerZero and the uConsole | Gets the data over USB or from your private GitHub repository, or opens [WiGLE files](#wi-fi-surveys-from-any-phone) from any phone. 3D map (flat on the CardputerZero and the uConsole), search in plain words, patterns, cameras, hand and wristband control |
-| **Astrid Screen** | Android TV or projector (built for an Anker Nebula) | The TV's home screen, and the deck's picture on the wall |
+Each device listens to what is broadcast around it and remembers it with time, place and strength. The Mac, the uConsole and the CardputerZero rebuild the ground from that. Everything stays on hardware you own.
 
 ```mermaid
 flowchart LR
@@ -52,9 +131,11 @@ flowchart LR
   P -.->|USB cable, experimental| C[Car<br>its own screen]
   P <-->|Tailscale, optional| D
   P -.->|questions, optional| L[Language model]
+  P -->|your private GitHub repository| X[Laptop<br>Astrid OS]
+  X -.->|questions, optional| L
 ```
 
-### It only listens
+## It only listens
 
 This is the rule the project is built on, not a setting.
 
@@ -71,18 +152,32 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | When | What is new |
 | --- | --- |
-| 2026-12-27 | The uConsole as a daily tool: a home screen, Firefox in Astrid's looks, sign-in pages of open Wi-Fi, notes, code, SSH and remote desktops, **Flares** (projects with tasks and an optional GitHub repository), recording of your own network's traffic, Tailscale, speech with a Bluetooth headset, music and videos, a mail inbox that sorts itself, and a position from networks when no satellites are heard. In the deck: Timeline, Contacts, Channels, Traffic and Flares, and a [door for agents (MCP)](#let-agents-ask-mcp) |
+| 2027-01-01 | **A new look for the laptop**: islands instead of lines, messages as cards, light and dark for every program, camera and microphone switches, and it stays awake with the lid closed while Astrid works or the page is open |
 | 2026-12-28 → 30 | **Astrid OS for laptops**: ISO (x86_64, Arch base, UEFI stick/install) with the field window engine, the Line, Flares, Pieces, sheets, web/Blender hooks |
+| 2026-12-27 | The uConsole as a daily tool: a home screen, Firefox in Astrid's looks, sign-in pages of open Wi-Fi, notes, code, SSH and remote desktops, **Flares** (projects with tasks and an optional GitHub repository), recording of your own network's traffic, Tailscale, speech with a Bluetooth headset, music and videos, a mail inbox that sorts itself, and a position from networks when no satellites are heard. In the deck: Timeline, Contacts, Channels, Traffic and Flares, and a [door for agents (MCP)](#let-agents-ask-mcp) |
 | 2026-12-27 | **Astrid uConsole**: a fourth device, a card image for the ClockworkPi uConsole (CM4). The deck with arrow keys, a lab with serial, USB, Bluetooth and network tools, and an assistant on [Microsoft FreeHand](https://github.com/microsoft/FreeHand) that runs the system and asks before it changes anything: [uConsole](#uconsole) [Card image](https://github.com/ankurCES/astrid-os/releases/tag/uconsole-2026-12-27) |
+
+<details>
+<summary>Earlier</summary>
+
+| When | What is new |
+| --- | --- |
 | 2026-12-26 | **Astrid CardputerZero**: a third device, a card image for the M5Stack CardputerZero. A menu in the hand, the whole deck on HDMI, photos and video, messages over the LoRa mesh without a phone or network, sync over Wi-Fi: [CardputerZero](#cardputerzero). Card image on the [release](https://github.com/ankurCES/astrid-os/releases/tag/cardputerzero-2026-12-26) |
 | 2026-12-26 | **Astrid Cardputer**: a second device — M5Stack Cardputer-Adv with the Cap LoRa-1262 (Wi-Fi, Bluetooth, mesh, satellites, sound), handing its data to the deck over USB. Firmware ready to flash: [cardputer/firmware-2026-12-26.bin](cardputer/firmware-2026-12-26.bin) |
 | 2026-12-25 | Text messages over the modem (kept only in the phone's vault); a web browser and sign-in pages of open Wi-Fi; mobile data and eSIM; rear-camera autofocus; the deck as a Mac app of its own |
 | 2026-12-24 | Offline street maps (visited for good, area around you, whole states); Astrid on a car's screen; WiGLE surveys in the deck; screen lock with passcode, pattern or cube; USB shell only while unlocked |
 | 2026-12-23 | The HUD redesign, perception layer (radio, sound, words, world, mesh), the reproducible installer with sealed keys, the deck, TV app and band |
 
-## Screens
+</details>
 
-### Phone
+## More screens
+
+*Real screens with made-up signals and names, in a made-up town. The offline map and the car screen use the public map of Liechtenstein.*
+
+![The desktop app walking through collected signals](docs/images/desktop-street.jpg)
+
+<details open>
+<summary><b>Phone</b></summary>
 
 | Home | Nearby | One network | Signals |
 | --- | --- | --- | --- |
@@ -92,7 +187,10 @@ Logging networks, listening for words and taking pictures are regulated differen
 | --- | --- | --- | --- | --- | --- |
 | ![Sound map](docs/images/phone-sound-map.jpg) | ![Wardriving](docs/images/phone-wardriving.jpg) | ![Offline map](docs/images/phone-maps.jpg) | ![Memory](docs/images/phone-memory.jpg) | ![World](docs/images/phone-world.jpg) | ![Camera](docs/images/phone-camera.jpg) |
 
-### Desktop
+</details>
+
+<details>
+<summary><b>Astrid Deck on the Mac</b></summary>
 
 | Walk through what was heard | Sound as terrain |
 | --- | --- |
@@ -102,37 +200,10 @@ Logging networks, listening for words and taking pictures are regulated differen
 | **Explore** | **Everything from above** |
 | ![Explore](docs/images/desktop-explore.jpg) | ![Above](docs/images/desktop-above.jpg) |
 
-### Car
+</details>
 
-| Road | Nearby |
-| --- | --- |
-| ![The road ahead with collected signals](docs/images/car-road.jpg) | ![What is sending nearby](docs/images/car-nearby.jpg) |
-| **Aircraft** | **Sound** |
-| ![Aircraft](docs/images/car-sky.jpg) | ![Sound level](docs/images/car-sound.jpg) |
-
-### Cardputer
-
-| Home | Drive | Networks |
-| --- | --- | --- |
-| ![Everything it hears around you](docs/images/cardputer-home.jpg) | ![A drive with its way](docs/images/cardputer-drive.jpg) | ![Wi-Fi networks nearby](docs/images/cardputer-networks.jpg) |
-| **Mesh** | **Sky** | **Sound** |
-| ![Mesh radios heard](docs/images/cardputer-mesh.jpg) | ![Satellites overhead](docs/images/cardputer-sky.jpg) | ![How loud it is](docs/images/cardputer-sound.jpg) |
-
-### CardputerZero
-
-| Menu | Drive | Nearby |
-| --- | --- | --- |
-| ![The menu](docs/images/zero-menu.jpg) | ![Mapping Wi-Fi](docs/images/zero-drive.jpg) | ![Wi-Fi networks nearby](docs/images/zero-nearby.jpg) |
-| **Camera** | **Settings** | **The keys while a big screen is connected** |
-| ![Photo or video](docs/images/zero-camera.jpg) | ![Settings](docs/images/zero-settings.jpg) | ![Steering the big screen](docs/images/zero-deck.jpg) |
-| **Mesh: everyone on LongFast** | **Mesh: one node** | **Writing** |
-| ![Messages on the LongFast channel](docs/images/zero-mesh.jpg) | ![Messages with one node](docs/images/zero-mesh-node.jpg) | ![Writing a message](docs/images/zero-mesh-write.jpg) |
-
-What the HDMI screen shows meanwhile, with made-up data:
-
-![The deck on HDMI](docs/images/zero-hdmi.jpg)
-
-### uConsole
+<details>
+<summary><b>uConsole</b></summary>
 
 | The home screen | The assistant asks before it acts |
 | --- | --- |
@@ -146,20 +217,48 @@ What the HDMI screen shows meanwhile, with made-up data:
 | **Buttons the assistant worked out** | **What is plugged in** |
 | ![Controls of a lamp](docs/images/uconsole-controls.jpg) | ![USB devices](docs/images/uconsole-usb.jpg) |
 
-## Supported devices
+</details>
 
-| Device | State |
+<details>
+<summary><b>CardputerZero</b></summary>
+
+| Menu | Drive | Nearby |
+| --- | --- | --- |
+| ![The menu](docs/images/zero-menu.jpg) | ![Mapping Wi-Fi](docs/images/zero-drive.jpg) | ![Wi-Fi networks nearby](docs/images/zero-nearby.jpg) |
+| **Camera** | **Settings** | **The keys while a big screen is connected** |
+| ![Photo or video](docs/images/zero-camera.jpg) | ![Settings](docs/images/zero-settings.jpg) | ![Steering the big screen](docs/images/zero-deck.jpg) |
+| **Mesh: everyone on LongFast** | **Mesh: one node** | **Writing** |
+| ![Messages on the LongFast channel](docs/images/zero-mesh.jpg) | ![Messages with one node](docs/images/zero-mesh-node.jpg) | ![Writing a message](docs/images/zero-mesh-write.jpg) |
+
+What the HDMI screen shows meanwhile, with made-up data:
+
+![The deck on HDMI](docs/images/zero-hdmi.jpg)
+
+</details>
+
+<details>
+<summary><b>Cardputer</b></summary>
+
+| Home | Drive | Networks |
+| --- | --- | --- |
+| ![Everything it hears around you](docs/images/cardputer-home.jpg) | ![A drive with its way](docs/images/cardputer-drive.jpg) | ![Wi-Fi networks nearby](docs/images/cardputer-networks.jpg) |
+| **Mesh** | **Sky** | **Sound** |
+| ![Mesh radios heard](docs/images/cardputer-mesh.jpg) | ![Satellites overhead](docs/images/cardputer-sky.jpg) | ![How loud it is](docs/images/cardputer-sound.jpg) |
+
+</details>
+
+<details>
+<summary><b>Car screen</b></summary>
+
+| Road | Nearby |
 | --- | --- |
-| **Google Pixel 3a** (`sargo`) | Runs Astrid OS. In daily use |
-| **M5Stack Cardputer-Adv** with the **Cap LoRa-1262** (LoRa and satellites) | Runs [Astrid Cardputer](#cardputer). New |
-| **M5Stack CardputerZero** with the **Cap LoRa-1262** | Runs [Astrid CardputerZero](#cardputerzero). New |
-| **ClockworkPi uConsole** with a **Raspberry Pi CM4** and the **4G module** (SIM7600G-H) | Runs [Astrid uConsole](#uconsole). New |
-| Android TV or an Anker Nebula projector | Runs the [TV app](#tv-app) |
-| Meshtastic radio with Bluetooth (tested: Heltec V3) | Connects to the phone |
+| ![The road ahead with collected signals](docs/images/car-road.jpg) | ![What is sending nearby](docs/images/car-nearby.jpg) |
+| **Aircraft** | **Sound** |
+| ![Aircraft](docs/images/car-sky.jpg) | ![Sound level](docs/images/car-sound.jpg) |
 
-Other small devices can join over the same cable and the same few lines of text: [docs/DEVICES.md](docs/DEVICES.md).
+</details>
 
-### The phone
+## The phone in detail
 
 | Phone | Code name | State |
 | --- | --- | --- |
@@ -188,6 +287,7 @@ None of these work yet. They are the realistic candidates, because Linux already
 
 | For | You need |
 | --- | --- |
+| **Laptop** | See [Put it on a laptop](#put-it-on-a-laptop) |
 | **Phone** | A Pixel 3a whose bootloader can be unlocked (phones sold by Verizon usually cannot), a USB-C data cable |
 | **Building** | macOS or Linux, about 25 GB free, [Docker](https://docs.docker.com/get-docker/), [Rust](https://rustup.rs), [Zig](https://ziglang.org/download/), [CMake](https://cmake.org/download/), [fastboot and adb](https://developer.android.com/tools/releases/platform-tools), git, curl, Python 3 |
 | **Desktop app** | macOS, Python 3.12, ffmpeg, adb. Xcode for hand control and the wristband |
@@ -220,6 +320,8 @@ Then start Docker and ask the script what is still missing:
 ```
 
 ## Quick start
+
+For the phone. The other devices have their own sections below.
 
 ```bash
 cp .env.example .env && chmod 600 .env
@@ -846,6 +948,7 @@ Or open a [Wi-Fi survey](#wi-fi-surveys-from-any-phone) of your own.
 
 | Folder | Holds |
 | --- | --- |
+| [`laptop/`](laptop) | The laptop: `os/` the desktop and its helpers, `field/` the window engine, `iso/` the installer, `pieces/` the kit for small tools, `concept/` how it should look |
 | [`install.sh`](install.sh) | Builds everything and installs the phone |
 | [`os/`](os) | Kernel settings and two patches, first start, start script, assistant skills, a simulated car for tests |
 | [`vela-rs/`](vela-rs) | The phone's programs, in Rust. `vela-gfx` draws every screen straight to the display, `vela-car` sends pictures to a car |

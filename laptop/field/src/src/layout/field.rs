@@ -85,7 +85,7 @@ pub struct Near {
     pub edge: f64,
     /// Smallest gap between things at rest.
     pub gap: f64,
-    /// Upper edge of the middle and of the columns: `edge` on a whole pixel.
+    /// Upper edge of the middle and of the columns on a whole pixel: `edge`, or more for the shell.
     top: f64,
     /// Size of the middle. The columns are as high.
     pub middle: Size<f64, Logical>,
@@ -101,7 +101,7 @@ impl Near {
         let Size { w, h, .. } = size;
 
         let edge = (w / 80.).round().clamp(16., 28.);
-        let top = round_logical_in_physical(scale, edge);
+        let top = round_logical_in_physical(scale, edge.max(settings.top));
 
         // Whatever the settings say, the columns keep some room: nothing may get lost.
         let least = f64::min(960., w - 4. * edge - 320.);
@@ -402,8 +402,9 @@ pub struct Far {
 }
 
 impl Far {
-    /// The grid for a screen with this many Flares, the empty one included.
-    pub fn new(size: Size<f64, Logical>, flares: usize) -> Self {
+    /// The grid for a screen with this many Flares, the empty one included, and with room above it
+    /// for the shell.
+    pub fn new(size: Size<f64, Logical>, flares: usize, top: f64) -> Self {
         let flares = flares.max(1);
         // Width and height of the grid at zoom 1, in screens.
         let extent = |columns: usize| {
@@ -420,10 +421,10 @@ impl Far {
 
         let zoom = zoom(columns);
         let (w, h) = extent(columns);
-        // Centred above the Line.
+        // Centred between the islands and the Line.
         let loc = Point::from((
             size.w * (1. - w * zoom) / 2.,
-            (size.h * (1. - h * zoom) - LINE) / 2.,
+            (size.h * (1. - h * zoom) + top - LINE) / 2.,
         ));
         Self {
             size,

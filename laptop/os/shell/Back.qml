@@ -21,19 +21,18 @@ FocusScope {
                     required property int index; readonly property var r: b.rows[index]
                     width: col.width; height: says.height
                     Say { width: 176; text: parent.r?.of ?? ""; wrapMode: Text.NoWrap; elide: Text.ElideRight; color: Tokens.ink }
-                    Column { id: says; x: 200; width: parent.width - 200; spacing: 3; Say { width: parent.width; text: parent.parent.r?.says ?? ""; color: parent.parent.r?.wrong ? Tokens.rose : Tokens.ink } Say { visible: text !== ""; width: parent.width; text: parent.parent.r?.more ?? ""; font.pixelSize: 13 } }
+                    Column { id: says; x: 200; width: parent.width - 200; spacing: 3; Say { width: parent.width; text: parent.parent.r?.says ?? ""; color: parent.parent.r?.wrong ? Tokens.rose : Tokens.ink } Say { visible: text !== ""; width: parent.width; text: parent.parent.r?.more ?? ""; font { family: Tokens.mono; pixelSize: 12 } } }
                 }
             }
             Item { width: 1; height: 6 }
-            Rectangle { width: col.width; height: 1; color: Tokens.edge }
             Item {
                 width: col.width; height: 33
                 Say { height: 33; verticalAlignment: Text.AlignVCenter; text: "As it is written" }
                 Hex { id: edit; anchors.right: parent.right; text: "Edit"; focus: true; onPressed: b.card.edit() }
             }
             // To read and to copy, not to change: that is what the editor is for
-            TextEdit { width: col.width; readOnly: true; selectByMouse: true; activeFocusOnTab: false; text: H.tail(b.card.text, 2000); textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: "#111111"; font { family: Tokens.mono; pixelSize: 13 } Accessible.role: Accessible.StaticText; Accessible.name: "The text of this piece" }
+            TextEdit { width: col.width; readOnly: true; selectByMouse: true; activeFocusOnTab: false; text: H.tail(b.card.text, 2000); textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Tokens.ink; selectionColor: Tokens.gold; selectedTextColor: Tokens.on; font { family: Tokens.mono; pixelSize: 13 } Accessible.role: Accessible.StaticText; Accessible.name: "The text of this piece" }
         }
     }
-    Rectangle { visible: flick.contentHeight > flick.height + 1; x: b.width - 6; y: flick.visibleArea.yPosition * flick.height; width: 2; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.faint }
+    Rectangle { visible: flick.contentHeight > flick.height + 1; x: b.width - 6; y: flick.visibleArea.yPosition * flick.height; width: 3; radius: 1.5; height: flick.visibleArea.heightRatio * flick.height; color: Tokens.faint }
 }

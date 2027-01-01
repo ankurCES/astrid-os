@@ -64,10 +64,10 @@ def state(): return say("state")
 def becomes(what, **want): return wait(f"{what}: {want}, but {state()}", lambda: (s := state()) and all(s[k] == v for k, v in want.items()) and s)
 def hits(text): assert say("open " + text) == {"ok": True}; return [tuple(h) for h in becomes("the text is there", open=True, view="hits", text=text)["hits"]]
 def key(*k): subprocess.run(["wtype", "-s", "150", *k], env=env, check=True)
-# what is on the screen, without what lies in these rectangles
-def picture(without=()):
+# what is on the screen, without what lies in these rectangles, and without the clock and the cards below it: the minute may change in between, and a card goes by itself
+def picture(without=(), clock=((500, 8, 600, 140),)):
     p = bytearray(subprocess.run(["grim", "-t", "ppm", "-"], env=env, check=True, stdout=subprocess.PIPE).stdout[-1600 * 1000 * 3:])
-    for x, y, w, h in without:
+    for x, y, w, h in [*clock, *without]:
         for row in range(y, y + h): p[(row * 1600 + x) * 3:(row * 1600 + x + w) * 3] = bytes(w * 3)
     return p
 def done(what): print("ok", what, flush=True)
@@ -82,7 +82,7 @@ try:
 
     assert os.stat(R + "/astrid").st_mode & 0o777 == 0o700 and os.path.exists(R + "/astrid/halted")
     becomes("closed at first", open=False, text="", hits=[], pending=False, notes=0, names=[])
-    early = time.monotonic(); field({1: (300, 20, 1000, 900), 2: (20, 20, 200, 180)}); opens(9, "early", "x"); field({1: (300, 20, 1000, 900), 2: (20, 20, 200, 180), 9: (1380, 20, 200, 180)}); time.sleep(.7); assert state()["say"] == "", "nobody hears of the first windows after sign-in"
+    early = time.monotonic(); field({1: (300, 56, 1000, 880), 2: (20, 20, 200, 180)}); opens(9, "early", "x"); field({1: (300, 56, 1000, 880), 2: (20, 20, 200, 180), 9: (1380, 20, 200, 180)}); time.sleep(.7); assert state()["say"] == "", "nobody hears of the first windows after sign-in"
     put(events[-1], {"WindowClosed": {"id": 9}}); field({})
     say("toggle"); assert [h[0] for h in becomes("opens", open=True, view="hits", text="")["hits"]][:3] == ["Blender: Garden.blend", "x: One line only", "Firefox: Inbox"], state(); assert ["Firefox", "Opens"] in state()["hits"] and ["Keys", "Shows them"] in state()["hits"], state()   # hardly anything was used yet
     say("toggle"); becomes("closes", open=False)
@@ -91,7 +91,7 @@ try:
     done("opens and closes")
 
     assert hits("firef") == [("Firefox: Inbox", "Goes there"), ("Firefox", "Opens"), ("firef", "Asks Astrid")], state(); assert hits("inbox")[0][0] == hits("firefox: inb")[0][0] == "Firefox: Inbox"
-    field({1: (300, 20, 1000, 900), 2: (20, 20, 200, 180)}); wait("the number that Super would show", lambda: hits("garden")[0] == ("Blender: Garden.blend", "Goes there, Super+2")); field({})
+    field({1: (300, 56, 1000, 880), 2: (20, 20, 200, 180)}); wait("the number that Super would show", lambda: hits("garden")[0] == ("Blender: Garden.blend", "Goes there, Super+2")); field({})
     for word in "help", "keys", "shortcuts": assert hits(word)[0] == ("Keys", "Shows them"), (word, state())
     assert {h[0] for h in hits("settings")} >= {"Wi-Fi", "Bluetooth", "Sound", "Screen", "Power", "Model"}, state()
     assert hits("web brow")[0] == ("Firefox", "Opens"); assert hits("wifi")[0] == ("Wi-Fi", "Settings"); at = lambda t: time.strftime("%b %-d, %-I:%M %p", time.localtime(t)); day = lambda d: at(1798434900 + d * 86400); when, later = at(1798424100), at(1798427700); wait("kept states, which come a moment later, the newest first", lambda: [h for h in hits("undo") if h[0].startswith("Go back")] == [(f"Go back to {day(t)}", "Before: update") for t in (3, 2, 1)] + [("Go back to trip", later), ("Go back to " + when, "Before: install blender")]); assert hits("undo")[0][0] == "Ctrl+Z takes back the last thing", "one key too few must not ask to turn the system back"
@@ -130,7 +130,7 @@ try:
     hits("shut down"); key("-k", "Return", "-k", "Return"); wait("asks for a second Enter, later than a double press", lambda: state()["hits"][0][1] == "Press Enter again"); n = len(actions); key("-k", "Escape"); key("-k", "Escape"); becomes("Escape leaves", open=False); assert len(actions) == n, actions
     hits("shut down"); key("-k", "Return"); time.sleep(.6); key("-k", "Return"); wait("refused, and that is said", lambda: os.path.exists(T + "/out") and open(T + "/out").read() == "systemctl poweroff\nline say Not now, something still has to finish first. Try again in a moment\n")
     # What was asked for comes into the middle, also of a program that does not say so to the engine. Not where somebody types meanwhile
-    there = {1: (300, 20, 1000, 900), 2: (20, 20, 200, 180)}; call = {"FocusWindow": {"id": 9}}
+    there = {1: (300, 56, 1000, 880), 2: (20, 20, 200, 180)}; call = {"FocusWindow": {"id": 9}}
     def film(i): field(there | {i: (1380, 20, 200, 180)}); opens(i, "lisbon plan.txt", "mpv"); time.sleep(.8); put(events[-1], {"WindowClosed": {"id": i}})
     field(there); say("open lisbon plan"); wait("the file", lambda: state()["hits"][0][0] == "lisbon plan.txt"); actions.clear(); key("-k", "Return"); becomes("a file too says that it comes", say="Opening lisbon plan.txt"); time.sleep(.5); film(9); assert actions[1:] == [call] and state()["say"] == "", (actions, state())
     say("open lisbon plan"); wait("the file", lambda: state()["hits"][0][0] == "lisbon plan.txt"); actions.clear(); key("-k", "Return"); time.sleep(.5); key("a"); time.sleep(.4); film(9); assert call not in actions, "somebody typed"; film(9); assert call not in actions, "nobody asked for this one"
@@ -184,26 +184,26 @@ try:
     done("asks before a change to the system")
 
     # inside of the thing it belongs to, in whole words, with a title only where it is needed. Not where nothing is seen, and not over the Line
-    say("close"); homes = {1: (300, 20, 1000, 900), 2: (20, 20, 200, 180), 3: (1380, 20, 200, 180), 4: (20, 220, 200, 180), 5: (1500, 220, 80, 180), 6: (20, 420, 120, 180), 7: (1380, 420, 28, 180), 8: (-400, 620, 200, 180), 10: (1380, 620, 200, 180), 11: (20, 820, 200, 100), 12: (1380, 820, 200, 100)}
+    say("close"); homes = {1: (300, 56, 1000, 880), 2: (20, 20, 200, 180), 3: (1380, 20, 200, 180), 4: (20, 220, 200, 180), 5: (1500, 220, 80, 180), 6: (20, 420, 120, 180), 7: (1380, 420, 28, 180), 8: (-400, 620, 200, 180), 10: (1380, 620, 200, 180), 11: (20, 820, 200, 100), 12: (1380, 820, 200, 100)}
     for i, title, app in (4, "How to build a phased antenna on a balcony \u2014 Mozilla Firefox", "firefox"), (5, "tess@astrid:~/notes/2026/lisbon", "y"), (6, "tess@astrid:~/notes/2026/lisbon", "y"), (7, "narrow", "y"), (8, "outside", "x"), (10, "main - y", "y"), (11, "a" * 90, "org.example.Reader"), (12, "", ""): opens(i, title, app)
-    field(homes); time.sleep(.5); line = (400, 942, 800, 36); seen = [r for i, r in homes.items() if i not in (7, 8)] + [line]; before, around = picture([line]), picture(seen); assert state()["names"] == []
-    names = ["1 Firefox Inbox", "2 Blender", "3 x One line only", "4 Firefox How to build a\u2026", "5 y", "6 y lisbon", "9 y main", "Reader", "A program"]
-    field(homes, names=True); becomes("names", names=names); time.sleep(.4); assert picture([line]) != before; assert picture(seen) == around, "a name covers something else"
+    field(homes); time.sleep(.5); line = (340, 953, 920, 36); seen = [r for i, r in homes.items() if i not in (7, 8)] + [line]; before, around = picture([line]), picture(seen); assert state()["names"] == []
+    names = ["1 Firefox Inbox", "2 Blender", "3 x One line only", "4 Firefox How to\u2026", "5 y", "6 y lisbon", "9 y main", "Reader", "A program"]
+    field(homes, names=True); becomes("names", names=names); time.sleep(.4); assert picture([line]) != before; q = picture(seen); w = [(i // 3 % 1600, i // 4800) for i in range(0, len(q), 3) if q[i:i+3] != around[i:i+3]]; assert not w, ("a name covers something else", len(w), min(w), max(w))
     field(homes, names=True, distance=1); becomes("from afar only the Flare", names=["Firefox"]); field(homes, names=True); say("open x"); becomes("not over the Line", open=True, names=[]); say("close"); becomes("again", open=False, names=names)
     field(homes); becomes("they go", names=[]); time.sleep(.3); assert picture([line]) == before
     # who works here from outside stands in the corner of that window, inside the frame around it, and nowhere else. Also when that window has a dialog, not from afar, and not when no window has those keys
-    corner, pics = (310, 30, 150, 28), os.environ.get("PICS"); plain = picture([line, corner]); hand = lambda i, state="works", name="Phone": {"window": i, "name": name, "state": state}
+    corner, pics = (310, 66, 150, 28), os.environ.get("PICS"); plain = picture([line, corner]); hand = lambda i, state="works", name="Phone": {"window": i, "name": name, "state": state}
     field(homes, guest=hand(1)); becomes("who works", names=["Phone works here"]); time.sleep(.4); assert picture([line]) != before and picture([line, corner]) == plain, "it stands elsewhere"; pics and subprocess.run(["grim", pics + "/guest.png"], env=env)
     field(homes, guest=hand(2, "waits")); becomes("or waits", names=["Phone waits"]); field(homes, guest=hand(99)); becomes("in a dialog", names=["Phone works here"]); field(homes, guest=hand(1, name='x” \u202eSuper+Y')); becomes("a name is foreign", names=["x Super Y works here"])
     field(homes, guest=hand(None)); becomes("no window has them", names=[]); field(homes, distance=1); becomes("from afar", names=["Firefox"]); time.sleep(.4); apart = picture([line]); field(homes, guest=hand(1), distance=1); time.sleep(.6); assert picture([line]) == apart, "it stands there from afar"; field(homes); becomes("and it goes", names=[]); time.sleep(.3); assert picture([line]) == before
-    hair = lambda p: p[(960 * 1600 + 430) * 3:(960 * 1600 + 750) * 3]; assert len({bytes(hair(before)[i:i + 3]) for i in range(0, 900, 3)}) == 1
+    hair = lambda p: b"".join(p[(y * 1600 + 430) * 3:(y * 1600 + 740) * 3] for y in range(960, 980)); empty = lambda: len({hair(p)[i:i + 3] for p in [picture()] for i in range(0, 18600, 3)}) == 1; assert empty(), "nothing stands beside the mark"
     # the keys, also where nothing is open. And an empty Flare next to a full one says where everything is
-    field({}, (), names=True); wait("keys", lambda: hair(picture()) != hair(before)); field({}, ()); wait("and the hairs again", lambda: hair(picture()) == hair(before))
+    field({}, (), names=True); wait("keys", lambda: not empty()); field({}, ()); wait("and the mark alone again", empty)
     put(events[-1], {"WorkspacesChanged": {"workspaces": [{"id": i, "idx": i, "name": None, "output": "HEADLESS-1", "is_active": i == 2, "is_focused": i == 2, "active_window_id": None} for i in (1, 2, 3)]}}); field(homes); becomes("where everything is", say="Nothing is open here. Super+Page Up goes back to Firefox")
     put(events[-1], {"WorkspaceActivated": {"id": 1, "focused": True}}); becomes("back there", say="")
     done("writes numbers, names and keys while Super is held")
 
-    base = {1: (300, 20, 1000, 900), 2: (20, 20, 200, 180), 3: (1380, 20, 200, 180)}; time.sleep(max(0, early + 11 - time.monotonic())); field(base)
+    base = {1: (300, 56, 1000, 880), 2: (20, 20, 200, 180), 3: (1380, 20, 200, 180)}; time.sleep(max(0, early + 11 - time.monotonic())); field(base)
     def comes(i, app, middle=(1,), home=True): opens(i, app, app); field(base | ({i: (20, 220, 200, 180)} if home else {}), middle)
     comes(20, "blender"); becomes("says that it is there", say="Ready: Blender. Super+4"); field(base | {20: base[2]}, (20,)); becomes("it was called", say="")
     comes(21, "blender", (21,)); comes(22, "blender", home=False); time.sleep(.8); assert state()["say"] == "", "not what came into the middle, not a dialog"
@@ -214,8 +214,8 @@ try:
     done("says once that something new is there")
 
     # the outline of a program that is still to come: its name stands in it, for who stands before it also what can be done, and nothing says that it is there
-    say("say"); opens(80, "Paint did not open\nEnter tries again. Super+W forgets it", "astrid-home"); rect = (1360, 60, 200, 300); field({1: (300, 20, 1000, 900), 80: rect}); time.sleep(.7); assert state()["say"] == "", state(); ink = lambda at: len({bytes(p[i:i + 3]) for p in [picture()] for y in range(at[1], at[1] + at[3]) for i in range((y * 1600 + at[0]) * 3, (y * 1600 + at[0] + at[2]) * 3, 3)})
-    assert ink((1370, 190, 180, 40)) > 9 and ink((1360, 60, 200, 100)) == 1; assert hits("paint")[0] == ("Paint did not open", "Goes there, Super+2"), state(); say("close"); field({1: (1360, 60, 200, 300), 80: (300, 20, 1000, 900)}, (80,), names=True); becomes("only its number under Super, as its name stands in it", names=["1 Firefox", "2"]); time.sleep(.3); assert ink((500, 440, 600, 35)) > 9 and ink((500, 475, 600, 30)) > 9 and ink((1370, 190, 180, 40)) == 1
+    say("say"); opens(80, "Paint did not open\nEnter tries again. Super+W forgets it", "astrid-home"); rect = (1360, 60, 200, 300); field({1: (300, 56, 1000, 880), 80: rect}); time.sleep(.7); assert state()["say"] == "", state(); ink = lambda at: len({bytes(p[i:i + 3]) for p in [picture()] for y in range(at[1], at[1] + at[3]) for i in range((y * 1600 + at[0]) * 3, (y * 1600 + at[0] + at[2]) * 3, 3)})
+    assert ink((1370, 190, 180, 40)) > 9 and ink((1360, 60, 200, 100)) == 1; assert hits("paint")[0] == ("Paint did not open", "Goes there, Super+2"), state(); say("close"); field({1: (1360, 60, 200, 300), 80: (300, 56, 1000, 880)}, (80,), names=True); becomes("only its number under Super, as its name stands in it", names=["1 Firefox", "2"]); time.sleep(.3); assert ink((500, 440, 600, 35)) > 9 and ink((500, 475, 600, 30)) > 9 and ink((1370, 190, 180, 40)) == 1
     field(base | {80: rect}); opens(81, "Sunset", "Paint"); field(base | {80: rect, 81: (20, 220, 200, 180)}); time.sleep(.8); assert state()["say"] == "", ("what comes back is no news", state()); opens(82, "Moon", "blender"); field(base | {80: rect, 81: (20, 220, 200, 180), 82: (20, 420, 200, 180)}); becomes("another one is", say="Ready: Blender. Super+6"); [put(events[-1], {"WindowClosed": {"id": i}}) for i in (81, 82)]; field(base | {80: rect}); becomes("it is gone", say="")
     # from afar in those of all Flares, where the engine draws them. Not while they move, nor in the world
     def afar(distance=1, moving=False): put(events[-1], {"FieldChanged": {"distance": distance, "held": None, "stopped": False, "moving": moving, "names": False, "flares": [{"workspace": i, "rect": {"x": x, "y": 100, "width": 640, "height": 400}, "deleted": False, "middle": [80] if i == 2 else [], "wide": False, "things": [{"id": 80, "home": "left:1", "number": 1, "rect": {"x": 300, "y": 20, "width": 1000, "height": 900}, "zoom": 1, "read": False}] if i == 2 else []} for i, x in ((1, 100), (2, 860))]}}); time.sleep(.4); return ink((984, 270, 392, 40)) > 9
@@ -253,7 +253,7 @@ try:
     assert hits("name this flare 🌊")[0][0] == 'Name this Flare "🌊"', state(); assert hits("name this flare tomatoes")[0] == ('Name this Flare "tomatoes"', "Gives it this name"), state(); key("-k", "Return"); named("from the Line", called("tomatoes")); becomes("said", open=False, say='This Flare is called "tomatoes" now')
     assert hits("Rename the flare to Harbor.")[0] == ('Another Flare is called "harbor"', "Type another name"), state(); key("-k", "Return"); time.sleep(.2); assert state()["open"] and not actions; hits("rename"); key("-k", "Return"); becomes("the beginning of it", open=True, text="Name this Flare ", view="hits"); assert not actions
     assert hits("harb")[0] == ("harbor", "Goes to this Flare"), state(); key("-k", "Return"); named("goes there", {"FocusWorkspace": {"reference": {"Id": 2}}}); assert ("Garden plan", "You are in this Flare") in hits("garden pl") and {h[0] for h in hits("flares")[:2]} == {"Garden plan", "harbor"}, state()
-    flares("Firefox 2", "Sound"); wait("a Flare that is called like a program stands behind it", lambda: [h[1] for h in hits("firef")][-3:] == ["Opens", "You are in this Flare", "Asks Astrid"]); assert hits("sound")[0] == ("Sound", "Goes to this Flare"), state(); flares("Garden plan", "harbor")
+    flares("Firefox 2", "Sound"); wait(lambda: f"a Flare that is called like a program stands behind it: {state()['hits']}", lambda: [h[1] for h in hits("firef") if not h[0].startswith("Read ")][-3:] == ["Opens", "You are in this Flare", "Asks Astrid"]); assert hits("sound")[0] == ("Sound", "Goes to this Flare"), state(); flares("Garden plan", "harbor")
     field(base, distance=1); hits("harbor"); key("-k", "Return"); named("and from afar into it", {"FocusWorkspace": {"reference": {"Id": 2}}}, {"Field": {"what": "closer"}}); hits("garden.bl"); key("-k", "Return"); named("the same for a window", {"FocusWindow": {"id": 2}}, {"Field": {"what": "closer"}})
     assert not [h for h in hits("overview") if h[1] == "Super+Z"], "one is there already"; field(base)
     for word, first, what in ("new", "New Flare", "new-flare"), ("delete this fl", "Delete this Flare", "delete-flare"), ("overview", "All Flares from afar", "further"): assert wait(word, lambda: hits(word)[0][0] == first); key("-k", "Return"); named(word, {"Field": {"what": what}})
@@ -274,8 +274,8 @@ try:
     done("says how one gets back, and what asks for the keyboard")
 
     # over a fullscreen program only what can not wait
-    around = [(0, 0, 1600, 942), (0, 978, 1600, 22), (0, 942, 760, 36), (840, 942, 760, 36)]; mark = lambda: len({bytes(p[i:i + 3]) for p in [picture(around)] for y in range(942, 978) for i in range((y * 1600 + 760) * 3, (y * 1600 + 840) * 3, 3)}) > 1
-    keys = lambda: len({bytes(p[i:i + 3]) for p in [picture()] for y in range(952, 957) for i in range((y * 1600 + 560) * 3, (y * 1600 + 740) * 3, 3)}) > 1      # words, where else only a hair is
+    around = [(0, 0, 1600, 950), (0, 992, 1600, 8), (0, 950, 760, 42), (840, 950, 760, 42)]; mark = lambda: len({bytes(p[i:i + 3]) for p in [picture(around)] for y in range(953, 989) for i in range((y * 1600 + 760) * 3, (y * 1600 + 840) * 3, 3)}) > 1
+    keys = lambda: len({bytes(p[i:i + 3]) for p in [picture()] for y in range(960, 980) for i in range((y * 1600 + 560) * 3, (y * 1600 + 740) * 3, 3)}) > 1      # words, where else nothing is
     say("close"); field(base); time.sleep(.3); assert not keys(); full = start("foot", "-F", "-c", "/dev/null", "sleep", "60", stdout=log, stderr=log); time.sleep(1); assert mark(), "the closed Line is there"
     field(base | {1: (0, 0, 1599.4, 999.4)}, names=True); wait("it makes room", lambda: not mark()); assert state()["names"] == []
     say("toggle"); wait("opens over it", mark); key("lisb"); becomes("with the keyboard", open=True, text="lisb"); say("close"); wait("and goes", lambda: not mark())
@@ -284,7 +284,7 @@ try:
     put(watchers[-1], {"working": {"id": "a1", "title": "Install Blender", "out": ":: Retrieving packages..."}}); wait("a change goes on, without the words of the package program", lambda: state()["say"] == "Install Blender: working", 8)
     put(watchers[-1], {"working": None, "result": {"title": "Install Blender", "code": 0, "note": "Done"}}); wait("how a change went can not", mark); assert state()["say"] == "Install Blender: Done"; wait("and not for long", lambda: not mark(), 8); say("toggle"); wait("opens again", mark); say("close"); field(base | {1: (0, 0, 1600, 1000)}, distance=1); wait("from afar it is there", mark); field(base | {1: (0, 0, 1600, 1000)}, distance=1); wait("and says what one can do there", keys); say("name"); wait("but not while a name is typed", lambda: not keys()); key("-k", "Escape"); field(base | {1: (0, 0, 1600, 1000)}); wait("away again", lambda: not mark())
     # who listens or watches: the sentence for 4 s at each change, then a mark of 76x36 and nothing else, on a surface of its own
-    small = [(762, 942, 76, 36)]; plain = picture(small); word = lambda: picture(small) != plain
+    small = [(762, 953, 76, 36)]; plain = picture(small, ()); word = lambda: picture(small, ()) != plain
     def shows(what): wait(what + ": the sentence", word); since = time.monotonic(); wait(what + ": the mark alone", lambda: mark() and not word(), 8); assert 2.5 < time.monotonic() - since < 6, time.monotonic() - since
     film(7, os.getpid()); shows("a film"); time.sleep(1); assert mark() and not word(), "it stays"; film(8, ran[0].pid); shows("one more"); say("toggle"); wait("the Line covers it", word); say("close"); wait("and it is there again", lambda: mark() and not word())
     film(8, ran[0].pid, False); film(7, os.getpid(), False); wait("nobody watches", lambda: not mark(), 12); field(base); full.terminate()
@@ -358,7 +358,7 @@ try:
     put(events[-1], {"WorkspacesChanged": {"workspaces": [{"id": i, "idx": 1, "name": None, "output": f"HEADLESS-{i}", "is_active": True, "is_focused": i == 1, "active_window_id": None} for i in (1, 2)]}})
     def two(distance=0): rect = dict(zip(("x", "y", "width", "height"), (0, 0, 1600, 1000) if not distance else (200, 100, 800, 500))); put(events[-1], {"FieldChanged": {"distance": distance, "held": None, "stopped": False, "moving": False, "names": False, "flares": [{"workspace": i, "rect": rect, "deleted": False, "middle": [i], "wide": False, "things": [{"id": i, "home": "left:1", "number": 1, "rect": rect if i == 2 else dict(rect, width=400), "zoom": 1, "read": False}]} for i in (1, 2)]}})
     seen = lambda n: subprocess.run(["grim", "-o", f"HEADLESS-{n}", "-t", "ppm", "-"], env=env, check=True, stdout=subprocess.PIPE).stdout[-1600 * 1000 * 3:]
-    bright = lambda n: b"\xf2\xf1\xee" in {p[(y * 1600 + x) * 3:(y * 1600 + x) * 3 + 3] for p in [seen(n)] for y in range(614, 632) for x in range(400, 800)}
+    bright = lambda n: b"\xe7\xe9\xef" in {p[(y * 1600 + x) * 3:(y * 1600 + x) * 3 + 3] for p in [seen(n)] for y in range(614, 632) for x in range(400, 800)}
     two(); time.sleep(.5); film_ = seen(2); say("toggle"); becomes("open on the first", open=True); time.sleep(.4); assert seen(2) == film_, "the Line shows itself on the film"
     film(7, os.getpid()); wait("its mark does", lambda: seen(2) != film_); film(7, os.getpid(), False); say("close"); wait("and goes", lambda: seen(2) == film_, 9)
     two(1); time.sleep(.6); assert (bright(1), bright(2)) == (True, False); done("keeps to its own screen")

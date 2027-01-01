@@ -294,13 +294,14 @@ FloatingWindow {
                     model: w.s.road
                     Text {
                         required property var modelData; required property int index; readonly property bool last: index === w.s.road.length - 1
-                        width: Math.min(implicitWidth, w.width / 3); elide: Text.ElideMiddle; text: H.flat(modelData[0]) + (last ? "" : "\u00a0\u00a0>\u00a0\u00a0"); textFormat: Text.PlainText; color: Tokens.faint; font { family: Tokens.face; pixelSize: 13 }
-                        MouseArea { anchors.fill: parent; enabled: !parent.last; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: w.walk(parent.modelData[1]) }
+                        width: Math.min(implicitWidth, w.width / 3); elide: Text.ElideMiddle; text: H.flat(modelData[0]) + (last ? "" : "\u00a0/\u00a0"); textFormat: Text.PlainText; color: last || up.containsMouse ? Tokens.ink : Tokens.soft; font { family: Tokens.mono; pixelSize: 12 }
+                        MouseArea { id: up; anchors.fill: parent; enabled: !parent.last; hoverEnabled: true; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: w.walk(parent.modelData[1]) }
                     }
                 }
-                Text { leftPadding: 13; width: Math.min(implicitWidth, front.width - 58 - x); elide: Text.ElideLeft; text: w.asks ? w.asks + ": " + w.sought : w.typed; textFormat: Text.PlainText; color: Tokens.ink; font { family: Tokens.face; pixelSize: 13 } }
+                Text { leftPadding: 22; rightPadding: 9; width: Math.min(implicitWidth, front.width - 58 - x); elide: Text.ElideLeft; text: w.asks ? w.asks + ": " + w.sought : w.typed; textFormat: Text.PlainText; color: Tokens.ink; font { family: Tokens.mono; pixelSize: 13 }
+                    Rectangle { visible: w.asks !== "" || w.typed !== ""; z: -1; x: 13; y: -3; width: parent.width - 13; height: 24; radius: 8; color: Tokens.raise } }
             }
-            Text { anchors { right: parent.right; rightMargin: 29 } y: 22; width: Math.min(implicitWidth, Math.max(0, parent.width - road.x - road.width - 50)); elide: Text.ElideRight; color: Tokens.faint; textFormat: Text.PlainText; font { family: Tokens.face; pixelSize: 13 }
+            Text { anchors { right: parent.right; rightMargin: 29 } y: 22; width: Math.min(implicitWidth, Math.max(0, parent.width - road.x - road.width - 50)); elide: Text.ElideRight; color: Tokens.soft; textFormat: Text.PlainText; font { family: Tokens.mono; pixelSize: 12 }
                 text: w.counted || (w.unsaved ? "not saved" : H.flat(w.s.fact)) + (text.item?.code && !w.unsaved ? (w.s.fact ? ", line " : "Line ") + text.item.line : "") }
             Text { id: says; x: 29; y: 45; width: parent.width - 58; text: H.flat(w.says); textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; color: Tokens.ink; font { family: Tokens.face; pixelSize: 22 } lineHeight: 30; lineHeightMode: Text.FixedHeight }
 
@@ -329,9 +330,9 @@ FloatingWindow {
                             Item {
                                 width: parent.width; height: 38.5
                                 Text { visible: field.shut; x: rows.names + 26; height: parent.height; verticalAlignment: Text.AlignVCenter; text: "Not while Astrid holds a window"; textFormat: Text.PlainText; color: Tokens.soft; font { family: Tokens.face; pixelSize: 15 } }
-                                Text { x: 10; height: parent.height; verticalAlignment: Text.AlignVCenter; text: H.flat(field.f.label); textFormat: Text.PlainText; color: Tokens.faint; font { family: Tokens.face; pixelSize: 15 } }
+                                Text { x: 10; height: parent.height; verticalAlignment: Text.AlignVCenter; text: H.flat(field.f.label); textFormat: Text.PlainText; color: Tokens.soft; font { family: Tokens.face; pixelSize: 15 } }
                                 Entry {
-                                    id: line; visible: !field.shut; x: rows.names + 26; width: parent.width - x - 10; height: parent.height; hint: ""; secret: field.f.kind === "secret"; files: w.s.body ? t => w.word("paste", { text: t }) : null; input.maximumLength: 100000; input.activeFocusOnTab: false; property bool ours: false
+                                    id: line; visible: !field.shut; x: rows.names + 16; y: 2; width: parent.width - x; hint: ""; secret: field.f.kind === "secret"; files: w.s.body ? t => w.word("paste", { text: t }) : null; input.maximumLength: 100000; input.activeFocusOnTab: false; property bool ours: false
                                     onTextChanged: { field.pick = 0; if (!ours && field.modelData) { w.values[field.modelData] = text; w.touched(field.modelData) } }
                                     Connections { target: w; function onValued() { const t = w.values[field.modelData] ?? ""; if (t !== line.text) { line.ours = true; line.text = t; line.ours = false } } } Component.onCompleted: { ours = true; text = w.values[field.modelData] ?? ""; ours = false }
                                     input.onActiveFocusChanged: if (input.activeFocus) w.place = field.index
@@ -371,20 +372,18 @@ FloatingWindow {
 
             Text { visible: w.tells !== ""; x: 29; y: parent.height - 33; width: parent.width - 58; elide: Text.ElideRight; text: w.tells; textFormat: Text.PlainText; color: Tokens.soft; font { family: Tokens.face; pixelSize: 13 } }
             Row {
-                visible: w.tells === ""; x: 29; y: parent.height - 33; spacing: 22
-                FontMetrics { id: small; font { family: Tokens.face; pixelSize: 13 } }
+                visible: w.tells === ""; x: 29; y: parent.height - 33; spacing: 20
+                FontMetrics { id: small; font { family: Tokens.face; pixelSize: 13 } } FontMetrics { id: keyed; font { family: Tokens.mono; pixelSize: 12 } }
                 Repeater {
-                    model: { let x = 0; return w.foot.filter(f => (x += small.advanceWidth(f) + 22) < front.width - 36 || (x = 1e9, false)) }        // what does not fit is left out from the end on
-                    Row { required property string modelData; readonly property int cut: (modelData + " ").indexOf(" ")
-                        Text { text: parent.modelData.slice(0, parent.cut) + " "; textFormat: Text.PlainText; color: Tokens.soft; font: small.font }
-                        Text { text: parent.modelData.slice(parent.cut + 1); textFormat: Text.PlainText; color: Tokens.faint; font: small.font } }
+                    model: { let x = 0; return w.foot.filter(f => (x += keyed.advanceWidth(f.split(" ")[0]) + small.advanceWidth(f.slice(f.indexOf(" ") + 1)) + 39) < front.width - 38 || (x = 1e9, false)) }        // what does not fit is left out from the end on
+                    Hint { required property string modelData; text: modelData }
                 }
             }
         }
         // At rest and from afar: what it is, and the one sentence
         Item {
             readonly property real big: w.rest ? 1 : Math.max(1, w.width / 500); visible: w.far && (w.title === w.named); width: parent.width / big; height: parent.height / big; scale: big; transformOrigin: Item.TopLeft
-            Text { x: 38; y: 30; width: parent.width - 76; elide: Text.ElideRight; text: H.flat(w.s.road[w.s.road.length - 1]?.[0]); textFormat: Text.PlainText; color: Tokens.faint; font { family: Tokens.face; pixelSize: 32 } }
+            Text { x: 38; y: 30; width: parent.width - 76; elide: Text.ElideRight; text: H.flat(w.s.road[w.s.road.length - 1]?.[0]); textFormat: Text.PlainText; color: Tokens.soft; font { family: Tokens.face; pixelSize: 32 } }
             Text { x: 38; y: 94; width: parent.width - 76; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight; text: H.flat(w.says); textFormat: Text.PlainText; color: Tokens.ink; font { family: Tokens.face; pixelSize: 44 } lineHeight: 57; lineHeightMode: Text.FixedHeight }
         }
     }

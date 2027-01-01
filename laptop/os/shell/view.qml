@@ -2,7 +2,7 @@
 //@ pragma AppId astrid-piece
 // Qt asks for the keyboard for every window it opens, and the engine then puts a new card over your work. Whoever wants a card in the middle calls it
 //@ pragma Env QT_WAYLAND_DISABLED_INTERFACES = xdg_activation_v1
-// The colors of the dialog that chooses a file or a folder
+// The letters of the dialog that chooses a file or a folder
 //@ pragma Env QT_QUICK_CONTROLS_STYLE = Basic
 //@ pragma Env QT_QUICK_CONTROLS_CONF = /usr/share/astrid/shell/parts/dialog.conf
 import QtQuick

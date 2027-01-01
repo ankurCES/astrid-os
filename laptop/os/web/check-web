@@ -221,7 +221,7 @@ def t_stays():
     web('show', str(ask(do='tabs')['tabs'][0]['n'])); go('order'); assert len(windows()) == n + 2
 def t_row():
     """The row says how many tabs there are, when there is more than one."""
-    def row(): time.sleep(.8); return subprocess.run(['grim', '-t', 'ppm', '-g', '900,20 420x46', '-'], env=env, stdout=subprocess.PIPE, check=True).stdout
+    def row(): time.sleep(.8); return subprocess.run(['grim', '-t', 'ppm', '-g', '900,56 420x46', '-'], env=env, stdout=subprocess.PIPE, check=True).stdout
     front(' — Mozilla'); start('firefox', '--new-window', N + 'article'); time.sleep(1.5); one = row(); start('firefox', '--new-tab', N + 'article'); time.sleep(1); picture('13-two-tabs'); two = row(); key('ctrl', 'w'); assert one != two and row() == one
 def t_cut():
     s = socket.socket(socket.AF_UNIX); s.settimeout(15); s.connect(W + '/r/astrid/web.sock'); s.sendall(b'{"do":"listen"}\n'); time.sleep(.2); start('firefox', N + 'cut'); time.sleep(1.2); picture('14-loading'); got = json.loads(s.makefile().readline()); assert got == {'broken': {'file': W + '/home/Downloads/cut.dwg', 'from': 'news.example'}}, got
@@ -294,20 +294,20 @@ l.select_row(l.get_row_at_index(1)); GLib.MainLoop().run()"""
 QT = """import sys; from PyQt6.QtWidgets import *; from PyQt6.QtCore import Qt; a = QApplication(sys.argv); w = QMainWindow(); w.setWindowTitle('Qt'); w.menuBar().addMenu('File'); w.menuBar().addMenu('Edit'); c = QWidget(); w.setCentralWidget(c); g = QVBoxLayout(c); w.resize(700, 480)
 def row(*l): h = QHBoxLayout(); [h.addWidget(x) for x in l]; g.addLayout(h)
 k = QCheckBox('Keep it'); k.setChecked(True); r = QRadioButton('Large'); r.setChecked(True); s = QSlider(Qt.Orientation.Horizontal); s.setValue(40); b = QPushButton('Save'); b.setDefault(True); l = QListWidget(); l.addItems(['Harbor', 'Rack 12', 'Mast']); l.setCurrentRow(1); g.addWidget(QLabel('Antennas')); row(QLineEdit('a letter'), QLineEdit(placeholderText='another'), QPushButton('Cancel'), b); row(k, QCheckBox('Not this'), r, s); g.addWidget(l); w.show(); a.exec()"""
-def beside(name, *cmd, ground=(7, 7, 9), least=500, has=(), **more):
+def beside(name, *cmd, ground=(18, 20, 26), least=500, has=(), **more):
     for w in windows(): niri({'Action': {'CloseWindow': {'id': w['id']}}})
     wait('the others close', lambda: not windows(), 15); start('foot', '-T', 'Rack 12', 'sh', '-c', 'printf "\\n  $ make check\\n  12 tests, all good\\n"; exec sleep 99'); wait('foot', windows); p = start(*cmd, env=env | more); w = wait(name, lambda: next((w for w in windows() if w['app_id'] != 'foot'), None), 15); time.sleep(.5); niri({'Action': {'FocusWindow': {'id': w['id']}}}); time.sleep(1.2); picture('w-' + name)
     x = subprocess.run(['grim', '-t', 'ppm', '-'], env=env, stdout=subprocess.PIPE).stdout; width, height = map(int, x.split(None, 3)[1:3]); x = x[-width * height * 3:]; seen = {}
     for i in range(0, len(x), 3 * 997): c = tuple(x[i:i + 3]); seen[c] = seen.get(c, 0) + 1
     print('  ', name, repr(w['app_id']), 'most of it:', sorted(seen, key=seen.get)[-3:]); assert not ground or seen.get(ground, 0) >= least, seen.get(ground); every = set(zip(x[::3], x[1::3], x[2::3])) if has else (); assert set(has) <= set(every), (name, has); p.terminate()
 def t_windows():
-    shutil.copytree(W + '/os/look', W + '/home/look'); [(os.makedirs(f'{W}/home/.config/gtk-{n}.0', exist_ok=True), shutil.copy(f'{W}/os/look/gtk-{n}.css', f'{W}/home/.config/gtk-{n}.0/gtk.css')) for n in (3, 4)]; write('form.py', FORM); write('qt.py', QT)
-    beside('gtk3', 'python3', W + '/form.py', '3.0', GDK_BACKEND='wayland', has=[(240, 122, 154)]); beside('gtk4', 'python3', W + '/form.py', '4.0'); beside('qt', 'python3', W + '/qt.py', QT_QPA_PLATFORMTHEME='gtk3', QT_GUI_GTK_JSON=W + '/os/look/qt.json', has=[(90, 90, 102)])        # the edge of a field: 3:1 on our ground
+    shutil.copytree(W + '/os/look', W + '/home/look'); [(os.makedirs(f'{W}/home/.config/gtk-{n}.0', exist_ok=True), shutil.copy(f'{W}/os/look/gtk-{n}.css', f'{W}/home/.config/gtk-{n}.0/gtk.css')) for n in (3, 4)]; [(os.makedirs(d := f'{W}/home/.local/share/themes/Astrid-dark/gtk-{n}.0', exist_ok=True), shutil.copy(W + '/os/look/Astrid-dark.css', d + '/gtk.css')) for n in (3,)]; write('form.py', FORM); write('qt.py', QT)
+    beside('gtk3', 'python3', W + '/form.py', '3.0', GDK_BACKEND='wayland', GTK_THEME='Astrid-dark', has=[(242, 124, 156)]); beside('gtk4', 'python3', W + '/form.py', '4.0', ADW_DEBUG_COLOR_SCHEME='prefer-dark'); beside('qt', 'python3', W + '/qt.py', QT_QPA_PLATFORMTHEME='gtk3', QT_GUI_GTK_JSON=W + '/os/look/qt.json', has=[(107, 114, 130)])        # the edge of a field: 3:1 on our ground
     if shutil.which('gnome-text-editor'): beside('text-editor', 'gnome-text-editor', '--standalone', W + '/serve.py', ground=None)
-    start('xwayland-satellite', ':7'); time.sleep(1); beside('x11', 'python3', W + '/form.py', '3.0', GDK_BACKEND='x11', DISPLAY=':7')
+    start('xwayland-satellite', ':7'); time.sleep(1); beside('x11', 'python3', W + '/form.py', '3.0', GDK_BACKEND='x11', GTK_THEME='Astrid-dark', DISPLAY=':7')
 def t_film():
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', W + '/film.mp4'], check=True, env=env); conf = W + '/os/etc/mpv'
-    beside('mpv', 'mpv', '--no-audio', '--config-dir=' + conf, '--script-opts-append=osc-visibility=always', W + '/film.mp4', ground=(216, 181, 106), least=2)        # the line that shows where the film is
+    beside('mpv', 'mpv', '--no-audio', '--config-dir=' + conf, '--script-opts-append=osc-visibility=always', W + '/film.mp4', ground=(226, 189, 108), least=2)        # the line that shows where the film is
     r = subprocess.run(['mpv', '--no-audio', '--config-dir=' + conf, '--frames=5', '--msg-level=vd=v', W + '/film.mp4'], env=env, capture_output=True, text=True, timeout=30).stdout; print('  ', next((l for l in r.splitlines() if 'hardware' in l.lower()), r[-300:]))
 
 only = os.environ.get('ONLY'); bad = 0

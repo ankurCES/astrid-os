@@ -1,5 +1,6 @@
 [org/gnome/desktop/interface]
 color-scheme='prefer-dark'
+gtk-theme='Astrid-dark'
 accent-color='yellow'
 font-name='Schibsted Grotesk 11'
 monospace-font-name='JetBrains Mono 11'

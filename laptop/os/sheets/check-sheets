@@ -11,12 +11,12 @@ import atexit, collections, glob, json, os, re, shutil, signal, socket, subproce
 OS = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); FIELD = os.environ.get('FIELD') or sys.exit(__doc__); SCALE = float(os.environ.get('SCALE', 2)); PICTURES = os.environ.get('PICTURES')
 T = os.path.realpath(tempfile.mkdtemp(prefix='s-', dir=os.environ.get('XDG_CACHE_HOME') or '/tmp')); R, ran = T + '/r', []        # a Wayland socket needs a short path
 for d in 'r', 'r/astrid': os.mkdir(f'{T}/{d}', 0o700)
-for d in 'home', 'bin', 'data/org.kde.syntax-highlighting/themes': os.makedirs(f'{T}/{d}')
+for d in 'home', 'bin', 'config/astrid', 'data/org.kde.syntax-highlighting/themes': os.makedirs(f'{T}/{d}')
 def write(name, text, mode=0o644):
     with open(f'{T}/{name}', 'w') as f: f.write(text)
     os.chmod(f'{T}/{name}', mode)
 def text(name): return open(f'{T}/{name}').read()
-env = {k: v for k, v in os.environ.items() if k in ('USER', 'LOGNAME')} | dict(HOME=T + '/home', PATH=T + '/bin:/usr/bin', XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + '/state', XDG_DATA_HOME=T + '/data', XDG_CACHE_HOME=T + '/cache', XDG_CONFIG_HOME=T + '/config', LANG='C.UTF-8', TZ='America/New_York',
+env = {k: v for k, v in os.environ.items() if k in ('USER', 'LOGNAME', 'ASTRID_THEME')} | dict(HOME=T + '/home', PATH=T + '/bin:/usr/bin', XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + '/state', XDG_DATA_HOME=T + '/data', XDG_CACHE_HOME=T + '/cache', XDG_CONFIG_HOME=T + '/config', LANG='C.UTF-8', TZ='America/New_York',
     DBUS_SESSION_BUS_ADDRESS='unix:path=/nowhere', DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nowhere', QS_DISABLE_CRASH_HANDLER='1', QS_DISABLE_FILE_WATCHER='1', QS_NO_RELOAD_POPUP='1', QSG_RENDER_LOOP='basic', MALLOC_CONF='narenas:1', __EGL_VENDOR_LIBRARY_FILENAMES='/usr/share/glvnd/egl_vendor.d/50_mesa.json')
 
 # ---- the desktop as it is installed, in a folder of its own
@@ -24,9 +24,7 @@ for d in 'shell', 'sheets', 'pieces', 'bin': shutil.copytree(f'{OS}/{d}', f'{T}/
 for f in glob.glob(T + '/os/sheets/*.py'): f.endswith('/clerk.py') or os.unlink(f)        # the source of this test alone answers here
 fonts = next(f for f in (OS + '/../../../../../deck/fonts', '/usr/share/fonts/astrid', OS + '/../fonts') if os.path.isfile(f + '/JetBrainsMono-Regular.ttf'))
 for f, size, name in ('JetBrainsMono-Regular', 14, 'code'), ('SchibstedGrotesk', 15, 'letters'): subprocess.run([OS + '/sheets/airy', f'{fonts}/{f}.ttf', str(size), '24', f'{T}/os/shell/{name}.ttf'], check=True)
-style = lambda c, *names: {n: {'text-color': c} for n in names}        # stands in until the colors of the sheets come with the code
-write('data/org.kde.syntax-highlighting/themes/astrid.theme', open(OS + '/sheets/astrid.theme').read() if os.path.isfile(OS + '/sheets/astrid.theme') else json.dumps({'metadata': {'name': 'Astrid', 'revision': 1}, 'editor-colors': {},
-    'text-styles': {**style('#f2f1ee', *'Normal Function Variable Operator BuiltIn Extension Attribute DataType DecVal BaseN Float Constant CommentVar RegionMarker Information Warning Alert Others Error'.split()), **style('#8fb0ff', 'Keyword', 'ControlFlow', 'Import', 'Preprocessor'), **style('#5fe08f', 'String', 'VerbatimString', 'SpecialString', 'Char', 'SpecialChar'), **style('#55545e', 'Comment', 'Documentation', 'Annotation')}}))
+for f in 'astrid', 'astrid-day': shutil.copy(f'{OS}/sheets/{f}.theme', f'{T}/data/org.kde.syntax-highlighting/themes')
 # In this copy the window process has one door more, through which the test asks what it holds
 v = text('os/shell/sheets.qml').rstrip(); write('os/shell/sheets.qml', v[:-1] + '''    IpcHandler { target: "test"; function ask(what: string): string { try { return JSON.stringify(eval(what)) ?? "null" } catch (e) { return JSON.stringify("ERROR " + e) } } }
     function first() { return sheets[Object.keys(sheets)[0]] }
@@ -545,7 +543,7 @@ def what_enter_opens():
 def the_pointer():
     """The row under the pointer and the chosen one do not look alike."""
     v = opens('made:files'); still(); r = field['flares'][0]['things'][0]['rect']; at = {i: ask(f'(() => {{ const w = {v}, r = w.rows_(), l = r.place({json.dumps(i)}), p = r.mapToItem(null, r.width / 2, l.y + 4); return [p.x, p.y] }})()') for i in 'ade'}; hand(f'point {int(r["x"] + at["d"][0])} {int(r["y"] + at["d"][1] + 8)}'); time.sleep(.3); picture('22-pointer')
-    look = lambda i: subprocess.run(['grim', '-t', 'ppm', '-g', f'{int(r["x"] + at[i][0])},{int(r["y"] + at[i][1])} 2x2', '-'], env=env, check=True, stdout=subprocess.PIPE).stdout[-3:]; assert look('a') > look('d') > look('e'), [look(i) for i in 'ade']
+    look = lambda i: subprocess.run(['grim', '-t', 'ppm', '-g', f'{int(r["x"] + at[i][0])},{int(r["y"] + at[i][1])} 2x2', '-'], env=env, check=True, stdout=subprocess.PIPE).stdout[-3:]; l = [look(i) for i in 'ade']; assert len(set(l)) == 3 and sorted(l) in (l, l[::-1]), l
 
 @part
 def the_time_is_there():
@@ -604,6 +602,14 @@ def called_right_after():
     time.sleep(3); focus(); is_(v + '.middle', False); time.sleep(.6); assert ask(v + '.middle') is False, 'later it is the person who goes there'; p.terminate()
     closes(); stage['view'].kill(); stage['clerk'].kill(); write('state/astrid/sheets.json', json.dumps({'open': ['mail:'], 'session': ['yesterday', 'x']})); sheet('back'); is_('sheets["mail:"]?.back', True, seconds=9); is_('sheets["mail:"].early', True)
     v = opens('made:files'); ask('sheets["mail:"].come()'); time.sleep(.6); is_(v + '.middle', True, 'not behind one of last time'); w = opens('made:diff', 'astrid'); ask(w + '.come()'); time.sleep(.6); assert ask(v + '.middle') is False, 'where the person goes she stays'
+
+@part
+def by_day():
+    """What stands there takes on the other colors at once, the text too, and the way back in it stays."""
+    if 'ASTRID_THEME' in env: return        # it is always day, for the pictures
+    def turns(word): write('config/astrid/new', word); os.replace(T + '/config/astrid/new', T + '/config/astrid/theme'); is_('Tokens.light', word == 'light'); time.sleep(.3); return ask("[Tokens.sheet, Tokens.ink, " + t + ".paint.theme.name].map(String)")
+    file('day.py', CODE); v = opens('~/made/day.py'); t = v + '.body_()'; types('x'); night = turns('dark'); day = turns('light'); picture('24-by-day'); assert [night[2], day[2]] == ['Astrid', 'Astrid Day'] and night[:2] != day[:2], (night, day)
+    key('ctrl+z'); wait('the way back stays', lambda: file('day.py') == CODE); assert turns('dark') == night
 
 @part
 def looks():

@@ -30,6 +30,7 @@ from types import SimpleNamespace
 
 STATE, DB, LISTS, DEVICES, INPUTS = '/usr/lib/astrid/root/state', '/run/astrid-root/db', '/var/lib/pacman/sync', '/dev/input', '/sys/class/input'
 MAIL, SEND, FLATS = '/run/astrid/mail.sock', '/usr/share/astrid/mail/send', '/var/lib/flatpak'
+CAMERA = '/usr/lib/astrid/root/camera'
 OUT, SHUT, OPEN, SNAPS = '/usr/lib/astrid/root/out', '/etc/astrid/nobody', '/etc/astrid/door', '/.snapshots'
 PLUG = '/usr/lib/gstreamer-1.0/libgst{}.so'        # what makes the picture
 GUESTS, GATE, PAGE = '/home/.astrid-guests/guests.json', '/run/astrid/door/door.sock', 'unix:/run/astrid/door/page.sock'
@@ -83,12 +84,13 @@ ACTIONS = {'install': ('Say the exact names of packages, up to 32', {'names': pa
            'keep': ('A name is made of small letters, digits and -, such as before-trip', {'name': lambda v: word(KEPT, v)}), 'goback': ('See the names with os-sys states', {'name': lambda v: word(f'{KEPT}|{DATED}', v)}),
            'app': ('Say the name that Flathub uses, such as org.blender.Blender', {'id': lambda v: word(APP, v)}), 'app-remove': ('Say the name that Flathub uses, such as org.blender.Blender', {'id': lambda v: word(APP, v)}), 'send': ('Letters are sent from Mail', {'id': lambda v: word(LETTER, v)}),
            'press': ('Buttons are pressed by desk', {'name': says(0, 90), 'window': says(1, 90)}), 'let-again': ('It takes nothing else', {}),
+           'camera': ('It is on or off: os-sys camera off', {'on': flag}),
            'door': ('It is opened or closed: os-sys door open', {'open': flag}), 'let-in': ('A device is let in while it asks: os-sys let-in', {'id': lambda v: word(DEVICE, v), 'ask': flag, 'work': flag}), 'let-go': ('Such as: os-sys let-go NAME', {'id': lambda v: word(DEVICE, v)}),
            'may': ('Such as: os-sys may NAME work', {'id': lambda v: word(DEVICE, v), 'ask': flag, 'work': flag}),
            'leave-open': ('The Line leaves it open: leave it open for my phone', {'id': lambda v: word(DEVICE, v), 'window': lambda v: v == 'all' or type(v) is int and 0 < v < 1 << 64, 'thing': says(1, 24), 'work': flag, 'until': lambda v: type(v) is int and 0 < v < 1 << 40})}
 KEYS = {'propose': {'do', 'action', 'args'}, 'refuse': {'do', 'id'}, 'watch': {'do'}, 'states': {'do'}, 'unlocked': {'do', 'with'}}
 
-KIND = {'send': 1, 'press': 2, 'let-again': 3, 'door': 4, 'let-in': 5, 'may': 6, 'leave-open': 7}
+KIND = {'send': 1, 'press': 2, 'let-again': 3, 'door': 4, 'let-in': 5, 'may': 6, 'leave-open': 7, 'camera': 8}
 
 def understood(line):
     def pairs(p):
@@ -256,6 +258,7 @@ async def plan(do, a, id):
         try: at = os.stat(SHUT).st_mtime
         except FileNotFoundError: raise Already('Nobody is kept out') from None
         time.tzset(); return made('Let your devices in again', [f'Everybody was put out {time.strftime("%b %-d, %-I:%M %p", time.localtime(at))}', 'Your own devices can come in again as before'], [[OUT, 'again']])
+    if do == 'camera': return made('Turn the camera on', ['Programs can find it again. The island says which one uses it'], [[CAMERA, 'on']], 'The camera is on')
     if do == 'door':
         if os.path.exists(SHUT): raise No('Nobody gets in right now. Let your devices in again first')
         if not all(os.path.exists(PLUG.format(n)) for n in ('pipewire', 'va')): raise No('The picture needs two packages: os-sys install gst-plugin-pipewire gst-plugin-va')        # before anything is public. No longer than this, or the Line cuts the command off
@@ -429,7 +432,7 @@ def send(w, o):
     if w.transport.get_write_buffer_size() > 1 << 20: w.transport.abort()        # it does not listen
 
 class Root:
-    def __init__(self): self.q, self.watchers, self.tasks, self.clients, self.noes, self.rest, self.last, self.left = None, set(), set(), 0, [0] * 8, [0] * 8, time.monotonic(), None        # both for changes, for letters, for buttons, for the way back in, for the page, for devices, for what they may and for leaving open: what Astrid asks for must not lock the others
+    def __init__(self): self.q, self.watchers, self.tasks, self.clients, self.noes, self.rest, self.last, self.left = None, set(), set(), 0, [0] * 9, [0] * 9, time.monotonic(), None        # both for changes, for letters, for buttons, for the way back in, for the page, for devices, for what they may and for leaving open: what Astrid asks for must not lock the others
     def tell(self, **o):
         for w in self.watchers: send(w, o)
 
@@ -463,7 +466,7 @@ class Root:
             if self.left and self.left.uid == uid: self.shuts('Somebody is back')        # the look each second may miss it when the screen is locked again at once
             if q and (known := q.known) and q.uid == uid and await knows(uid, m['with']): known.set()
             send(w, {'ok': True})
-        elif m['action'] == 'let-go' or m['action'] == 'door' and not m['args']['open'] or m['action'] == 'may' and not any(k['id'] == m['args']['id'] and k['counts'] and grown(k, m['args']) for k in guests()): await self.away(w, uid, m['action'], m['args'])
+        elif m['action'] == 'let-go' or m['action'] == 'camera' and not m['args']['on'] or m['action'] == 'door' and not m['args']['open'] or m['action'] == 'may' and not any(k['id'] == m['args']['id'] and k['counts'] and grown(k, m['args']) for k in guests()): await self.away(w, uid, m['action'], m['args'])
         else:
             if q: raise No('Something else is open: wait until it is answered and done')
             if (wait := self.rest[KIND.get(m['action'], 0)] - time.monotonic()) > 0: n = int(wait // 60) + 1; n = f'{n} minute{"s" * (n > 1)}'; raise No(f'The next question can come in {n}. The letter is kept' if m['action'] == 'send' else f'Three questions in a row had no yes. The next one can come in {n}')
@@ -484,6 +487,7 @@ class Root:
             elif do == 'let-go':
                 if self.left and self.left.id == a['id']: self.shuts('it is out')
                 l = guests(); note = next((f'{k["name"]} is out for good' for k in l if k['id'] == a['id']), 'That device is not let in'); lets([k for k in l if k['id'] != a['id']])
+            elif do == 'camera': code, _ = await job(f'astrid-job-{secrets.token_hex(4)}', [CAMERA, 'off']); note = 'A camera did not go off' if code else 'The camera is off. No program finds it until you turn it on'
             else: self.shuts('the page closes'); lets([]); code, text = await job(f'astrid-job-{secrets.token_hex(4)}', [*AWAKE, OUT, 'close']); note = reason(text)        # and nobody is on the list, if a step back to an older state should open the page again
         except (OSError, No): traceback.print_exc(); code, note = 1, 'That did not work. See: journalctl -u astrid-root'
         send(w, {'done': True, 'code': code, 'note': note}); print(f'uid={uid} {do} {json.dumps(a)}: {note}', file=sys.stderr, flush=True)

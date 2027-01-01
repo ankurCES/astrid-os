@@ -27,7 +27,7 @@ Part {
     Keys.onUpPressed: e => step(e, -1); Keys.onDownPressed: e => step(e, 1)
     Keys.onReturnPressed: e => { if (!e.isAutoRepeat) press(rows[chosen]) } Keys.onEnterPressed: e => { if (!e.isAutoRepeat) press(rows[chosen]) }
 
-    Rectangle { visible: !p.empty; width: p.width; height: 300; color: Tokens.ground }
+    Rectangle { visible: !p.empty; width: p.width; height: 300; radius: Tokens.round; color: Tokens.ground }
     Ground { id: ground; visible: p.rows.length > 0; width: p.width; height: 300; flat: true; mid: Qt.point(width / 2, height / 2); ends: Qt.vector4d(-2, -1, height + 1, height + 2) }
 
     // Names stand beside their hexagon where they cover nothing, the chosen one always
@@ -45,19 +45,19 @@ Part {
         model: p.spots.length
         Part.Say {
             required property int index; readonly property var b: p.names[index] ?? null; readonly property var s: p.spots[index] ?? null; readonly property bool on: s !== null && s === p.here
-            visible: b !== null; x: b?.x ?? 0; y: b?.y ?? 0; z: on ? 1 : 0; width: b?.w ?? 0; height: 20; verticalAlignment: Text.AlignVCenter; text: b?.text ?? ""; color: p.old ? Tokens.faint : on ? Tokens.ink : Tokens.soft
+            visible: b !== null; x: b?.x ?? 0; y: b?.y ?? 0; z: on ? 1 : 0; width: b?.w ?? 0; height: 20; verticalAlignment: Text.AlignVCenter; text: b?.text ?? ""; color: on && !p.old ? Tokens.ink : Tokens.soft
             Accessible.role: Accessible.Button; Accessible.onPressAction: p.press(p.rows[s?.of[0]])
             Rectangle { z: -1; x: -4; width: parent.width + 8; height: 20; color: Tokens.ground }
         }
     }
-    Spots.Corners { readonly property var at: p.here ? ground.where(p.here.x, p.here.y, 0) : null; visible: at !== null; size: 8; width: 28; height: 26; x: (at?.x ?? 0) - 14; y: (at?.y ?? 0) - 13 }
+    Spots.Ring { readonly property var at: p.here ? ground.where(p.here.x, p.here.y, 0) : null; visible: at !== null; width: 28; height: 26; x: (at?.x ?? 0) - 14; y: (at?.y ?? 0) - 13 }
 
     // How far it is: a round number of miles, 50 to 150 px long
     Item {
         readonly property real miles: { const m = 50 * ground.mpp / 1609.34, ten = 10 ** Math.floor(Math.log10(m)); return [1, 2, 5, 10].map(n => n * ten).find(n => n >= m) ?? 10 * ten }
         visible: ground.visible; x: 14; y: 282; width: miles * 1609.34 / ground.mpp
         Rectangle { width: parent.width; height: 1; color: Tokens.soft } Rectangle { y: -4; width: 1; height: 5; color: Tokens.soft } Rectangle { x: parent.width - 1; y: -4; width: 1; height: 5; color: Tokens.soft }
-        Part.Say { anchors { left: parent.right; leftMargin: 8; verticalCenter: parent.top } text: parent.miles.toLocaleString(Qt.locale("en_US"), "f", parent.miles < 1 ? 1 : 0) + (parent.miles === 1 ? " mile" : " miles"); font.pixelSize: 13 }
+        Part.Say { anchors { left: parent.right; leftMargin: 8; verticalCenter: parent.top } text: parent.miles.toLocaleString(Qt.locale("en_US"), "f", parent.miles < 1 ? 1 : 0) + (parent.miles === 1 ? " mile" : " miles"); font { family: Tokens.mono; pixelSize: 12 } }
     }
 
     // The row is fixed when the button goes down, as in a table

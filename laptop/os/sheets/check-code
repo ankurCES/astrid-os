@@ -479,7 +479,7 @@ def beside_astrid():
 @part
 def hands_in_the_text():
     """The keys of an editor, and that the way back never tears a hole. The text alone, without a window."""
-    d = T + '/text'; os.makedirs(d); [shutil.copy(f'{OS}/shell/{n}', d) for n in ('SheetText.qml', 'hits.js')]; write(d + '/qmldir', 'singleton Tokens 1.0 Tokens.qml\n'); write(d + '/Tokens.qml', 'pragma Singleton\nimport QtQuick\nQtObject { ' + '; '.join(f'property {t} {n}: {v}' for t, l, v in (('color', 'ink soft faint gold rose good sheet', '"#fff"'), ('string', 'mono face', '"monospace"')) for n in l.split()) + ' }\n')
+    d = T + '/text'; os.makedirs(d); [shutil.copy(f'{OS}/shell/{n}', d) for n in ('SheetText.qml', 'hits.js')]; write(d + '/qmldir', 'singleton Tokens 1.0 Tokens.qml\n'); write(d + '/Tokens.qml', 'pragma Singleton\nimport QtQuick\nQtObject { ' + '; '.join(f'property {t} {n}: {v}' for t, l, v in (('color', 'ink soft faint gold rose good sheet raise on', '"#fff"'), ('bool', 'light', 'false'), ('string', 'mono face', '"monospace"')) for n in l.split()) + ' }\n')
     write(d + '/main.qml', """import QtQuick
 Item {
     width: 800; height: 600; SheetText { id: s; across: 800; head: 0; low: 600 }
@@ -502,9 +502,19 @@ Item {
 
 @part
 def every_style_has_a_color():
-    d = json.loads(text(OS + '/sheets/astrid.theme')); assert d['metadata']['name'] == 'Astrid'; styles = set('Normal Keyword Function Variable ControlFlow Operator BuiltIn Extension Preprocessor Attribute Char SpecialChar String VerbatimString SpecialString Import DataType DecVal BaseN Float Constant Comment Documentation Annotation CommentVar RegionMarker Information Warning Alert Error Others'.split())
-    assert set(d['text-styles']) == styles and all(re.fullmatch('#[0-9a-f]{6}', s['text-color']) for s in d['text-styles'].values()); light = lambda c: sum(w * (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4) for i, w in ((1, .2126), (3, .7152), (5, .0722)) for v in [int(c[i:i + 2], 16) / 255]); ground = light('#111116')
-    for n, s in [*d['text-styles'].items(), *((f'{l}: {a}', s) for l, x in d['custom-styles'].items() for a, s in x.items())]: assert 'text-color' not in s or (light(s['text-color']) + .05) / (ground + .05) >= 2.4, (n, s)
+    styles = set('Normal Keyword Function Variable ControlFlow Operator BuiltIn Extension Preprocessor Attribute Char SpecialChar String VerbatimString SpecialString Import DataType DecVal BaseN Float Constant Comment Documentation Annotation CommentVar RegionMarker Information Warning Alert Error Others'.split())
+    light = lambda c: sum(w * (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4) for i, w in ((1, .2126), (3, .7152), (5, .0722)) for v in [int(c[i:i + 2], 16) / 255])
+    for f, name, day in ('astrid', 'Astrid', 0), ('astrid-day', 'Astrid Day', 1):
+        d = json.loads(text(f'{OS}/sheets/{f}.theme')); assert d['metadata']['name'] == name; assert set(d['text-styles']) == styles; has = {n: l if day else d for n, l, d in re.findall(r'property color (\w+): light \? "(#\w+)" : "(#\w+)"', text(OS + '/shell/Tokens.qml'))}; ground = light(has['sheet']) + .05
+        for n, s in [*d['text-styles'].items(), *((f'{l}: {a}', s) for l, x in d['custom-styles'].items() for a, s in x.items())]: c = s.get('text-color'); assert c is None or c in has.values() and max(a := light(c) + .05, ground) / min(a, ground) >= 4.5, (name, n, c)
+
+@part
+def one_palette():
+    """What can not read Tokens.qml has its numbers a second time: the lock, a box, and the page for the phone."""
+    has = {n: (d, l) for n, l, d in re.findall(r'property color (\w+): light \? "(#\w+)" : "(#\w+)"', text(OS + '/shell/Tokens.qml'))}; assert len(has) > 12
+    for f in 'door/Door.qml', 'box/box.qml', 'box/head.html', 'door/out/page.html':
+        t = text(f'{OS}/{f}'); two = re.search(r'light \? \{(.*?)\}\s*: \{(.*?)\}', t, re.S).groups()[::-1] if f.endswith('qml') else re.findall(r':root(?:\[light\])?\{(--ink.*?)\}', t)[:2]
+        for i in 0, 1: l = re.findall(r'(\w+): ?"?(#\w{6})', two[i]); assert len(l) > 6 and not [(n, c, has[n][i]) for n, c in l if has[n][i] != c], (f, i, [(n, c) for n, c in l if has[n][i] != c])
 
 if __name__ == '__main__':
     names = sys.argv[1:] or list(PARTS); good = 0

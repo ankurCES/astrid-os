@@ -1,0 +1,2 @@
+# While the camera is off, one that is plugged in, or found at a start, is let go of at once (root/camera)
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="0e", TEST=="/var/lib/astrid/camera-off", ATTR{authorized}="0"

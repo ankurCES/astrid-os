@@ -14,13 +14,19 @@ Item {
     readonly property string home: Quickshell.env("HOME")
 
     readonly property var cards: ({
-        wifi: ["Wi-Fi", "wifi", "network", "internet", "wireless", "wlan", "hotspot", "wifi password", "no internet", "turn off wifi", "airplane mode", "tailscale", "tailnet"], bluetooth: ["Bluetooth", "headset", "headphones", "earbuds", "airpods", "mouse", "turn off bluetooth"], sound: ["Sound", "volume", "speakers", "microphone", "audio", "no sound"],
+        wifi: ["Wi-Fi", "wifi", "network", "internet", "wireless", "wlan", "hotspot", "wifi password", "no internet", "turn off wifi", "airplane mode", "tailscale", "tailnet"], bluetooth: ["Bluetooth", "headset", "headphones", "earbuds", "airpods", "mouse", "turn off bluetooth"], sound: ["Sound", "volume", "speakers", "microphone", "audio", "no sound"], camera: ["Camera", "webcam", "mirror", "selfie", "how do i look"],
         screen: ["Screen", "brightness", "display", "monitor", "resolution", "zoom", "bigger letters", "larger text", "make text bigger", "font size", "text size", "too small", "turn off the screen"], power: ["Power", "battery", "charging", "energy", "performance"], model: ["Model", "key", "provider", "astrid"],
         keys: ["Keys", "help", "keyboard", "shortcuts", "hotkeys", "how do i", "what can you do", "what can i do", "menu", "copy", "paste", "split screen", "side by side", "two windows", "full screen", "maximize", "minimize"] })
     // Refused while the system is being changed. Nobody shall hold the power button then
     function power(what) { return ["sh", "-c", 'systemctl "$0" || exec /usr/lib/astrid/line say "Not now, something still has to finish first. Try again in a moment"', what] }
     // only: found by nothing but these words. A verb alone, "delete" for example, throws nothing away
     readonly property var orders: [
+        { name: "Light theme", others: ["day", "light mode", "bright", "white", "theme", "colors", "appearance", "look"], note: Tokens.light ? "In use" : "Changes at once", run: ["/usr/lib/astrid/theme", "light"] },
+        { name: "Dark theme", others: ["night", "dark mode", "black", "theme", "colors", "appearance", "look"], note: Tokens.light ? "Changes at once" : "In use", run: ["/usr/lib/astrid/theme", "dark"] },
+        { name: Awake.on ? "Let it sleep again" : "Stay awake", others: ["caffeinate", "caffeine", "coffee", "keep awake", "do not sleep", "no sleep"], only: /^(?!sl)/, note: Awake.on ? "It stays awake now" : "No lock and no sleep until you end it", act: () => Awake.keep(Awake.on ? 0 : -1) },
+        { name: "Quick actions", others: ["control center", "quick settings", "toggles", "islands", "top bar"], note: "Super+A", run: ["/usr/lib/astrid/line", "island", "right"] },
+        ...Facts.eye === "" ? [] : [{ name: Facts.eye === "off" ? "Turn the camera on" : "Turn the camera off", others: ["webcam off", "webcam on", "block the camera", "camera off", "camera on"], only: /cam/, note: Facts.eye === "off" ? "Enter, then Super+Y" : "For every program, until you turn it on", act: () => Facts.look(Facts.eye === "off") }],
+        ...!Facts.mic?.audio ? [] : [{ name: Facts.muted ? "Turn the microphone on" : "Turn the microphone off", others: ["mute me", "unmute me", "mute the microphone", "unmute the microphone", "mic off", "mic on"], only: /mic|mute/, note: Facts.muted ? "Programs hear you again" : "Nobody hears you", act: () => Facts.mic.audio.muted = !Facts.muted }],
         { name: "Lock", others: ["lock the screen"], note: "Locks the screen", run: ["/usr/lib/astrid/lock-now"] },
         { name: "Screenshot", others: ["picture of the screen", "print screen", "capture"], only: /^(?!prin?t?$)/, note: "The Print key does it too", run: ["sh", "-c", "sleep .3; exec niri msg action screenshot"] },      // when the Line is gone
         { name: "Sleep", others: ["suspend", "sleep mode"], note: "Sleeps until you press a key", run: power("suspend") },
@@ -41,7 +47,7 @@ Item {
 
     // Worked out once for each program, not for each key. Without those that nobody means: parts of others, and tools for hardware that would be the answer to "help" and "video"
     // Nautilus goes by that name, as Files is ours. Ctrl+Delete asks how to remove one
-    readonly property var apps: DesktopEntries.applications.values.filter(e => !/^(foot-server|footclient|lstopo|cmake-gui|qv4l2|qvidcap)$/.test(e.id) && !lost.includes(e.id)).map(e => { const name = e.id === "org.gnome.Nautilus" ? "Nautilus" : e.name; return { key: "app:" + e.id, name, note: "Opens", names: [H.fold(name)], others: [e.genericName, ...e.keywords].map(H.fold), act: () => start(e), toss: () => f.write("remove " + e.id) } })
+    readonly property var apps: DesktopEntries.applications.values.filter(e => !/^(foot-server|footclient|lstopo|cmake-gui|qv4l2|qvidcap)$/.test(e.id) && !lost.includes(e.id)).map(e => { const name = e.id === "org.gnome.Nautilus" ? "Nautilus" : e.id === "foot" ? "Terminal" : e.name; return { key: "app:" + e.id, name, note: "Opens", names: [H.fold(name)], others: [e.id === "foot" ? "foot" : "", e.genericName, ...e.keywords].filter(Boolean).map(H.fold), act: () => start(e), toss: () => f.write("remove " + e.id) } })
     // Those whose entry says itself that the program is not there: ours for Firefox stays when Firefox goes. Quickshell does not look at that
     property var lost: []
     Process { id: tries; running: true; stdout: StdioCollector { onStreamFinished: f.lost = text.split("\n").filter(Boolean) }
@@ -218,7 +224,7 @@ Item {
         add(Niri.windows.map(pane), 11); if (/^(close|quit|exit)\b/.test(q)) add(Niri.windows.filter(w => q.includes(" ") || w.id === Niri.last).map(closes), 5); add(deeds, 0); add(apps, 0); add(settings, 2); add(system, 0); add(earlier, -5); add(files.filter(h => !more.names.some(n => h.key === "file:" + n.at + "/")), -15)
         all.forEach((a, i) => a.push(i)); all.sort((a, b) => b[0] - a[0] || a[2] - b[2])      // Qt's sort mixes up what is equal
         const best = all.length ? all[0][0] : 0, first = !!Keeper.carried?.name || best < 300 && (t.includes("?") || !Core.none && (bare.split(/\s+/).length > 2 && best < 60 || !best))      // what the clerk finds later does not take the place of "Asks Astrid", unless she could not answer anyway
-        const l = all.slice(0, most - 1).map(a => a[1]); if (l[0]?.key === "door:name" && l[1]?.key === "door:let") l[1] = Object.assign({}, l[1], { first: true })      // the name is only offered: Enter means what was asked for
+        const l = all.slice(0, /^(settings|preferences)$/.test(q) ? settings.length : most - 1).map(a => a[1]); if (l[0]?.key === "door:name" && l[1]?.key === "door:let") l[1] = Object.assign({}, l[1], { first: true })      // the name is only offered: Enter means what was asked for
         return [...l, { key: "ask", name: t, note: /^The exact place/.test(Keeper.carried?.data) ? "The exact place goes to Astrid" : "Asks Astrid", stay: true, first: first, act: () => f.ask(t) }]
     }
 
