@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Holds answers against the shape of out/world/DESIGN.md, 4.1. Without an address it starts made-up.py itself, and also tries what changes or deletes something.
+"""Holds answers against the shape of world/DESIGN.md, 4.1. Without an address it starts made-up.py itself, and also tries what changes or deletes something.
   check-made-up [SOCKET]     SEED, DAY and HOSTILE as in made-up.py: the store behind SOCKET has to be made from the folders of the same town
 A store that is asked by an address only has to answer this check exactly, so the check must run as somebody who may have positions."""
 import base64, csv, json, math, os, re, socket, struct, subprocess, sys, tempfile, time, zlib

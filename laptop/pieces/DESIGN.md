@@ -326,7 +326,9 @@ keeper → box: page  end  values  file  keep  text  quit            box → kee
 - **No model sorts wishes.** She decides whether an answer becomes words, a card or a box: one brain less, and no wrong turn before the right one.
 
 **Measurement 1: the first word** (step 0 of section 12; about 150 short calls, under $1, after a yes). Through the real way of the Line on the Predator, at two times of day. Thinking default, low and, if question 2 is a yes, none; chats of 3, 10, 30 and 60 thousand tokens; 10 to 15 calls each. Noted: `chat:user`, first `chat:delta`, first complete line, end, and how many calls came before the first word: in three of the four recorded turns a command and a second call came between question and answer.
-**Measurement 2: does she write it right?** (package 7, `os/pieces/bench.py`.) 30 sentences, the ten tools of section 11 in three wordings each; the expected sources and actions stand in a file. Two runs, recorded readings.
+**Measurement 2: does she write it right?** (package 7.) 30 sentences, the ten tools of section 11 in three wordings each; the expected sources and actions stand in a file.
+
+Measured on 2027-01-01 with the default model, 59 calls for 6.5 cents [M]: all 30 right at once. 13 more times the hardest one, the box: 11 right at once, one came without its page (the card says so and has it repaired), one came to nothing after 52 s. Of 10 changes 9 right at once; the tenth sent a single line of a page, which fitted nowhere and was dropped without a word. Since then the card says so and she sends the page whole, 5 s later. First words of a card mostly after 1 to 2 s, of a box after 3 to 37 s, because she thinks about it first.
 
 | Pass mark | Cloud | Local |
 | --- | --- | --- |
@@ -395,7 +397,7 @@ view → keeper
 | `os/bin/ears`, `shell/Ears.qml`, `os/bin/desk`, `laptop/field` | speech, names, steps, showing, gate; `talk` | 480, 30 | 6 |
 | `os/pieces/bench.py`, `os/pieces/check-pieces.sh`, `os/README.md` | measuring, the whole test, the text | 300 | 7 |
 
-**Memory, against 1.2 GB after sign-in.** Without pieces 0. A timer or alert armed: the keeper alone, below 20 MB. A day with five cards: view about 100, keeper 20. Ten: view below 160 [A13]. Each box 171 of its own, none after sign-in. Speech about 150 while used and 10 minutes after [A10]. Ten resting cards cost 0.25% of a core for drawing [M] and about 0.3% for reading. PLAN's "resting: no frames drawn" stays true only if no visible figure changes; its line should say so.
+**Memory, against 1.2 GB after sign-in.** Without pieces 0. A timer or alert armed: the keeper alone, below 20 MB. A day with five cards: view 92, keeper 23. Ten: view 129, keeper 24 [M, 2027-01-01]. Each box 171 of its own, none after sign-in. Speech about 150 while used and 10 minutes after [A10]. Ten resting cards cost 0.3% of one of the 24 cores for drawing and 0.85% for reading [M, 2027-01-01]; no single source stands out, so it stays so. PLAN's "resting: no frames drawn" stays true only if no visible figure changes; its line should say so.
 
 **Where this meets packages 5 and 6 of the field**, which are built at the same time
 
@@ -443,6 +445,8 @@ Each fails when its part breaks. All but the last two groups run without a scree
 | Tell me when this download is done | `files` "unfinished", `Alert` | speaks once, with the piece closed |
 
 Passed when all ten work at the first or second sentence, at most one needed a repair, nobody edited text, nothing was installed, every figure agrees with a second way of reading it, and one change in words works on each. "What is next today?" follows in phase 4 with the calendar.
+
+**Result, 2027-01-01** [M]: all ten, on a hidden screen of the Predator, through the real Line, keeper and view, with her own recorded answers: each at the first sentence and each with its change in words, the figures as in a second way of reading them, the NVIDIA chip asleep, nothing installed. The changed box needed one repair. Two things stood only in the pictures and the files, not in any check before: the dropped line of a page, and a field that went on with what was typed although she had set another start ("Check wikipedia.org instead"). Both are repaired and checked. Not done: two of them spoken by the person, and the evening with it.
 
 ## 12. Order of work
 

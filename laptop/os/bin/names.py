@@ -47,6 +47,13 @@ def hidden(t):
     l, out = [t], []
     while l and len(out) < 500: l = bus.things([k for o in l for k in o.kids], [o for o in l for k in o.kids]); out += [o.name for o in l if o.name]
     return out
+def family(pid, top=''):
+    """The numbers of a program. One from Flathub tells its names through a helper, which has a number of its own and lies in the same group."""
+    try:
+        with open(f'{top}/proc/{pid}/cgroup') as f: g = f.read().rstrip().rpartition('::')[2]
+        if '/app-flatpak-' not in g: return {pid}
+        with open(f'{top}/sys/fs/cgroup{g}/cgroup.procs') as f: return {pid, *map(int, f.read().split())}
+    except OSError: return {pid}
 def inside(r, x, y): return r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]
 def middle(r): return r[0] + r[2] // 2, r[1] + r[3] // 2
 def cut(r, c): x, y = max(r[0], c[0]), max(r[1], c[1]); return x, y, max(0, min(r[0] + r[2], c[0] + c[2]) - x), max(0, min(r[1] + r[3], c[1] + c[3]) - y)
@@ -125,8 +132,8 @@ class Names:
         for t in n.things: up = [t, *t.over()]; t.behind = any(o not in up for o in menu) or not t.loose and any(o not in up and inside(o.rect, *middle(t.rect)) for o in lids)        # a press there would only close the menu, or reach the dialog
     def tops(n, w):
         """Its windows on the bus: this one, and the menus over it. None if the program is not there."""
-        apps = bus.apps(); mine = [a for a, pid in apps if pid == w['pid']]
-        if not mine and w['pid'] in bus.pids(): return []        # that list forgets a program which gave no answer for half a minute, and takes it back late
+        apps = bus.apps(); pids = family(w['pid']); mine = [a for a, pid in apps if pid in pids]
+        if not mine and pids & {*bus.pids()}: return []        # that list forgets a program which gave no answer for half a minute, and takes it back late
         near = mine or [a for a, _ in apps]; size, name = w['layout']['window_size'], w['title'] or ''
         app = {tuple(k): a for a, l in zip(near, bus.ask([(*a, A, 'GetChildren', None) for a in near])) for k in l or ()}; l = bus.things(list(app))
         own = [t for t in l if t.role not in POPUP and (mine or name and t.name == name)]        # through Xwayland, or out of its box, a program has the number of somebody else

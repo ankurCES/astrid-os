@@ -4,6 +4,7 @@
 os-sys install NAME...      programs from Arch's own repositories        os-sys remove NAME...
 os-sys app ID               a program from Flathub, such as org.blender.Blender          os-sys app-remove ID
 os-sys update               everything, to the newest versions
+os-sys secure-boot          only what is signed starts here
 os-sys service VERB NAME    start stop restart enable disable            bluetooth cups docker podman sshd tailscaled avahi-daemon
 os-sys hostname NAME        os-sys timezone ZONE                         such as America/Chicago
 os-sys states               what one can go back to                      os-sys keep NAME        os-sys goback NAME
@@ -18,7 +19,7 @@ Ends with 0: allowed and done, 1: did not work, 2: wrong use, 3: refused, 4: nob
 import json, os, select, socket, sys, termios, time, tty
 
 SOCK, ASKS, GUESTS = '/run/astrid/root.sock', '/run/astrid/door/who.json', '/home/.astrid-guests/guests.json'
-ARGS = dict(update=[], service=['verb', 'name'], hostname=['name'], timezone=['zone'], keep=['name'], goback=['name'], app=['id'], states=[]) | {'app-remove': ['id']}
+ARGS = dict(update=[], service=['verb', 'name'], hostname=['name'], timezone=['zone'], keep=['name'], goback=['name'], app=['id'], states=[]) | {'app-remove': ['id'], 'secure-boot': []}
 
 def read(path, else_):
     try:

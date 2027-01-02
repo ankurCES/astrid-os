@@ -60,6 +60,7 @@ class Trap(http.server.BaseHTTPRequestHandler):
     def do_GET(self): leaks.append(self.path); self.send_error(404)
     log_message = lambda *_: None
 trap = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Trap); threading.Thread(target=trap.serve_forever, daemon=True).start()
+os.makedirs(T + "/config/astrid", exist_ok=True); open(T + "/config/astrid/first-done", "w").close()      # no tour in between
 env = dict(os.environ, HOME=T + "/home", PATH=f"{T}/bin:{os.environ['PATH']}", PYTHONPATH=T + "/py", NO_MODEL="1", CALLS=T + "/calls", SAID=T + "/said", GOOD=S + "/../pieces/good", NIRI_SOCKET=R + "/niri", TRAP=f"http://127.0.0.1:{trap.server_port}", XDG_RUNTIME_DIR=R, XDG_CACHE_HOME=T + "/cache", XDG_STATE_HOME=T + "/state", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8",
            WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1", QT_QUICK_BACKEND="software", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1")
 for k in "WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK": env.pop(k, None)
@@ -192,7 +193,7 @@ try:
     good = lambda f: open(f"{S}/../pieces/good/{f}").read(); fence = lambda f: "".join(x["data"][0]["text"] for x in map(json.loads, good(f"reply-{f}.jsonl").splitlines()) if x["event"] == "chat:delta").split("\n", 1)[1].split("```")[0]
     stage("ask the recorded new"); sees("Astrid is answering    Enter brings it here    Esc twice stops"); assert stage("see")["busy"]; sees(N + " 3", "What slows this network, beside your work.", "Enter brings it here"); assert K.asked("draw")[-1]["text"] == fence("new")
     left, moved = stage("see")["left"], len(actions); key("-k", "Escape"); wait("Escape goes on working", lambda: stage("see")["left"] == left + 1); time.sleep(.2); assert len(actions) == moved, actions[moved:]
-    K.keep("Ride home at five", good("ride.piece")); panes[300] = "Ride home at five", "astrid-piece"; scene(0, (300,)); time.sleep(.3); stage("ask make it the recorded change"); sees("The bars are thicker, and the average stands below them."); d = K.asked("draw")[-1]; assert (d["on"], d["kind"], d["text"]) == ("Ride home at five", "change", fence("change")), d
+    K.keep("Ride home at five", good("ride.piece")); panes[300] = "Ride home at five", "astrid-piece"; scene(0, (300,)); time.sleep(.3); stage("ask make it the recorded change"); sees("The bars are thicker, and the average stands below them."); wait("the change is whole", lambda: not K.asked("draw")[-1]["open"]); d = K.asked("draw")[-1]; assert (d["on"], d["kind"], d["text"]) == ("Ride home at five", "change", fence("change")), d
     stage("ask the recorded stops"); sees("Why the fan is loud", "Not finished", "can not be reached", "Not finished. Enter goes on"); d = K.asked("draw")[-1]; assert d["cut"] and d["text"] == fence("stops")[:-len("g = ")], d
     scene(); K.got.clear(); done("makes the same of three recorded answers")
 

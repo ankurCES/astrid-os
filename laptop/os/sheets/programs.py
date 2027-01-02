@@ -224,7 +224,7 @@ def names():
 CALLED = {'vscode': 'visual studio code', 'vs code': 'visual studio code', 'c++': 'gcc', 'g++': 'gcc', **dict.fromkeys(('word', 'excel', 'powerpoint', 'office', 'microsoft office'), 'libreoffice')}        # what people say, where neither list has it
 def rows(words, front, more):
     m = re.match(r'(?i)\s*(install|remove|uninstall|updates?|upgrade)\b\s*(.*)$', flat(words)); do, x = (m[1].lower(), re.sub(r'(?i)^the\s+|\s+please$', '', m[2])) if m else ('', flat(words))
-    if do in ('update', 'updates', 'upgrade'): return [{'key': 'update:', 'name': 'Update everything', 'note': 'Arch, and what came from Flathub', 'at': 'update:'}] if x.lower() in ('', 'everything', 'all', 'programs', 'system') else []
+    if do in ('update', 'updates', 'upgrade'): return [{'key': 'update:', 'name': 'Update everything', 'note': 'The system, this desktop, and what came from Flathub', 'at': 'update:'}] if x.lower() in ('', 'everything', 'all', 'programs', 'system') else []
     if do in ('remove', 'uninstall'): return gone(x)
     if do == 'install': return found(CALLED.get(x.lower().strip(), x), more)
     return found(x, exact=True) if len(near(x)) > 2 and len(x.split()) < 4 and re.fullmatch(r'[\w .+-]+', x) else []

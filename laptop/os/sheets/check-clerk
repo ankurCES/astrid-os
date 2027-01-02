@@ -139,7 +139,7 @@ def back(undo):
 def about(at, ids): return {'words': 'Look', 'name': 'x', 'text': 'password: tulip-88-harbor'}
 ''')
 write('run.py', f'''import os, sys; sys.path.insert(0, {T + "/os/sheets"!r}); os.dup2(int(sys.argv[1]), 3); os.environ["LISTEN_PID"] = str(os.getpid())
-import clerk, keeper, time; clerk.LINE = {T + "/bin/line"!r}; clerk.LOOKS = clerk.END = 1; clerk.held = lambda: False; keeper.who = lambda pid: open({T + "/who"!r}).read()
+import clerk, keeper, time; clerk.LINE = {T + "/bin/line"!r}; clerk.LOOKS = clerk.END = 1; clerk.held = lambda: False; keeper.who = lambda pid: open({T + "/who"!r}).read().partition(" ")[0]; clerk.chat = lambda pid: open({T + "/who"!r}).read().partition(" ")[2]
 sync = os.fsync; os.fsync = lambda fd: (os.path.exists({T + "/r/disk"!r}) and time.sleep(.3), sync(fd)); clerk.main()''')
 door = socket.socket(socket.AF_UNIX); door.bind(T + '/r/astrid/sheets.sock'); door.listen(16); now = [None]
 def start(state=None):
@@ -195,6 +195,8 @@ def astrid_in_a_sheet():
     for who in 'shell', 'astrid', 'other': assert Talk(who)('machines') == {'list': [{'name': 'nas', 'on': True, 'since': None}]}        # the picture of the world asks as somebody else
     # her words are for what she read, the person's for what stands in front of them
     a = Talk('astrid'); assert a('word', word='where') == {'says': 'made:a'}; assert '… and more' not in a('text', at='made:b')['text']; assert a('word', word='where', ids=['1']) == {'says': 'made:b'} and t('word', word='where') == {'says': 'made:a'}
+    b = Talk('astrid two'); assert b('word', word='where') == {'says': 'made:a'} and b('text', at='made:a') and b('word', word='where') == {'says': 'made:a'} and a('word', word='where') == {'says': 'made:b'}, 'two chats of hers, each with its own last look'
+    p = subprocess.Popen(['sleep', '9'], env={'FREEHAND_SESSION': '/one'}); time.sleep(.2); assert (clerk.chat(p.pid), clerk.chat(os.getpid())) == ('FREEHAND_SESSION=/one', ''); p.kill(); p.wait()
     Talk('other')('text', at='made:c'); assert a('word', word='where') == {'says': 'made:b'}, 'a look by somebody else leads none of her words elsewhere'
     # what she lays beside the person's work is not seen before it comes into the middle
     a('open', at='made:new'); assert v.shows('made:new')['says'] == 'still new'; v.tell('seen', at='made:new', how='rest'); time.sleep(.3); assert v.shows('made:new')['says'] == 'still new'; v.tell('seen', at='made:new', how='middle', own=False); time.sleep(.3); assert v.shows('made:new')['says'] == 'still new', 'it came there by itself'; v.tell('seen', at='made:new', how='middle'); wait('seen', lambda: v.shows('made:new')['says'] == 'seen'); v.tell('shut', at='made:new'); v.tell('seen', at='made:a', how='middle')

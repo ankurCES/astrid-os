@@ -1,0 +1,29 @@
+<!doctype html><title>6 s, a still life that looks grown and handmade: bread with cuts and flour, a knife, sun through a window, then a name</title>
+<style>
+  h1 { position: fixed; inset: 9% 0 auto 0; margin: 0; text-align: center; font: 600 130px 'Schibsted Grotesk'; color: #efe9dc; opacity: 0; animation: in .6s cubic-bezier(.16, 1, .3, 1) 3.6s forwards }
+  @keyframes in { from { opacity: 0; transform: translateY(14px) } to { opacity: 1; transform: none } }
+</style><h1>Korn</h1>
+<script type="module">
+import { film, part, chance, THREE } from 'reel'
+const f = await film({ seconds: 6 }); await f.world('window', { strength: .35, turn: 60, back: '#2a211a' })
+// the sun, and out of the picture the window it comes through: its bars throw the shadows
+f.lamp({ at: [-1.5, 1.05, -.75], to: [0, .03, 0], strength: 6, color: 4300, size: .035, angle: 34 })
+const bars = f.group({ at: [-1.125, .795, -.5625], scale: .5 }); bars.lookAt(0, .03, 0); for (const x of [-.17, .07, .31]) f.add(f.box(.022, 1, .02), f.mat('paint', '#ddd'), { at: [x, -.5, 0], in: bars }); for (const y of [-.14, .16]) f.add(f.box(1, .022, .02), f.mat('paint', '#ddd'), { at: [0, y, 0], in: bars })
+const table = f.add(f.box(2.4, .04, 1.3, .004), f.mat('walnut'), { at: [0, -.04, -.1] }), board = f.add(f.box(.44, .022, .28, .008), f.mat('oak', '#b98b57'), { turn: [0, 9, 0] })
+// bread: flat below, three cuts that opened in the oven and stayed pale, flour where nothing touched it
+const mixed = (a, b, k) => a.clone().lerp(new THREE.Color(b), Math.max(0, Math.min(1, k)))
+const loaf = f.add(f.formed(.1, (p, n) => {
+  const up = p.y / .1, cut = Math.min(...[-.062, 0, .062].map(x => Math.abs(p.x - x - p.z * .35 + .006 * n(p, 25)))), top = part(up, .1, .55), open = top * (1 - part(cut, .002, .0125))
+  const color = mixed(mixed(mixed(new THREE.Color('#a8622a'), '#5f2e12', .5 * n(p, 22) + .5 * up), '#deb27a', open * 1.3), '#f0e2ca', (n(p, 90) * .5 + n(p, 260) * .3 + n(p, 11) * .8 + up - .85) * (1 - open))
+  p.multiplyScalar(1 + .035 * n(p, 14) + .012 * n(p, 60) - .1 * open + .045 * top * Math.max(0, 1 - Math.abs(cut - .016) / .009)); p.x *= 1.42; p.y = p.y < 0 ? Math.max(p.y * .62, -.033) : p.y * .78
+  return color
+}), f.mat('paper', '#fff', { rough: .7, strength: 6 }), { at: [-.03, .2, -.01], turn: [0, 14, 0] }); f.sit(loaf, board, .003)
+// knife: a blade with a back and an edge, a handle of two halves of wood with three rivets
+const knife = f.group({ at: [.165, .0, .155], turn: [0, 24, 0] }), flat = { turn: [-90, 0, 0], in: knife }, form = d => { const s = new THREE.Shape(); d(s); return s }
+f.add(f.cutout(form(s => { s.moveTo(0, .004); s.lineTo(0, .03); s.lineTo(-.15, .03); s.quadraticCurveTo(-.195, .026, -.205, .012); s.quadraticCurveTo(-.17, -.001, 0, .004) }), .002, .0008), f.mat('brushed'), { ...flat, at: [0, .0075, 0] })
+f.add(f.cutout(form(s => { s.moveTo(0, .005); s.lineTo(0, .03); s.bezierCurveTo(.04, .033, .08, .024, .118, .032); s.quadraticCurveTo(.126, .018, .116, .002); s.bezierCurveTo(.08, .01, .04, .0, 0, .005) }), .015, .004), f.mat('walnut', '#3a241a'), { ...flat, at: [0, .0075, 0] })
+for (const x of [.022, .058, .094]) f.add(f.can(.0028, .0008), f.mat('brass'), { at: [x, .0148, -.017], in: knife })
+// crumbs: nothing says more clearly that somebody was here
+const r = chance(5), crumb = f.formed(.0022, (p, n) => void p.multiplyScalar(1 + .5 * n(p, 700))), dough = f.mat('plaster', '#c58f52'); for (let i = 0; i < 26; i++) f.add(crumb, dough, { at: [.1 + r() * .16, .001, .07 + r() * .12], turn: [r() * 360, r() * 360, 0], scale: .35 + r() * r() })
+f.camera(t => ({ look: [.03, .1, .02], around: 20 - 9 * part(t, 0, 6, 'linear'), above: 12, dist: 1.2 - .08 * part(t, 0, 6, 'linear'), lens: 65, stop: 4, focus: [0, .07, .08] })); f.fade(.4, .5)
+</script>

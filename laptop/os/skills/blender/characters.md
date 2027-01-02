@@ -61,9 +61,28 @@ One form leads (70 percent), a second one contradicts it (30 percent): a huge sq
 
 **person**: `age height heads` · `head` round oval square heart long pear · `build` average thin slim stocky round strong barrel pear · `nose` button snub broad long hook bulb · `skin` porcelain fair peach olive tan brown deep ebony · `eyes` brown hazel green blue grey amber violet black ice gold · `hair` none bob long short messy curly afro slick sides bun ponytail pigtails mohawk · `hair_color` black dark brown chestnut ginger blond straw grey white blue pink teal red green · `beard` stubble mustache goatee beard · `mood` cheerful grumpy gentle worried proud tired sly neutral (the face at rest) · `top` tee tank shirt sweater hoodie vest coat raincoat dress · `bottom` trousers jeans shorts skirt · `shoes` bare sneakers boots · `hat` beanie cap · `glasses` round square gold · `scarf=True` or a color · `pattern="stripes"` · `freckles blush wrinkles lashes bust cheeks ears nose_size limbs feet hands`
 **animal** (four legs): fox cat dog wolf bear rabbit mouse panda dragon. **creature** (two legs): the same and owl chick penguin monster. Also: `coat under marks` (colors), `horns`, `fluff`, `naked=True`, everything people wear: `creature("Bun", "rabbit", top="dress")`. An animal in one piece of clothing is somebody at once.
-**robot**: `head` box ball dome tv · `body` barrel box egg · `color accent antennas=0..2 wear=0..1 eyes`
+**robot**: `head` box ball dome tv · `body` barrel box egg · `color accent antennas=0..2 wear=0..1 eyes` · the eyes are lit discs on a black ball and turn only 20° to the side: for more, `look` with `head=1`
 **face_on**: `at` height of the face 0 to 1, or a point · `size` · `look` direction · `limbs=True` arms with gloves and legs with shoes · `mood`. Lids, brows and mouth lie on the surface like a cartoon. `mood="grumpy"` on a teapot is the quickest laugh in this kit. The thing needs enough points to bend: a cube of 8 corners stays stiff, subdivide it first. Do not give it a thing that is animated already.
 **All of them**: `style="film"`, `"clay"` (fingerprints), `"felt"`. Every color, also skin, hair, eyes, coat, is "#RRGGBB" or a word: red brick orange mustard yellow cream beige brown olive green moss mint teal turquoise sky blue navy violet lilac pink rose wine white silver grey charcoal black gold. `None` or `False` leaves a piece away. A wrong word is an error that lists the right ones, before anything is built.
+
+## Realistic people
+
+`character.person` is stylized: big eyes, clear shapes, for stories. Does the film want a grown person one could meet in the street, take `kit/real.py`. It is **optional**: it needs MPFB (MakeHuman for Blender), which may not be there.
+
+```python
+import real
+missing = real.ready()                                     # "" is good, else a sentence that says what is missing, from where, how big, which license
+walt = real.person("walt", age=71, gender="male", origin="european", hair="slick", hair_color="grey", beard="full", eyes="blue", clothes="overalls", shoes="boots", height=1.74, seed=12)
+```
+Something missing? Tell the person the sentence, ask, and use `character.person` until they have said yes. Never load it by yourself.
+
+It gives back the same kind of armature: `check`, `pose`, `express`, every beat of acting.py, `pic.shot` and `pic.light` work, and both kinds act in one film. 4 to 6 seconds each. In cast/walt.py: `import real`, `def make(): return real.person("walt", ...)`.
+
+- `age` 4 to 90 · `gender` female male or 0..1 · `origin` african asian european mixed, or `{"asian": .6, "european": .4}` · `height weight muscle proportions` · `character` 0..2: how far the face goes from the average. Three seeds are three faces.
+- `hair` none bob fringe long side ponytail afro short crop sweep slick · `hair_color` as above · `beard` none beard full mustache · `eyes` brown hazel green blue grey ice sea deep · `clothes` shirt stripes jacket tee suit overalls blouse, `color` for the tee · `shoes` none loafers flats boots sneakers trainers heels.
+- Good: face, skin, hands, grown people (looked at from 29 to 71). Weak: `short` looks like a cap (take crop, slick, sweep), `bob` and `fringe` cover one eye, cloth has painted folds and does not swing, a child looks like a small grown-up (take `character.person`), hair from very close.
+- **Render them in Cycles**, 48 samples are enough; in EEVEE the edge of a shadow on the skin sparkles. Warm lamps at 3700 K, not 3000: skin turns orange quickly. Sorrow is `brow_sad=.75, frown=.55`, joy after sorrow `smile=.85, squint=.45, brow_sad=.25`.
+- An invented face only. Never somebody who exists, also not "like" somebody.
 
 ## Judge the sheets
 
@@ -124,7 +143,7 @@ Another material: `bpy.data.objects["Mia.raincoat"].data.materials[0]`. Somethin
 - `material.use_nodes = True` warns, it is always on. Shape keys do not survive if you change the number of points.
 - Foreign skeletons often turn their bones in quaternions: writing `rotation_euler` does nothing there. `pose()` works on them, by hand set `matrix_basis`.
 - Fur looks grey and dull without light from behind. Always one light behind, from above.
-- **Memory**: five characters in one file take about 7 GB while rendering. All renders together get 60 % of what the computer has, and are ended above it. Use `blender -b` or `blend`, never several at once to save time.
+- **Memory**: each character takes about 2.5 GB while rendering (two and a snow set 8 GB, twice that while `pic.check(film=True)` looks at several shots), a realistic person under 2 GB. All renders together get 60 % of what the computer has, and are ended above it. Use `blender -b` or `blend`, never several at once to save time.
 - Skin, hair and fur from close: Cycles, 64 samples or more with the denoiser. Before you trust EEVEE with a film, look at the same frame in both.
 - Never scale the mesh of a character. Scale the armature.
 - Subdivision costs time in the window: `bpy.data.objects["Mia.body"].modifiers["Smooth"].show_viewport = False` while you animate.

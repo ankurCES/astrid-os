@@ -3,7 +3,7 @@
   made-up.py folders DIR        what the devices write, in their own formats: DIR/{phone,zero,uconsole,cardputer-01AB}, and DIR/places.txt, the towns as in pieces/places.txt
   made-up.py repo DIR [more]    the same as a git repository, one branch for each (the phone's is main). more: the phone has written one more moment
   made-up.py cable [LINK]       a Cardputer on a pseudo terminal, as docs/DEVICES.md has it. Prints the port, then each line it is asked
-  made-up.py serve SOCKET       answers the words of out/world/DESIGN.md, 4.1. Enter there, or CHANGE=20 for every 20 seconds, makes the next thing happen
+  made-up.py serve SOCKET       answers the words of world/DESIGN.md, 4.1. Enter there, or CHANGE=20 for every 20 seconds, makes the next thing happen
   made-up.py truth              as JSON: what may never be found anywhere, and what a store has to find
 The same SEED and DAY (default: today) give the same town, byte for byte, in one time zone. HOSTILE=1 gives a street and the Cardputer names that are like an order, with turned letters and far too long. MUCH=1 gives a ground
 with more than 3,200 columns. After {"do":"forget","all":true} it is as on the first day: nothing has a place."""

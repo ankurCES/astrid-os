@@ -177,9 +177,10 @@ pieces: view draws drawn here checked seen chose gives start keep where act undo
 in a piece: Card Row Text Stat State Progress Trend Chart Table Lines Picture Map Camera Time Link Button Field Choice Slider List Timer Hours Alert Box time battery cpu memory graphics disk net programs reach wifi bluetooth sound media files file table git service log job weather mail dates web serial devices here heard own piece.open web.open file.open program.open copy ask media.play media.next media.back sound.volume screen.light power.mode timer.start timer.stop list.add keep.add world.show file.copy file.trash pictures.copy picture.save table.save list.clear keep.remove program.end service.restart system.install system.remove system.update system.service
 world: open ground ways find about ask listen connect same yours forget
 command: find ask who show
-root: propose refuse watch states install remove update service hostname timezone send press app app-remove keep goback model gpu user door let-in let-go may leave-open let-again unlocked camera face tries
-line: toggle close open name ask card show acting say reads about find project term mail sheets point stop free state world offer island awake'''.split())
+root: propose refuse watch states install remove update service hostname timezone send press app app-remove keep goback model gpu user door let-in let-go may leave-open let-again unlocked camera face tries secure-boot
+line: toggle close open name ask card show acting say reads about find project term mail sheets point stop free state world offer island awake tour'''.split())
     # root face, tries: both ask for Super+Y. face off, as camera off, only takes away; the log of who tried is emptied only after the password
+    # root secure-boot asks for Super+Y too. line tour: shows the first steps again, and does nothing itself
     # line awake: what any program can do by itself, with an idle inhibitor
     # line free: a program can only end hands free with it (shell/shell.qml, ears/check-free)
     import importlib.util; have = set(clerk.WORDS) | set(clerk.WHO)

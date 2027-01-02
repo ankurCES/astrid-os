@@ -82,7 +82,6 @@ layer-rule { match namespace="^astrid-wallpaper$"; place-within-backdrop true; }
 window-rule { open-maximized-to-edges false; }
 window-rule { match title="^Picture.in.[Pp]icture$"; open-focused false; }
 window-rule { match app-id="^foot$" title="^Tests, "; open-focused false; }
-spawn-sh-at-startup "[ -e ~/.config/astrid/first-done ] || { for _ in $(seq 50); do systemctl --user is-active -q astrid-flares && break; sleep .1; done; exec foot astrid-first; }"
 binds {
     // held for a second it allows a change to the system. The root helper reads that from the keyboard itself; here it is only kept from the program in front
     Mod+Y repeat=false allow-inhibiting=false hotkey-overlay-title=null { spawn "true"; }

@@ -231,7 +231,7 @@ class Memory:
         if not t or PRIVATE.search(w['title'] or '') or app == 'astrid-sheet' and re.match('World(, |$)', w['title'] or ''): return None        # the sheets write down nowhere that the world was open, so that one would never come
         if TERMINAL.search(app):
             shells = peek(f'/proc/{pid}/task/{pid}/children').split(); d = ''
-            if len(shells) == 1 and peek(f'/proc/{shells[0]}/comm').strip() == 'astrid-first': m.things[i] = app, None; return None        # the first questions come by themselves at each sign-in until they are answered. At signing out they end before their window
+            if len(shells) == 1 and peek(f'/proc/{shells[0]}/comm').strip() == 'astrid-first': m.things[i] = app, None; return None        # the way to Tailscale, which the tour opens. At signing out it ends before its window
             try: d = os.readlink(f'/proc/{shells[0]}/cwd') if len(shells) == 1 else ''        # one with more shells does not say which is in this window
             except OSError: pass
             if d and os.path.isdir(d): t['folder'] = '~' + d[len(H):] if d == H or d.startswith(H + '/') else d

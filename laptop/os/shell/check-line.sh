@@ -4,7 +4,7 @@
 exec python3 - "$(cd "${1:-$(dirname "$0")}" && pwd)" <<'PY'
 import importlib.util, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 T = tempfile.mkdtemp(prefix="line-"); R, home, ran = T + "/run", T + "/home", []
-os.mkdir(R, 0o700); os.makedirs(home + "/Documents"); os.makedirs(T + "/share/applications"); open(home + "/Documents/lisbon plan.txt", "w").close(); open(home + "/Documents/a\n--lisbon", "w").close()
+os.mkdir(R, 0o700); os.makedirs(home + "/Documents"); os.makedirs(T + "/config/astrid", exist_ok=True); open(T + "/config/astrid/first-done", "w").close(); os.makedirs(T + "/share/applications"); open(home + "/Documents/lisbon plan.txt", "w").close(); open(home + "/Documents/a\n--lisbon", "w").close()
 for name, rest in {"Firefox": "Exec=firefox %u\nGenericName=Web Browser", "Blender": "Exec=blender %f", "Htop": "Exec=htop\nTerminal=true"}.items():
     open(f"{T}/share/applications/{name.lower()}.desktop", "w").write(f"[Desktop Entry]\nType=Application\nName={name}\n{rest}\n")
 # The way out of the computer is a stand-in that refuses, and what is said then goes into a file

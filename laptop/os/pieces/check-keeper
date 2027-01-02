@@ -381,6 +381,11 @@ def g_pictures():
 
 # ---- files, names, changes, history
 
+def g_start():
+    d = Desk().listen()
+    s = d.make('root = Card("Site", [site, who])\nsite = Field("Site", "site")\nwho = Field("Who")\n'); [d.view.send(do='chose', name=s, at=at, value=v) for at, v in (('site', 'example.org'), ('who', 'me'))]; until(lambda: len(d.ask(do='text', name=s)['values']) == 2); d.typed[s] = {'who': 'me'}        # as language.js meets(): her new start counts
+    d.ear.send(do='draw', turn='c3', kind='change', on=s, text='site = Field("Site", "site", "example.com")\n', open=False, why='the other site'); until(lambda: 'example.com' in (d.file(s) or '')); check('another start of hers counts, and what was typed beside it stays', (d.ask(do='text', name=s)['values'], until(lambda: d.typed[s] == {'who': 'me'})), ({'who': 'me'}, True)); d.ask(do='undo', name=s); check('undo brings back what was typed', until(lambda: d.typed[s] == {'site': 'example.org', 'who': 'me'}), True)
+
 def g_files():
     d = Desk().listen(); F = T + '/home/Pieces'; n = d.make(LIST, why='keep a list for the store'); check('a file for each', d.file('Store'), '# piece 1\n' + LIST); until(lambda: 'keep a list' in d.git('log', '--format=%s')); check('and one line of history', d.git('log', '--format=%s').strip(), 'keep a list for the store'); i = d.index()['pieces'][0]; check('the list for the Line', (i['name'], i['why'], i['gone'], i['from'], i['armed'], i['until'], d.index()['armed']), ('Store', 'keep a list for the store', False, 'here', '', 0, True))
     d.act(n, 'list.add', {'list': 'items', 'words': 'bread'}); until(lambda: len(d.typed.get('Store', {}).get('items', [])) == 3); check('add', d.typed['Store']['items'], [{'words': w, 'done': False} for w in ('milk', 'eggs', 'bread')]); d.view.send(do='chose', name=n, at='items', value=[{'words': 'milk', 'done': True}, {'words': 'eggs', 'done': False}])
@@ -591,7 +596,7 @@ _s.run, keeper.Keeper.heard = run, heard
 '''
 def power(do, first=lambda d: None, gone=False):
     """The power goes at each step of a write, one after the other. After the next start there is one piece with that number, its file, what was typed, and no torn text."""
-    put(T + '/cut', '-1'); d = Desk(CUT).listen(); P = T + '/home/Pieces/'; d.make('root = Card("P", [a, t])\na = Field("Bill", "money", 5)\nt = Timer("Tea", 100)\n'); d.view.send(do='chose', name='P', at='a', value=7); until(lambda: '"a":7' in (read(P + '.data/1.json') or '')); d.ear.send(do='draw', turn='x1', kind='change', on='P', text='c = Text("v1")\n', open=False, why='v1'); until(lambda: '\nv1\n' in '\n' + d.git('log', '--format=%s')); d.kill(signal.SIGTERM); d.view = None; shutil.copytree(T + '/home', T + '/h0', symlinks=True); shutil.copytree(T + '/state', T + '/s0')
+    put(T + '/cut', '-1'); d = Desk(CUT).listen(); P = T + '/home/Pieces/'; d.make('root = Card("P", [a, t])\na = Field("Bill", "money", 5)\nt = Timer("Tea", 100)\n'); d.view.send(do='chose', name='P', at='a', value=7); d.typed['P'] = {'a': 7}; until(lambda: '"a":7' in (read(P + '.data/1.json') or '')); d.ear.send(do='draw', turn='x1', kind='change', on='P', text='c = Text("v1")\n', open=False, why='v1'); until(lambda: '\nv1\n' in '\n' + d.git('log', '--format=%s')); d.kill(signal.SIGTERM); d.view = None; shutil.copytree(T + '/home', T + '/h0', symlinks=True); shutil.copytree(T + '/state', T + '/s0')
     for n in range(1, 60):
         [(shutil.rmtree(T + b, True), shutil.copytree(T + a, T + b, symlinks=True)) for a, b in (('/h0', '/home'), ('/s0', '/state'))]; put(T + '/cut', str(n)); d.view = None; d.start(); d.listen(); first(d); d.ear.send(do='GO'); do(d); dead = until(lambda: os.waitid(os.P_PID, d.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT), 1.2)
         if not dead: break

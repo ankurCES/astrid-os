@@ -1,0 +1,12 @@
+[Unit]
+Description=Lets the security chip open the disk again after the computer's keys changed
+ConditionPathExists=/.snapshots/.secure/disk
+RequiresMountsFor=/.snapshots
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/astrid/root/seal started
+
+[Install]
+WantedBy=graphical.target

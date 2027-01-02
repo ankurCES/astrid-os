@@ -33,7 +33,7 @@ NEUTRAL = dict(
     step=.78, pace=12.5, bob=.020, sway=.42, hip_tilt=4.5, hip_turn=7, chest_turn=7, swing=24, elbow_swing=16, lift=.045, heel=20, push=46,
     both=.24, track=.55, lean=2, head_sway=.8, drop=.2,
     # how it does everything else
-    tempo=1, snap=.35, over=.05, antic=.08, loose=1, breath=15, breath_deep=1, blink=18, fidget=1, big=1, tail=0, ears=0)       # tail and ears: degrees up from the rest pose
+    tempo=1, snap=.35, over=.05, antic=.08, loose=1, breath=15, breath_deep=1, blink=18, fidget=1, big=1, tail=0, ears=0, tremble=0)       # tail and ears: degrees up from the rest pose. tremble: 1 is fear or cold
 MOODS = dict(
     happy=dict(head_tilt=5, hips_fwd=0.03, stagger=0.12, hip_drop=8, stand=0.7, tail=28, ears=4, chest_pitch=-5, head_pitch=-5, hips_up=-.045, arm_out=15, elbow=42, wrist=-6, step=.80, pace=11, bob=.066, sway=.5, hip_tilt=7, hip_turn=10, chest_turn=11, swing=36, elbow_swing=26, lift=.10, push=58, both=.12, head_sway=4,
         tempo=.88, snap=.5, over=.10, antic=.12, blink=18, big=1.2, toes_out=12, gaze=-2, breath=17, face=dict(smile=.75, brow_up=.3, squint=.15)),
@@ -45,7 +45,7 @@ MOODS = dict(
         both=.2, toes_out=24, track=.45, tempo=1.1, snap=.3, over=.03, antic=.10, breath=12, breath_deep=1.4, blink=9, fidget=.4, big=1.1, gaze=10, head_sway=1.2, face=dict(smile=.3, brow_up=.3, squint=.35)),
     sneaky=dict(stagger=0.42, hip_drop=3, stand=0.45, tail=-6, ears=-8, hips_pitch=10, chest_pitch=32, head_pitch=-4, hips_up=-.19, shoulders=9, shoulders_fwd=10, arm_out=20, arm_fwd=36, arm_twist=26, elbow=98, wrist=48, curl=.45, width=1.15, step=.66, pace=21, bob=.055, sway=.95, hip_tilt=5, hip_turn=12, chest_turn=7, swing=11, elbow_swing=8,
         lift=.33, heel=-26, push=30, both=.1, track=.4, tempo=1.1, snap=.15, over=.03, antic=.12, breath=10, breath_deep=.5, blink=7, gaze=0, head_sway=1, face={'squint': 0.7, 'smile': 0.45, 'brow_down.L': 0.7, 'brow_up.R': 0.55}),
-    scared=dict(knees_out=-9, stagger=-0.1, hip_drop=2, stand=0.3, hips_fwd=-0.05, tail=-68, ears=-52, hips_pitch=10, chest_pitch=19, head_pitch=-4, hips_up=-0.115, shoulders=19, shoulders_fwd=16, arm_out=4, arm_fwd=30, arm_twist=42, elbow=112, wrist=15, curl=.7, width=0.62, toes_out=-9, step=.40, pace=9, bob=.012, sway=.3, hip_turn=4, chest_turn=3, swing=4, elbow_swing=4, lift=.03, heel=6, push=30, both=.3, track=.5,
+    scared=dict(tremble=1, knees_out=-9, stagger=-0.1, hip_drop=2, stand=0.3, hips_fwd=-0.05, tail=-68, ears=-52, hips_pitch=10, chest_pitch=19, head_pitch=-4, hips_up=-0.115, shoulders=19, shoulders_fwd=16, arm_out=4, arm_fwd=30, arm_twist=42, elbow=112, wrist=15, curl=.7, width=0.62, toes_out=-9, step=.40, pace=9, bob=.012, sway=.3, hip_turn=4, chest_turn=3, swing=4, elbow_swing=4, lift=.03, heel=6, push=30, both=.3, track=.5,
         tempo=.72, snap=.7, over=.06, antic=.04, breath=30, breath_deep=.8, blink=26, fidget=2.2, big=.8, gaze=0, face={'brow_up': 1, 'frown': 0.75, 'mouth_wide': 0.45, 'EE': 0.3, 'lid_wide': 1}),
     angry=dict(hips_up=-0.05, toes_out=16, stagger=0.3, hip_drop=2, stand=0.3, hips_fwd=0.02, tail=22, ears=-46, hips_pitch=2, chest_pitch=17, head_pitch=2, shoulders=8, shoulders_fwd=6, arm_out=24, arm_fwd=-5, arm_twist=20, elbow=46, wrist=0, curl=1, width=1.7, step=.92, pace=9.5, bob=.020, sway=.3, hip_tilt=3, hip_turn=9, chest_turn=14, swing=30, elbow_swing=18, lift=.04, heel=28, push=48, both=.16, lean=7,
         tempo=.78, snap=.75, over=.04, antic=.12, breath=22, breath_deep=1.5, blink=6, fidget=.6, big=1.15, gaze=4, face=dict(brow_down=.95, frown=.45, sneer=.3, squint=.3)),
@@ -57,7 +57,7 @@ MOODS = dict(
     child=dict(stagger=0.1, hip_drop=6, stand=0.6, hips_fwd=0.05, hips_pitch=8, chest_pitch=-7, head_pitch=-5, arm_out=26, elbow=46, wrist=-10, curl=.2, width=1.1, toes_out=-4, step=.70, pace=9.5, bob=.055, sway=.75, hip_tilt=6, hip_turn=13, chest_turn=15, swing=30, elbow_swing=18, lift=.13, heel=6, push=38, both=.1, track=1.0, head_sway=6, tempo=.8, snap=.5, over=.13, antic=.14, loose=1.4, breath=22, blink=17, fidget=2, big=1.3, gaze=-4, face=dict(brow_up=.25, smile=.3)),
     heavy=dict(stagger=0.1, hip_drop=3, stand=0.35, hips_fwd=0.06, hips_pitch=4, chest_pitch=-10, head_pitch=4, hips_up=-.045, shoulders_fwd=-3, arm_out=27, arm_fwd=2, arm_twist=22, elbow=26, wrist=14, width=1.8, toes_out=22, knees_out=14, step=.50, pace=16.5, bob=.045, sway=.9, hip_tilt=3, hip_turn=9, chest_turn=5, swing=13, elbow_swing=6, lift=.05, heel=10, push=24, both=.32, track=1.75, drop=.34,
         tempo=1.3, snap=.1, over=.07, antic=.16, loose=1.7, breath=17, breath_deep=1.7, head_sway=4),
-    old=dict(stagger=0.14, hip_drop=5, stand=0.45, hips_fwd=0.02, tail=-26, ears=-14, hips_pitch=-6, chest_pitch=34, head_pitch=-4, hips_up=-0.1, shoulders=2, shoulders_fwd=15, arm_out=8, arm_fwd=12, elbow=38, wrist=14, step=.34, pace=15, bob=.010, sway=.6, hip_tilt=3, hip_turn=3, chest_turn=2, swing=6, elbow_swing=5, lift=.010, heel=3, push=16, both=.4, track=.9, width=1.25, knees_out=12, tempo=1.6, snap=0, over=.01, antic=.05, breath=16, breath_deep=1.2, fidget=1.4, big=.65, gaze=12),
+    old=dict(tremble=.25, stagger=0.14, hip_drop=5, stand=0.45, hips_fwd=0.02, tail=-26, ears=-14, hips_pitch=-6, chest_pitch=34, head_pitch=-4, hips_up=-0.1, shoulders=2, shoulders_fwd=15, arm_out=8, arm_fwd=12, elbow=38, wrist=14, step=.34, pace=15, bob=.010, sway=.6, hip_tilt=3, hip_turn=3, chest_turn=2, swing=6, elbow_swing=5, lift=.010, heel=3, push=16, both=.4, track=.9, width=1.25, knees_out=12, tempo=1.6, snap=0, over=.01, antic=.05, breath=16, breath_deep=1.2, fidget=1.4, big=.65, gaze=12),
     drunk=dict(stagger=0.28, hip_drop=13, stand=1.1, hips_fwd=0.09, hips_pitch=-7, chest_pitch=1, head_pitch=11, head_tilt=8, hips_up=-.04, arm_out=21, elbow=20, curl=.15, step=.60, pace=15, bob=.03, sway=1.35, hip_tilt=8, swing=18, track=1.4, width=1.5, tempo=1.35, snap=0, over=.16, loose=2.6, head_sway=9, blink=9, fidget=2.5, face={'blink': .35, 'smile': .3}),
     calm=dict(hip_drop=7, stand=0.65, tempo=1.2, snap=.15, breath=11, blink=11, over=.03, fidget=.7, face=dict(smile=.12)),
     confident=dict(hips_up=-.036, arm_fwd=-6, stagger=0.24, hip_drop=12, stand=0.95, hips_fwd=0.05, chest_pitch=-9, head_pitch=-3, shoulders_fwd=-8, arm_out=16, elbow=30, width=1.45, toes_out=20, step=.88, pace=12.5, sway=.55, hip_tilt=6, swing=27, tempo=1, over=.04, fidget=.4, blink=10, face=dict(smile=.25, brow_up=.12)))
@@ -66,6 +66,7 @@ FACES = dict(neutral={}, happy=dict(smile=.8, squint=.25, brow_up=.25), sad=dict
     disgust=dict(sneer=.9, brow_down=.6, squint=.55, frown=.35), think={'squint': .3, 'brow_down.L': .45, 'brow_up.R': .5, 'mouth_narrow': .55}, smirk={'smile': .45, 'brow_up.L': .6, 'squint': .35}, pain=dict(blink=.75, squint=.9, brow_down=.6, EE=.55), effort=dict(squint=.8, brow_down=.9, EE=.35, frown=.45, sneer=.35), tender=dict(smile=.35, brow_up=.45, squint=.2, blink=.12), relief=dict(smile=.4, brow_up=.45, OO=.15), doubt={'brow_up.L': .85, 'brow_down.R': .5, 'mouth_narrow': .55, 'frown': .4, 'squint.R': .3})
 SIDES = ('L', 'R')
 CHANNELS = 'hips_pitch hips_turn hips_tilt hips_up hips_fwd hips_side chest_pitch chest_turn chest_tilt head_pitch head_turn head_tilt shoulders shoulders_fwd shoulder_L shoulder_R knees_out jaw squash lean tail ears curl_L curl_R hand_L hand_R hands'.split()
+WAKE = dict(chest_pitch=3, shoulders=4, hips=5, head=7, arm=8, elbow=9, wrist=11, curl=11)       # a new mood is in the face first, then in the breath and the back, in the hands last
 LAG = dict(hips=0, spine=1, chest=1.5, shoulder=2, head=3, arm=2, face=0)       # frames each part comes later than the hips
 
 
@@ -188,7 +189,7 @@ class Rig:
             if r not in s.limbs: continue
             t = ('toe.' if r[0] == 'f' else 'fingers.') + r[-1]; ankle = s.limbs[r]['end']; tail = B[s.role[t]].head_local if t in s.role else B[s.role[r]].tail_local
             ball = Vector((tail.x, min(tail.y, ankle.y - .02 * s.H), 0)); back = max(.3 * (ankle.y - ball.y), .012 * s.H)
-            s.feet[r] = dict(ref=Vector((ankle.x, ankle.y, 0)), ball=ball - Vector((ankle.x, ankle.y, 0)), heel=Vector((0, back, 0)), toe=t if t in s.role else None)
+            s.feet[r] = dict(ref=Vector((ankle.x, ankle.y, 0)), ball=ball - Vector((ankle.x, ankle.y, 0)), heel=Vector((0, ball.y - ankle.y + .004 * s.H if s.four and t in s.role else back, 0)), toe=t if t in s.role else None)
         s.center = Vector((0, 0, 0))
         if s.feet: s.center = sum((f['ref'] for f in s.feet.values()), Vector()) / len(s.feet)
         s.legs = 'foot.L' in s.feet and 'foot.R' in s.feet; s.center.x = 0; s.shoulder_z = s.one['top'].z if any(r[0] == 'h' for r in s.limbs) else s.at['head'].z; s.torso = max(.05, s.shoulder_z - s.at['hips'].z)
@@ -217,7 +218,7 @@ class Rig:
         out = Vector((0, 1, 0)) if r[0] == 'h' else Vector((0, -1, 0))
         if mid is None: mid = _limb(top, end, *ls, out)
         away = (pole - mid) if pole else out * s.H * .3
-        s.limbs[r] = dict(top=top, mid=mid, end=end, len=ls, bones=bones, pole=away.normalized() if away.length > 1e-4 else out, far=max(away.length, .15 * s.H))
+        s.limbs[r] = dict(top=top, mid=mid, end=end, len=ls, bones=bones, hinge=Vector((0, 0, -1)).cross(flat.normalized() if (flat := Vector((away.x, away.y, 0))).length > 1e-3 * s.H else out), far=max(away.length, .15 * s.H))
 
     def _hand(s, side):
         """Which way the arm, the fingers and the palm point at rest."""
@@ -408,19 +409,38 @@ class Play:
         """A wrong name in a pose is an error, not silence."""
         for c in pose:
             if c not in CHANNELS and not c.startswith('face:') and not (c.startswith('curl_') and c[-1] in SIDES): raise ValueError(f'A pose has no "{c}". It has: {", ".join(CHANNELS)}, face:smile and so on')
+    def _arm(s, side, d):
+        """Turn of the upper arm and of the forearm for angles in degrees, and where that puts the hand, seen from the shoulder."""
+        g = 1 if side == 'L' else -1; w = Vector((-math.radians(d['fwd']), -g * math.radians(d['out']), 0)); l1, l2 = s.rig.limbs['hand.' + side]['len']; A = (Quaternion(w.normalized(), w.length) if w.length > 1e-6 else Quaternion()) @ _q(0, -g * d['twist']); F = A @ _q(-d['elbow']); down = Vector((0, 0, -1)); return A, F, A @ down * l1 + F @ down * l2
+    def _spot(s, side, goal, t):
+        """Roughly where a goal is, seen from the shoulder."""
+        goal = goal(t) if callable(goal) else goal; free = {c: s.st['arm_' + c if c != 'elbow' else c] for c in ('fwd', 'out', 'twist', 'elbow')}; top = s.rig.limbs['hand.' + side]['top']
+        if goal == 'knee': return Vector((0, -.15, -.35)) * s.rig.H
+        if isinstance(goal, str): return s.rig.mark(goal, side)[1] - top
+        if goal and ('to' in goal or 'prop' in goal): p = Vector(goal['to'][0] if isinstance(goal['to'], np.ndarray) else goal['to']) if 'to' in goal else goal['prop']['at0'] @ goal['prop']['grip'][side][0]; p = _q(0, -s.yaw) @ (p - Vector((s.x, s.y, s.z))) - top; return p if p.length < sum(s.rig.one['len']) else p.normalized() * sum(s.rig.one['len'])
+        return s._arm(side, {**free, **(goal if goal and 'film' not in goal else {})})[2]
     def hand(s, side, t0, t1, goal, snap=None, antic=None, over=None, **more):
         """Takes a hand somewhere. goal: a place on the body ("chin"), {"to": point or object}, {"fwd":, "out":, "twist":, "elbow":, "palm":, "wrist":, "curl":} in degrees, a function of the frame, or None: lets it hang again."""
         if 'hand.' + side not in s.rig.limbs or s.rig.four: return
         if not more.pop('own', False) and (h := next((h for h in s.holds if h['t1'] is None and h['kind'] in (side, 'both')), None)):       # gestures leave a full hand alone, and hanging means carrying
             if goal is not None or h['kind'] == 'both' or not h.get('carry'): return
             goal = h['carry']
+        if goal is None and s.sat and s.sat.get('hands'): goal = s.sat['hands'][side]       # who sits puts it back on the knee
         l = LAG['arm'] * s.st['loose'] * s.k if goal is None or isinstance(goal, dict) and 'to' not in goal else 0
-        old = s.arms[side][-1]['goal'] if s.arms[side] else None; high = ('chin', 'mouth', 'cheek', 'eyes', 'forehead', 'ear', 'head', 'top')
+        old = s.arms[side][-1]['goal'] if s.arms[side] else None; snap = s.st['snap'] if snap is None else snap; a, b = s._spot(side, old, t0), s._spot(side, goal, t1); far = (a.angle(b, 0) * (a.length + b.length) / 2 + abs(a.length - b.length)) / s.rig.H + .25 * ((goal == 'back') != (old == 'back')); lack = far / (.075 + .05 * (snap > .4)) * s.k - (t1 - t0)       # an arm is not a whip: too short a time grows, backwards when it has to hit something
+        if lack > 0:
+            if goal is None: t1 += lack
+            else: t0 -= .7 * lack; t1 += 0 if isinstance(goal, dict) and ('to' in goal or 'prop' in goal) else .3 * lack
+        high = ('chin', 'mouth', 'cheek', 'eyes', 'forehead', 'ear', 'head', 'top')
         if isinstance(goal, str) and goal in high and old != goal or goal is None and isinstance(old, str) and old in high:       # up and down in front of the body, never through it
             s.arms[side].append(dict(t0=t0, t1=t0 + .62 * (t1 - t0), goal=dict(fwd=54, out=20, twist=8, elbow=108, curl=.4), snap=0, antic=0, over=0)); t0 += .34 * (t1 - t0)
         elif (goal == 'back') != (old == 'back'):       # and round the side when it goes behind it
             s.arms[side].append(dict(t0=t0, t1=t0 + .6 * (t1 - t0), goal=dict(fwd=-30, out=30, twist=28, elbow=42, curl=.4), snap=0, antic=0, over=0)); t0 += .45 * (t1 - t0)
-        s.arms[side].append(dict(t0=t0 + l, t1=t1 + l, goal=goal, snap=s.st['snap'] if snap is None else snap, antic=s.st['antic'] if antic is None else antic, over=(s.st['over'] if over is None else over) if l else 0, **more))
+        s.arms[side].append(dict(t0=t0 + l, t1=t1 + l, goal=goal, snap=snap, antic=(s.st['antic'] if antic is None else antic) * _clamp((t1 - t0) / s.k / 8 - .75, 0, 1), over=(s.st['over'] if over is None else over) if l else 0, **more))       # a wind-up shorter than 3 frames is a twitch
+    def idle(s, a, t0, t1):
+        """Is this hand free all the time: nothing in it, and not on the body."""
+        L = sorted(s.arms[a], key=lambda l: l['t0']); g = [l['goal'] for l in [l for l in L if l['t0'] <= t0][-1:] + [l for l in L if t0 < l['t0'] < t1]]
+        return 'hand.' + a in s.rig.limbs and not any(h['t1'] is None and h['kind'] in (a, 'both') for h in s.holds) and not any(isinstance(x, str) or x and not callable(x) and 'to' in x for x in g)
     def look(s, t, at, how='', head=None):
         s.looks.append(dict(t=t, at=at, how=how, head=head))
     def note(s, do, t, **more): s.events.append(dict(do=do, frame=round(t, 1), **more))
@@ -441,7 +461,8 @@ class Play:
         return sum((d * _ramp(s.T, t0, t1, sn, an, ov) for t0, t1, d, sn, an, ov in s.ramps.get(name, ())), np.zeros(len(s.T))) + sum((f(s.T) for f in s.more.get(name, ())), 0)
     def sty(s, name):
         g = (lambda d: d.get(name, 0)) if name in NEUTRAL else (lambda d: d['face'].get(name[5:], 0)); a = np.full(len(s.T), float(g(s.moods[0][2])))
-        for t0, t1, d in s.moods[1:]: a = a + (g(d) - a) * _ramp(s.T, t0, t1, .2)
+        late = next((v for c, v in WAKE.items() if name.startswith(c)), 0) * s.k
+        for t0, t1, d in s.moods[1:]: a = a + (g(d) - a) * _ramp(s.T, t0 + late, t1 + late, .2)
         return a
 
     def _feet(s):
@@ -456,17 +477,17 @@ class Play:
                 if p['off'] is None or j + 1 >= len(P): continue
                 q = P[j + 1]; m = (T > off + 1e-6) & (T < q['on'] - 1e-6)
                 if not m.any(): continue
-                u = (T[m] - off) / (q['on'] - off); flat[m] = 1 - .75 * _ease(u / .4); rise[m] = .014 * s.rig.H * np.minimum(1, np.minimum(u / .22, (1 - u) / .22)); v = np.minimum(1, u / (1 - min(.14, 1.4 * k / (q['on'] - off)))); e = v * v * (3 - 2 * v); a0 = np.array([p['x'], p['y']]); a1 = np.array([q['x'], q['y']]); X[m, :2] = a0 + (a1 - a0) * e[:, None]; w = a1 - a0; q['ground'] = q.get('ground') or s.ground(r, q); z0, z1 = p['ground'][0], q['ground'][0]; gz[m] = z0 + (z1 - z0) * (u if q.get('air') else _ease(u / .55) if z1 > z0 else _ease((u - .35) / .65)); sl[m] = np.array(p['ground'][1:]) + (np.array(q['ground'][1:]) - np.array(p['ground'][1:])) * e[:, None]; L = np.linalg.norm(w)
+                u = (T[m] - off) / (q['on'] - off); flat[m] = 1 - .75 * _ease(u / .4); rise[m] = .014 * s.rig.H * _ease(np.minimum(u, 1 - u) / .3); v = np.minimum(1, u / (1 - min(.14, 1.4 * k / (q['on'] - off)))); e = v * v * (3 - 2 * v); a0 = np.array([p['x'], p['y']]); a1 = np.array([q['x'], q['y']]); X[m, :2] = a0 + (a1 - a0) * e[:, None]; w = a1 - a0; q['ground'] = q.get('ground') or s.ground(r, q); z0, z1 = p['ground'][0], q['ground'][0]; gz[m] = z0 + (z1 - z0) * (u if q.get('air') else _ease(u / .55) if z1 > z0 else _ease((u - .35) / .65)); sl[m] = np.array(p['ground'][1:]) + (np.array(q['ground'][1:]) - np.array(p['ground'][1:])) * e[:, None]; L = np.linalg.norm(w)
                 o = next((x for x in other or () if x['on'] <= off and (x['off'] or 1e9) >= q['on']), None)       # not through the leg it stands on
                 if o and L > .02 * leg:
                     c = np.array([o['x'], o['y']]) - a0; v = _clamp(c @ w / (L * L), 0, 1); side = np.array([math.cos(math.radians(p['yaw'])), math.sin(math.radians(p['yaw']))]) * g; near = (a0 + w * v - (a0 + c)) @ side; clear = 1.35 * abs(f['ref'].x)
                     if 0 < v < 1 and near < clear and not s.rig.four: X[m, :2] += side * (clear - near) * .8 * np.sin(np.pi * u)[:, None] ** 1.3
                 if s.uneven and not q.get('air'):       # over the edge of a stair, not through it
                     ya = np.radians(p['yaw'] + _wrap(q['yaw'] - p['yaw']) * e); tip = 1.5 * f['ball'].y; h = np.array([max(s.high(x, y), s.high(x - tip * math.sin(a_), y + tip * math.cos(a_)), s.high(x + tip * .4 * math.sin(a_), y - tip * .4 * math.cos(a_))) for (x, y), a_ in zip(X[m, :2], ya)]); d = max(1, round(1.5 * k)); h = np.max([np.pad(h, d, 'edge')[j:len(h) + j] for j in range(2 * d + 1)], 0); gz[m] += np.maximum(h - gz[m], 0) * _ease(u / .3) * _ease((1 - u) / .2)
-                push = p.get('push', 0); h = q.get('heel', 0); X[m, 2] = q['lift'] * leg * np.sin(np.pi * u ** .9) ** 1.25 if not q.get('high') else q['lift'] * leg * _through([(0, 0), (.36, 1), (.75, .42), (1, 0)], u)
+                push = p.get('push', 0); h = q.get('heel', 0); X[m, 2] = q['lift'] * leg * np.sin(np.pi * u ** .9) ** 1.55 if not q.get('high') else q['lift'] * leg * _through([(0, 0), (.36, 1), (.75, .42), (1, 0)], u)
                 if q.get('air'): X[m, 2] += q['air'](u) * leg
                 phi[m] = _through([(0, push), (.12, push * 1.12), (.58, push * .22 - max(h, 0) * .3), (.88, -h), (1, -h)], u); yaw[m] = p['yaw'] + _wrap(q['yaw'] - p['yaw']) * e
-            roll = (s.arr('roll') + s.arr('roll_' + r[-1])) if r[0] == 'f' else 0; phi = phi + roll * down; ph = np.radians(phi); hz = np.where(ph > 0, s.rig.at[f['toe']].z if f['toe'] else 0, 0); z = s.rig.limbs[r]['end'].z - hz; piv = np.where(ph > 0, f['ball'].y, f['heel'].y); dy = 0 - piv; c, sn = np.cos(ph), np.sin(ph); ly, lz = piv + dy * c - z * sn, hz + dy * sn + z * c; lx = 0; cy, sy = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
+            roll = (s.arr('roll') + s.arr('roll_' + r[-1])) if r[0] == 'f' else 0; phi = phi + roll * down; ph = np.radians(phi); fore = (ph > 0) | bool(s.rig.four and f['toe']); hz = np.where(fore, s.rig.at[f['toe']].z if f['toe'] else 0, 0); z = s.rig.limbs[r]['end'].z - hz; piv = np.where(fore, f['ball'].y, f['heel'].y); dy = 0 - piv; c, sn = np.cos(ph), np.sin(ph); ly, lz = piv + dy * c - z * sn, hz + dy * sn + z * c; lx = 0; cy, sy = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))       # a paw turns about its toes, the hock can lie down
             low = s._sole(r, lz, ph, flat)
             lz = lz + np.maximum(np.maximum(rise - low, 0), np.where(ph <= 0, .7 * rise - X[:, 2], 0)) * (rise > 0)       # toes and heels do not scrape
             A = np.stack([X[:, 0] + lx * cy - ly * sy, X[:, 1] + lx * sy + ly * cy, X[:, 2] + lz], 1); out[r] = dict(X=X, A=A, yaw=yaw, phi=phi, down=down, flat=flat, gz=gz, slope=sl)
@@ -476,7 +497,7 @@ class Play:
         """The height of the tip of the foot, from the height of the ankle and how far the heel is up."""
         f = s.rig.feet[r]; end = s.rig.limbs[r]['end']; c, sn = np.cos(ph), np.sin(ph)
         if not f['toe']: return z - end.z * c + f['ball'].y * sn
-        at = s.rig.at[f['toe']]; tip = s.arm.data.bones[s.rig.role[f['toe']]].tail_local; b = ph - np.where(ph > 0, np.minimum(ph, 1.05), 0) * flat; return z + f['ball'].y * sn + (at.z - end.z) * c + (tip.y - at.y) * np.sin(b) - at.z * np.cos(b)
+        at = s.rig.at[f['toe']]; tip = s.arm.data.bones[s.rig.role[f['toe']]].tail_local; b = ph - np.clip(ph, -1.05 if s.rig.four else 0, 1.05) * flat; return z + f['ball'].y * sn + (at.z - end.z) * c + (tip.y - at.y) * np.sin(b) - at.z * np.cos(b)
 
     def _body(s):
         """All channels for all frames, before a bone is touched."""
@@ -487,8 +508,9 @@ class Play:
         if two:
             L, R = F['foot.L'], F['foot.R']; raw = L['down'] - R['down']; busy = _soft(np.abs(raw), .3 * pace); own = _soft(raw, max(.19 * pace, 1.2)); busy = np.clip(busy * 1.6, 0, 1); W = own * 1.0 + lean_ * (1 - busy)
             a, c = ((L['A'][:, :2] - xy) * lf).sum(1), ((R['A'][:, :2] - xy) * lf).sum(1); la, lc = _soft(np.where(L['down'] > 0, a, abs(rig.feet['foot.L']['ref'].x)), 1.5 * k), _soft(np.where(R['down'] > 0, c, -abs(rig.feet['foot.L']['ref'].x)), 1.5 * k)
-            lat = ((.5 + .5 * W) * la + (.5 - .5 * W) * lc) * (st['sway'] * go + .82 * (1 - go)); d = ((L['A'] - R['A'])[:, :2] * fw).sum(1); D = np.clip(_soft(d, .07 * pace) / np.maximum(st['step'] * leg, .05), -1.25, 1.25)
-            mid = (((.5 + .5 * W) * ((L['A'][:, :2] - xy) * fw).sum(1) + (.5 - .5 * W) * ((R['A'][:, :2] - xy) * fw).sum(1))) * (1 - go) * .7
+            on = np.maximum(go, _soft(np.any([(T > c - 1.1 * p) & (T < c + .3 * p) for c, p in s.contacts], axis=0) * 1.0, 2 * k)) if s.contacts else go       # steps on the spot: nobody puts all the weight on each foot, that looks like a lurch in a close shot
+            lat = ((.5 + .5 * W) * la + (.5 - .5 * W) * lc) * (st['sway'] * on + .82 * (1 - on)); d = ((L['A'] - R['A'])[:, :2] * fw).sum(1); D = np.clip(_soft(d, .07 * pace) / np.maximum(st['step'] * leg, .05), -1.25, 1.25)
+            mid = (((.5 + .5 * W) * ((L['A'][:, :2] - xy) * fw).sum(1) + (.5 - .5 * W) * ((R['A'][:, :2] - xy) * fw).sum(1))) * (1 - on) * .7
         s.W, s.D, s.go_ = W, D, go
         ph = None; bob = np.zeros(n)
         if s.contacts:
@@ -502,12 +524,13 @@ class Play:
         # breath: chest and shoulders rise, quicker after effort; chest first, then shoulders
         rate = st['breath'] / 60 * (1 + .8 * np.clip(_soft(np.abs(speed) / leg - 1.6, 12 * k), 0, 1)) ; deep = st['breath_deep']; br = np.cumsum(rate) / fps + s.rng.random(); br = np.sin(2 * math.pi * br) + .25 * np.sin(4 * math.pi * br); calm = 1 - .65 * go
         N = lambda i, per: _noise(T, s.seed * 101 + i, per * k) * st['fidget'] * calm
+        shiver = lambda deg, late=0: deg * st['tremble'] * (.65 + .45 * _noise(T, s.seed * 101 + 40, 34 * k)) * np.sin(T / k * 2.1 - late)
         lean_in = np.degrees(np.arctan(np.clip(_soft(acc, 1.5 * k), -7, 7) / 9.8)) * .75; turning = np.gradient(yaw) * fps if n > 1 else yaw * 0; bank = np.degrees(np.arctan(np.radians(_soft(turning, 3 * k)) * speed / 9.8)) * .8
         walk = go * np.sign(speed + 1e-9)
         if rig.four: st['hips_pitch'] = st['hips_pitch'] * .1; st['chest_pitch'] = st['chest_pitch'] * .12; lean_in = lean_in * .12; st['lean'] = st['lean'] * .3; st['shoulders'] = st['shoulders'] * .25; st['shoulders_fwd'] = st['shoulders_fwd'] * .15        # a back that lies flat, whatever the mood
-        hp = st['hips_pitch'] + ch('hips_pitch') + .45 * st['lean'] * walk + .4 * lean_in; ht = ch('hips_turn') - st['hip_turn'] * D; one = np.clip(W / .6, -1.3, 1.3) * (1 - go) * (1 - np.clip(ch('sit'), 0, 1)) * (1 if two else 0); hr = ch('hips_tilt') - 1.8 * st['hip_tilt'] * W * go - st['hip_drop'] * one + .5 * bank + .4 * N(1, 90); ht = ht + .5 * st['hip_drop'] * one
+        hp = st['hips_pitch'] + ch('hips_pitch') + .45 * st['lean'] * walk + .4 * lean_in; ht = ch('hips_turn') - st['hip_turn'] * D; one = np.clip(W / .6, -1.3, 1.3) * (1 - go) * (1 - np.clip(ch('sit'), 0, 1)) * (1 if two else 0); hr = ch('hips_tilt') - 1.8 * st['hip_tilt'] * W * go - st['hip_drop'] * one + .5 * bank + .4 * N(1, 90); ht = ht + .5 * st['hip_drop'] * one; ht = ht - 5 * ch('wag') * np.sin(2 * math.pi * 2.6 * T / fps - .5) * (1 - .7 * go)
         cp = st['chest_pitch'] + ch('chest_pitch') + st['lean'] * walk + lean_in - 1.7 * deep * br - 1.6 * bob * wave1 * np.clip(st['bob'] / .02, .4, 2) + .5 * N(2, 110)
-        ct = .35 * ch('hips_turn') + ch('chest_turn') + st['chest_turn'] * _late(D, 1.2 * k) + .7 * N(3, 130); cr = ch('chest_tilt') + 1.1 * st['hip_tilt'] * _late(W, 1.5 * k) * go + .62 * st['hip_drop'] * _late(one, 2 * k) + bank + .5 * N(4, 120)
+        ct = .35 * ch('hips_turn') + ch('chest_turn') + st['chest_turn'] * _late(D, 1.2 * k) + .7 * N(3, 130); cr = ch('chest_tilt') + 1.1 * st['hip_tilt'] * _late(W, 1.5 * k) * go + .62 * st['hip_drop'] * _late(one, 2 * k) + bank + .5 * N(4, 120) + shiver(.32)
         s.hipq, s.chestq = (hp, yaw + ht, hr), (cp, yaw + ct, cr)
         keep = rig.torso * np.sin(np.radians(cp - .3 * hp)) * (.42 - .30 * go)        # bent forward, the seat goes back: it does not fall over
         up = (st['hips_up'] * (1 - np.clip(ch('sit'), 0, 1)) + ch('hips_up') + ch('hips_air') - st['bob'] * bob * wave) * leg
@@ -518,16 +541,20 @@ class Play:
         for r in ('foot.L', 'foot.R'):
             if r not in F: continue
             j = rig.limbs[r]['top'] - rig.at['hips']; q = np.array([(_q(a, b_, c) @ j)[:] for a, b_, c in zip(*s.hipq)]); J = pos + q; d = np.hypot(*(J[:, :2] - F[r]['A'][:, :2]).T); reach = sum(rig.limbs[r]['len']) * .988; lim = F[r]['A'][:, 2] + F[r]['gz'] + np.sqrt(np.maximum(reach ** 2 - d ** 2, (.25 * reach) ** 2)) - q[:, 2]; cap = np.minimum(cap, lim)
-        m = max(1, round(1.6 * k)); low = np.minimum(pos[:, 2], cap); low = np.min([np.pad(low, m, 'edge')[j:n + j] for j in range(2 * m + 1)], 0) if go.max() > .1 else low; low = np.minimum(_soft(low, 1.1 * k), cap * 1.004); s.stretch = np.where(cap < pos[:, 2] - .12 * leg, 1, 0); pos[:, 2] = low; s.pos = pos
+        m = max(1, round(1.6 * k)); low = np.minimum(pos[:, 2], cap); low = np.min([np.pad(low, m, 'edge')[j:n + j] for j in range(2 * m + 1)], 0) if go.max() > .1 else low; w = .012 * leg; low = _soft(low, 1.1 * k); low = low - w * np.logaddexp(0, (low - cap) / w); pos[:, 2] = low; s.pos = pos       # no knee snaps straight
+        for r in F: d = np.nonzero(F[r]['down'] > 0)[0]; F[r]['air'] = _ease(np.abs(T - T[d[np.clip(np.searchsorted(d, np.arange(n)), 0, len(d) - 1)]]) / (3 * k)) * _ease(np.abs(T - T[d[np.clip(np.searchsorted(d, np.arange(n), 'right') - 1, 0, len(d) - 1)]]) / (3 * k)) if len(d) else np.ones(n)
+        for r in F:       # a fast foot passes under the hip, half a leg away from it, not through it
+            l = rig.limbs[r]; L = sum(l['len']); J = pos + np.array([(_q(*x) @ (l['top'] - rig.at['hips']))[:] for x in zip(*s.hipq)]); A = F[r]['A']; d = np.hypot(*(J[:, :2] - A[:, :2]).T)
+            z = A[:, 2] - l['end'].z; lim = np.maximum(J[:, 2] - F[r]['gz'] - .52 * L * np.exp(-(d / (.62 * L)) ** 2) - l['end'].z, .12 * L); w = .05 * L; A[:, 2] -= np.where(F[r]['down'] > 0, 0, np.minimum(w * np.logaddexp(0, (z - lim) / w), np.clip(s._sole(r, A[:, 2], np.radians(F[r]['phi']), F[r]['flat']) - .012 * rig.H, 0, np.maximum(z, 0))))
         # arms hang from the chest and swing against the legs, like something with weight
         al = sum(rig.one['len']); hz = 1.75 * math.sqrt(.6 / max(al * s.size, .15)) ** .5; sw = _swing(D, max(hz, 2.7 * fps / (2 * pace)), .42, fps) * .9; ew = _late(sw, 1.5 * k * float(np.median(st['loose']))); s.free = {}
         clear = 0
         if not rig.four: x = abs(rig.one['top'].x); clear = math.degrees(math.asin(_clamp((rig.wide(rig.at['hips'].z - .1 * rig.torso, rig.at['hips'].z + .55 * rig.torso) + .028 * rig.H - x) / (.82 * al), -.2, .8)))
         for g, side in ((1, 'L'), (-1, 'R')):
             a = -g * sw; e = -g * ew; f = np.where(a > 0, a, .72 * a)
-            own = g * np.tanh(4 * lean_) * (1 - go); s.free[side] = dict(fwd=st['arm_fwd'] + 5 * own + st['swing'] * f + 1.3 * N(10 + g, 90), out=np.maximum(st['arm_out'], clear) + 2.5 * np.abs(D) * go + .8 * N(14 + g, 120) + 1.2 * (1 - go) * g * -lean_, twist=st['arm_twist'] + 7 * a, elbow=np.maximum(st['elbow'] + st['elbow_swing'] * (.35 + .65 * e) * np.clip(np.abs(D) * 1.3 + go, 0, 1) + 2 * N(18 + g, 100) + 9 * own, 2), palm=0 * f, wrist=st['wrist'] + 5 * e, curl=np.clip(st['curl'] + .05 * N(22 + g, 80), 0, 1))
-        s.shoulder = {side: (st['shoulders'] + ch('shoulders') + ch('shoulder_' + side) + 2.6 * deep * _late(br, 2 * k) + 2.0 * bob * _late(wave, 2 * k) * np.clip(st['bob'] / .03, 0, 1.5) * -1, st['shoulders_fwd'] + ch('shoulders_fwd') + 3.5 * -g * sw * go) for g, side in ((1, 'L'), (-1, 'R'))}
-        s.headbase = (st['head_pitch'] + ch('head_pitch') - .8 * bob * _late(wave, 3 * k) * np.clip(st['bob'] / .02, .5, 2) + 1.0 * deep * _late(br, 2 * k) + .9 * N(7, 95), ch('head_turn') + 1.1 * N(8, 125), st['head_tilt'] * s._sides(T) - (.35 * st['hip_drop'] * _late(one, 4 * k) if two else 0) + ch('head_tilt') + st['head_sway'] * _late(W, 2.5 * k) * go * (1 if not rig.four else 0) + .9 * N(9, 150))
+            own = g * np.tanh(4 * lean_) * (1 - go); odd = g * (1 if s.seed % 2 else -1) * np.clip((st['elbow'] - 60) / 45, 0, 1); s.free[side] = dict(fwd=st['arm_fwd'] + 7 * odd + 5 * own + st['swing'] * f + 1.3 * N(10 + g, 90), out=np.maximum(st['arm_out'], clear) + 2.5 * np.abs(D) * go + .8 * N(14 + g, 120) + 1.2 * (1 - go) * g * -lean_, twist=st['arm_twist'] + 7 * a, elbow=np.maximum(st['elbow'] + st['elbow_swing'] * (.35 + .65 * e) * np.clip(np.abs(D) * 1.3 + go, 0, 1) + 2 * N(18 + g, 100) + 9 * own + 11 * odd + shiver(1.1, 2 + g), 2), palm=0 * f, wrist=st['wrist'] + 5 * e, curl=np.clip(st['curl'] + .05 * N(22 + g, 80), 0, 1))
+        s.shoulder = {side: (st['shoulders'] + ch('shoulders') + ch('shoulder_' + side) + shiver(.65, 1) + 2.6 * deep * _late(br, 2 * k) + 2.0 * bob * _late(wave, 2 * k) * np.clip(st['bob'] / .03, 0, 1.5) * -1, st['shoulders_fwd'] + ch('shoulders_fwd') + 3.5 * -g * sw * go) for g, side in ((1, 'L'), (-1, 'R'))}
+        s.headbase = (st['head_pitch'] + ch('head_pitch') - .8 * bob * _late(wave, 3 * k) * np.clip(st['bob'] / .02, .5, 2) + 1.0 * deep * _late(br, 2 * k) + .9 * N(7, 95), ch('head_turn') + 1.1 * N(8, 125) + shiver(.45, 1.6), st['head_tilt'] * s._sides(T) - (.35 * st['hip_drop'] * _late(one, 4 * k) if two else 0) + ch('head_tilt') + st['head_sway'] * _late(W, 2.5 * k) * go * (1 if not rig.four else 0) + .9 * N(9, 150))
         s.stc = st; s.yaws = yaw; s.film_ = [s._filmed(d) for d in s.film]; s.xy = xy; s.speed = speed; s.knee = st['knees_out'] + ch('knees_out') + 60 * np.clip(-(up / leg) - .08, 0, .5)
 
     def _sides(s, T):
@@ -581,11 +608,12 @@ class Play:
         # small jumps of the eyes while they look: nobody stares at a point
         r = random.Random(s.seed * 7 + 3); jy, jp = np.zeros(n), np.zeros(n); t = T[0] + 14 * k; x = y_ = 0
         while t < T[-1]:
-            nx, ny = r.choice((-1, 1)) * r.uniform(1.2, 4.2), r.uniform(-1.8, 1.8)
+            f = max(.6, st['fidget'][int(_clamp(t - T[0], 0, n - 1))]) ** .6; nx, ny = r.choice((-1, 1)) * r.uniform(1.2, 4.2) * f, r.uniform(-1.8, 1.8) * f
             if (x or y_) and r.random() < .45: nx = ny = 0
-            m = _ramp(T, t, t + 1.6 * k); jy += (nx - x) * m; jp += (ny - y_) * m; x, y_ = nx, ny; t += r.choice((6, 9, 14, 20, 27, 36)) * k * r.uniform(.8, 1.25)
+            m = _ramp(T, t, t + 1.6 * k); jy += (nx - x) * m; jp += (ny - y_) * m; x, y_ = nx, ny; t += r.choice((6, 9, 14, 20, 27, 36)) * k * r.uniform(.8, 1.25) / f
         hb = s.headbase; s.auto = auto; s.headq = (hb[0] - .65 * share * np.maximum(st['head_pitch'], 0) * 1.0 + hp, yaw + hy + hb[1], hb[2] + tilt); s.eyes = (ey + jy, ep + jp); s.gazechest = ct
         for w, E in s.film_: w = w * (1 - .8 * np.clip(share, 0, 1)); s.headq = tuple(a + (E[:, i] - a) * w for i, a in enumerate(s.headq))
+        a = s.headq[0] - s.chestq[0]; s.headq = (s.chestq[0] + np.where(np.abs(a) > 34, np.sign(a) * (34 + 14 * np.tanh((np.abs(a) - 34) / 14)), a), *s.headq[1:])       # a neck has an end, and it comes softly
 
     def _hold(s, h, i, C, Dc, yaw):
         """Where a thing carried in both hands is."""
@@ -637,12 +665,12 @@ class Play:
                     l = rig.limbs[r]; q = _q(F['phi'][i], F['yaw'][i]); A = V(F['A'][i])
                     if s.uneven: a, b = F['slope'][i]; o = V((*F['X'][i][:2], 0)); t = _q(0, F['yaw'][i]); t = t @ _q(a, 0, b) @ t.inverted(); A = o + t @ (A - o) + V((0, 0, F['gz'][i])); q = t @ q
                     g = 1 if r[-1] == 'L' else -1; J = P[l['bones'][0]].matrix.to_translation() if l['bones'] else at('hips') + Dh @ (l['top'] - rig.at['hips'])
-                    if not F['down'][i]: d = A - J; A = J + d * min(1, sum(l['len']) * .985 / max(d.length, 1e-6))        # a foot in the air never pulls its leg long
+                    if not F['down'][i] and (x := (A - J).length / sum(l['len'])) > .92: A = J + (A - J) * min(.99 / x, 1 + F['air'][i] * ((.92 + .065 * (1 - math.exp((.92 - x) / .065))) / x - 1))        # a foot in the air never pulls its leg long, and the knee does not snap straight
                     put(r, A + q @ (rig.at[r] - l['end']), q)
-                    m = .5 * (F['yaw'][i] + s.yaws[i] + _wrap(s.hipq[1][i] - s.yaws[i])) if two else s.yaws[i]; pd = _q(0, m + (g * s.knee[i] if two else 0)) @ l['pole']; K = _limb(J, A, *l['len'], pd); knee[r] = (J, K, A); pr = ('knee.' if r[0] == 'f' else 'elbow.') + r[-1]
+                    m = .5 * (F['yaw'][i] + s.yaws[i] + _wrap(s.hipq[1][i] - s.yaws[i])) if two else s.yaws[i]; pd = (_q(0, m + (g * s.knee[i] if two else 0)) @ l['hinge']).cross((A - J).normalized()); K = _limb(J, A, *l['len'], pd); knee[r] = (J, K, A); pr = ('knee.' if r[0] == 'f' else 'elbow.') + r[-1]
                     if pr in role: put(pr, K + pd * l['far'], Quaternion())
                     t = rig.feet[r]['toe']; bend = F['phi'][i]
-                    if t: bend = -_clamp(bend, 0, 60) * F['flat'][i]; q = rig.rot[t].inverted() @ _q(bend) @ rig.rot[t]; P[role[t]].matrix_basis = Matrix.LocRotScale(None, q, None); rec[t].append((V((0, 0, 0)), q))
+                    if t: bend = -_clamp(bend, -60 if rig.four else 0, 60) * F['flat'][i]; q = rig.rot[t].inverted() @ _q(bend) @ rig.rot[t]; P[role[t]].matrix_basis = Matrix.LocRotScale(None, q, None); rec[t].append((V((0, 0, 0)), q))
                     if r[0] == 'h': out['fore4'][i] = max(out['fore4'][i], (J - A).length - sum(l['len']) * .985)
                     if (J - A).length > sum(l['len']) * 1.004 and s.feet_[r]['down'][i]: out['far'].append((int(T[i]), r, (J - A).length - sum(l['len'])))
                 hpos = at('head'); Ci = at('chest'); eye0 = hpos + H @ (rig.eye - rig.at['head']); out['eye'][i] = eye0
@@ -654,8 +682,7 @@ class Play:
                         if r not in rig.limbs: continue
                         l = rig.limbs[r]; l1, l2 = l['len']; S = P[l['bones'][0]].matrix.to_translation() if l['bones'] else at('chest') + Dc @ (l['top'] - rig.at['chest']); free = {k: float(a[i]) for k, a in s.free[side].items()}
                         def fk(d):
-                            w = V((-math.radians(d['fwd']), -g * math.radians(d['out']), 0)); A = (Quaternion(w.normalized(), w.length) if w.length > 1e-6 else Quaternion()) @ _q(0, -g * d['twist']); F = A @ _q(-d['elbow']); e = Dc @ A @ V((0, 0, -l1)); f = Dc @ F @ V((0, 0, -1))
-                            return e + f * l2, Dc @ F @ _q(0, -g * d['palm']) @ Quaternion((0, 1, 0), math.radians(g * d['wrist'])) @ _q(-d.get('raise', 0)) @ l['hang2'], Dc @ A @ V((0, 1, 0)), d['curl'], 0.
+                            A, F, p = s._arm(side, d); return Dc @ p, Dc @ F @ _q(0, -g * d['palm']) @ Quaternion((0, 1, 0), math.radians(g * d['wrist'])) @ _q(-d.get('raise', 0)) @ l['hang2'], Dc @ A @ V((0, 1, 0)), d['curl'], 0.
                         def touch(pt, palm, fin, elb, curl, sure=1.):
                             axes = _aim(fin, palm).to_quaternion(); q = axes @ l['axes'].inverted(); palm = axes @ V((0, 0, 1)); fin = axes @ V((1, 0, 0)); return pt - fin * l['long'] * .45 - palm * .016 * rig.H - S, q, elb, curl, sure
                         def want(L):
@@ -746,15 +773,15 @@ class Play:
     def _face(s, o):
         T, k, n = s.T, s.k, len(s.T); keys = set(s.rig.keys) if s.rig.face else set(); names = {c[5:] for c in s.ramps if c.startswith('face:')} | {f for _, _, d in s.moods for f in d['face']}; f = {}
         for x in names: f[x] = s.arr('face:' + x) + s.sty('face:' + x)
-        for x in [x for x in f if x in ('blink', 'squint', 'brow_up', 'brow_down', 'lid_wide')]: v = f.pop(x); [f.__setitem__(x + '.' + a, f.get(x + '.' + a, 0) + (v if (a == 'L') == (s.seed % 2 == 0) else _late(v, 1.2 * k) * .88)) for a in SIDES]        # never quite the same left and right
+        for x in [x for x in f if x in ('blink', 'squint', 'brow_up', 'brow_down', 'lid_wide') or x not in keys and x + '.L' in keys]: v = f.pop(x); [f.__setitem__(x + '.' + a, f.get(x + '.' + a, 0) + (v if (a == 'L') == (s.seed % 2 == 0) else _late(v, 1.2 * k) * .88)) for a in SIDES]        # never quite the same left and right
         lid = np.array(o['lid']); r = random.Random(s.seed * 13 + 1); times = []; rate = s.stc['blink']; t = T[0] + r.uniform(10, 50) * k; hard = sorted([(a, 'turn') for a in s.auto] + s.blinks)
         while t < T[-1]: times.append(t); t += 60 / max(rate[int(t - T[0])], .5) * s.fps * r.choice((.35, .6, .8, 1, 1.3, 1.9)) * r.uniform(.85, 1.15)
         times = [t for t in times if all(abs(t - h) > 16 * k for h, _ in hard) and not any(a - 2 * k <= t <= b + 2 * k for a, b in s.quiet)] + [h for h, w in hard if w != 'turn' or not any(a <= h <= b for a, b in s.quiet)]; s.blinktimes = sorted(times); shut = np.zeros(n)
         for t in times: q = float(np.interp(t, T, s.stc['tempo'])); q = _clamp(q, .85, 1.7); shut = np.maximum(shut, _through([(t, 0), (t + 2 * k * q ** .5, 1), (t + 3.2 * k * q, 1), (t + 5 * k * q, .35), (t + 7.5 * k * q, 0)], T))
         own = 'look_down.L' in keys; low = np.clip(lid / 30, 0, 1) * (0 if own else .42); high = np.clip(-lid / 24, 0, 1) * .3       # lids ride on the eyes
-        for a in SIDES: b = f.get('blink.' + a, 0) + low; f['blink.' + a] = b + (1 - b) * shut; f['brow_up.' + a] = f.get('brow_up.' + a, 0) + high; f['brow_down.' + a] = f.get('brow_down.' + a, 0) + .10 * shut
+        for a in SIDES: b = f.get('blink.' + a, 0) + low; f['blink.' + a] = b + (1 - b) * shut; f['lid_wide.' + a] = f.get('lid_wide.' + a, 0) * np.clip(1 - f['blink.' + a], 0, 1); f['brow_up.' + a] = f.get('brow_up.' + a, 0) + high; f['brow_down.' + a] = f.get('brow_down.' + a, 0) + .10 * shut
         if 'brow_sad.L' in keys:       # sorrow lifts only the inner ends of the brows
-            for a in SIDES: g = np.clip(np.minimum(f['brow_up.' + a], 1.6 * f.get('frown', 0)), 0, 1); f['brow_sad.' + a] = 1.25 * g; f['brow_up.' + a] = f['brow_up.' + a] - .8 * g
+            for a in SIDES: g = np.clip(np.minimum(f['brow_up.' + a], 1.6 * f.get('frown', 0)), 0, 1); f['brow_sad.' + a] = f.get('brow_sad.' + a, 0) + 1.25 * g; f['brow_up.' + a] = f['brow_up.' + a] - .8 * g
         talk = np.zeros(n)
         for t0, t1, d in s.mouth:       # the words win over smile and frown, but do not wipe them out
             on = _ramp(T, t0 - 4 * k, t0) - _ramp(T, t1, t1 + 6 * k); talk = np.maximum(talk, on)
@@ -872,6 +899,12 @@ def _back(owner):
     if ad: ad.action = old
     if old: ad.action_slot = next((x for x in old.slots if x.target_id_type in (owner.id_type, 'UNSPECIFIED')), None)
 
+def _until(sc):
+    """The scene lasts as long as the longest performance, and ends where the person had it when none is left."""
+    own, ours = sc.get('astrid_end') or (sc.frame_end, sc.frame_end); own = own if sc.frame_end == ours else sc.frame_end; sc.frame_end = last = max([own] + [json.loads(o['astrid_play'])['last'] for o in sc.objects if o.get('astrid_play')])
+    if last > own: sc['astrid_end'] = [own, last]
+    elif 'astrid_end' in sc: del sc['astrid_end']
+
 def clear(who):
     """Takes the whole performance off again: keys, layers, things carried. An animation the person had made before is back."""
     arm = find(who); _clean(arm); name = arm.name; face = _face_of(arm); ad = arm.animation_data; mine = [a for a in (bpy.data.actions.get(name + ' acting'), bpy.data.actions.get(name + ' face')) if a]
@@ -884,6 +917,7 @@ def clear(who):
         if pb.name in moved: pb.matrix_basis = Matrix()
     for k in ('astrid_play', 'astrid_beats', 'astrid_props'):
         if k in arm: del arm[k]
+    _until(bpy.context.scene)
     bpy.context.scene.frame_set(bpy.context.scene.frame_current)
 
 def _bag(owner, name):
@@ -957,15 +991,20 @@ def _finish(s, keys):
                 count += _bake(bag, path + 'rotation_quaternion', T, a, .0009, bone, hold)
             elif pb.rotation_mode != 'AXIS_ANGLE':
                 e = []; [e.append(q.to_euler(pb.rotation_mode, e[-1]) if e else q.to_euler(pb.rotation_mode)) for q in Q]; count += _bake(bag, path + 'rotation_euler', T, np.array([x[:] for x in e]), .0016, bone, hold)
-    for side in SIDES:       # the first finger stays straight when the others close: its own keys against what the control adds
+    for side in SIDES:       # each finger has keys of its own against what the control adds: a straight one to point, and every joint as far as the thing it holds
         r = 'fingers.' + side
-        if r not in s.rec or len(s.rec[r]) != len(T) or s.index[side].max() < .01: continue
-        for pb in arm.pose.bones:
-            c = next((c for c in pb.constraints if c.type == 'TRANSFORM' and c.subtarget == s.rig.role[r]), None)
-            if not c or not re.search(r'index|f_1_|finger1', pb.name.lower()) or 'thumb' in pb.name.lower(): continue
-            much = (c.to_max_x_rot - c.to_min_x_rot) / max(1e-6, c.from_max_x_rot - c.from_min_x_rot); x = np.array([-q.to_euler().x * much * w * .9 for (_, q), w in zip(s.rec[r], s.index[side])])
-            if pb.rotation_mode == 'QUATERNION': count += _bake(bag, f'pose.bones["{pb.name}"].rotation_quaternion', T, np.stack([np.cos(x / 2), np.sin(x / 2), 0 * x, 0 * x], 1), .0009, pb.name, hold)
-            elif pb.rotation_mode != 'AXIS_ANGLE': count += _bake(bag, f'pose.bones["{pb.name}"].rotation_euler', T, np.stack([x, 0 * x, 0 * x], 1), .0016, pb.name, hold)
+        if r not in s.rec or len(s.rec[r]) != len(T): continue
+        joints = _joints(s, side); ctl = np.array([q.to_euler().x for _, q in s.rec[r]]); own = defaultdict(lambda: np.zeros(len(T)))
+        if s.index[side].max() > .01:
+            for b in joints:
+                if re.search(r'index|f_1_|finger1', b.lower()): own[b] -= .9 * ctl * joints[b] * s.index[side]
+        for h in s.holds:
+            w = _ramp(T, h['t0'] - 5 * s.k, h['t0'] + s.k) - (_ramp(T, h['t1'], h['t1'] + 6 * s.k) if h['t1'] is not None else 0)
+            for b, x in (_grasp(s, h, side, joints).items() if side in h['grip'] else ()): own[b] += w * (x - ctl * joints[b])
+        for b, x in own.items():
+            mode = arm.pose.bones[b].rotation_mode
+            if mode == 'QUATERNION': count += _bake(bag, f'pose.bones["{b}"].rotation_quaternion', T, np.stack([np.cos(x / 2), np.sin(x / 2), 0 * x, 0 * x], 1), .002, b, hold)
+            elif mode != 'AXIS_ANGLE': count += _bake(bag, f'pose.bones["{b}"].rotation_euler', T, np.stack([x, 0 * x, 0 * x], 1), .004, b, hold)
     if s.rig.face:
         kb = s.rig.face.data.shape_keys; bag = _bag(kb, name + ' face'); [bag.fcurves.remove(f) for f in list(bag.fcurves)]
         for x, v in s.shapes.items(): count += _bake(bag, f'key_blocks["{x}"].value', T, v, .008, '', hold)
@@ -987,6 +1026,32 @@ def _finish(s, keys):
             if bag.fcurves.find(path, index=0): _append(bag, path, T[a:b], Y)
             else: _bake(bag, path, T[a:b], Y, tol, n, [x for x in hold if x >= T[a]] if hold else None)
     return count
+
+def _joints(s, side):
+    """The finger bones that the control of a hand turns, and how much."""
+    return {pb.name: (c.to_max_x_rot - c.to_min_x_rot) / max(1e-6, c.from_max_x_rot - c.from_min_x_rot) for pb in s.arm.pose.bones for c in pb.constraints if c.type == 'TRANSFORM' and c.subtarget == s.rig.role['fingers.' + side]}
+
+def _grasp(s, h, side, joints):
+    """Closes finger by finger round the thing: a joint stops when its bone or one after it touches. Returns the angle of every joint."""
+    try: tree = BVHTree.FromObject(h['obj'], bpy.context.evaluated_depsgraph_get())
+    except (ValueError, TypeError, RuntimeError): return {}
+    l = s.rig.limbs['hand.' + side]; B = s.arm.data.bones; M = h['at0']; p, palm, fin = h['grip'][side]; q = M.to_quaternion(); axes = _aim(q @ fin, q @ palm).to_quaternion(); turn = axes @ l['axes'].inverted(); W = M @ p - (axes @ Vector((1, 0, 0))) * l['long'] * .45 - (axes @ Vector((0, 0, 1))) * .016 * s.rig.H
+    thing = Matrix.Translation(l['end']) @ turn.inverted().to_matrix().to_4x4() @ Matrix.Translation(-W) @ M; back = thing.inverted(); full = s._curl(side, 1.)[1].to_euler().x; out = {}       # the thing as the hand of the rest pose would have it
+    for root in [b for b in joints if B[b].parent.name not in joints]:
+        chain = [root]
+        while n := next((c.name for c in B[chain[-1]].children if c.name in joints), None): chain.append(n)
+        th = [0.] * len(chain); free = 0; thick = .30 * B[chain[-1]].length
+        for u in np.arange(-.1, 1.12, .02):
+            for j in range(free, len(chain)): th[j] = u * full * joints[chain[j]]
+            m = Matrix()
+            for j, b in enumerate(chain):
+                R = B[b].matrix_local; m = m @ R @ Matrix.Rotation(th[j], 4, 'X') @ R.inverted()
+                for x in (.55, 1.):
+                    a = back @ (m @ B[b].head_local.lerp(B[b].tail_local, x)); c, n_, _, _ = tree.find_nearest(a)
+                    if c is not None and ((thing @ c - thing @ a).length < thick or (a - c).dot(n_) < 0): free = max(free, j + 1)
+            if free == len(chain): break
+        out.update(zip(chain, th))
+    return out
 
 def _append(bag, path, T, Y):
     for ax in range(Y.shape[1]):
@@ -1039,7 +1104,7 @@ def b_walk(s, t, to=None, path=None, mood=None, stop=None, face=None, step=None,
     if abs(off) > 62: t = b_turn(s, t, _wrap(s.yaw + off * (1 - 25 / abs(off))) + math.degrees(s.world.to_euler().z), quick=True)
     Q, along = _route(s, pts, s.yaw); S = along[-1]; at = lambda d: (float(np.interp(d, along, Q[:, 0])), float(np.interp(d, along, Q[:, 1])))
     def head(d): p, q = at(max(0, d - .02 * leg)), at(min(S, d + .02 * leg)); return math.degrees(math.atan2(q[0] - p[0], -(q[1] - p[1])))
-    P = st['pace'] * k * _clamp(math.sqrt(leg * s.size / .8), .66, 1.2); full = st['step'] * leg; ends = [.5, .8] if run else [.74]; tail = [.8, .5] if run else [.84]
+    P = max(st['pace'] * _clamp(math.sqrt(leg * s.size / .8), .66, 1.2), 5.6) * k; full = st['step'] * leg; ends = [.5, .8] if run else [.74]; tail = [.8, .5] if run else [.84]
     n = max(1, round(S / full + (1 - sum(ends) / len(ends)) * len(ends) + (1 - sum(tail) / len(tail)) * len(tail))); w = np.ones(n)
     for i, e in enumerate(ends[:n]): w[i] = e
     for i, e in enumerate(tail[::-1][:n]): w[-1 - i] = min(w[-1 - i], e)
@@ -1066,7 +1131,7 @@ def b_walk(s, t, to=None, path=None, mood=None, stop=None, face=None, step=None,
     return end + 2 * k
 def b_run(s, t, **o): return b_walk(s, t, run=True, **o)
 
-def b_turn(s, t, to, mood=None, quick=False):
+def b_turn(s, t, to, mood=None, quick=False, by=None):
     """Turns on the spot: eyes, head, then feet, one after the other. to: a place, object, character, "left", "right", "around", "half_left", "half_right", or an angle of the world."""
     if mood: _mood(s, t, mood)
     ways = dict(left=90, right=-90, around=180, away=180, half_left=45, half_right=-45); y0 = s.yaw; d = float(ways[to]) if isinstance(to, str) and to in ways else _wrap(s.bearing(to) - y0); k = s.k; st = s.st
@@ -1075,12 +1140,13 @@ def b_turn(s, t, to, mood=None, quick=False):
     if s.rig.four: return _trot(s, t, None, None, None, to, 'walk', None, None, None)
     if not s.rig.legs: return _hop(s, t, None, None, None, to, 'hop', None)
     if s.sat: s.go('hips_turn', t, t + 12 * k, d * .3); return t + 12 * k
-    P = st['pace'] * k * _clamp(math.sqrt(s.rig.leg * s.size / .8), .66, 1.2) * .95; n = max(1, math.ceil(abs(d) / 85)); lead = 'L' if d > 0 else 'R'; q = t + (2 if quick else 5) * k; s.move(t); steps = []
+    P = max(7 * k, st['pace'] * k * _clamp(math.sqrt(s.rig.leg * s.size / .8), .66, 1.2) * .95); n = max(1, math.ceil(abs(d) / 85)); x0, y1 = s.x, s.y; bx, by_ = by or (x0, y1); lead = 'L' if d > 0 else 'R'; q = t + (2 if quick else 5) * k; s.move(t); steps = []
     for j in range(n):
-        for side in (lead, 'R' if lead == 'L' else 'L'): y = y0 + d * (j + 1) / n; steps.append((side, y))
-    for i, (side, y) in enumerate(steps):
-        t0 = q + i * .92 * P; f = s.foot('foot.' + side, s.x, s.y, y); s.step('foot.' + side, t0, t0 + .8 * P, f['x'], f['y'], f['yaw'], heel=3, push=min(st['push'], 30), lift=max(.035, st['lift'] * .8))
-    end = q + (len(steps) - 1) * .92 * P + .8 * P; s.contacts += [(q + (i * .92 + .8) * P, P) for i in range(len(steps))] if n > 1 else []; s.move(q); s.move(end - .25 * P, yaw=y0 + d); s.go('chest_turn', t + 1, q + P, math.copysign(min(14, abs(d) * .2), d)); s.go('chest_turn', q + P, end + 6 * k, -math.copysign(min(14, abs(d) * .2), d)); return end
+        for side in (lead, 'R' if lead == 'L' else 'L'): steps.append((side, (j + 1) / n))
+    beat = np.cumsum([0] + [.92 * P * s.rng.uniform(.84, 1.16) for _ in steps])
+    for i, (side, u) in enumerate(steps):
+        t0 = q + beat[i]; f = s.foot('foot.' + side, x0 + (bx - x0) * u, y1 + (by_ - y1) * u, y0 + d * u); s.step('foot.' + side, t0, t0 + .8 * P, f['x'], f['y'], f['yaw'], heel=3, push=min(st['push'], 30), lift=max(.035, st['lift'] * .8))
+    end = q + beat[-2] + .8 * P; s.contacts += [(q + b + .8 * P, P) for b in beat[:-1]] if n > 1 else []; s.move(q); s.move(end - .25 * P, bx, by_, y0 + d); s.go('chest_turn', t + 1, q + P, math.copysign(min(14, abs(d) * .2), d)); s.go('chest_turn', q + P, end + 6 * k, -math.copysign(min(14, abs(d) * .2), d)); return end
 
 def b_step(s, t, fwd=0, left=0, turn=0, frames=None, lift=None):
     """Steps without turning round, in leg lengths: closer, back (fwd=-1.5: backs away), aside. More than half a leg takes several steps."""
@@ -1112,7 +1178,7 @@ def _hop(s, t, to, path, stop, face, gait, frames):
     P = (frames * k / n if frames else 15 * q); h = .20 * H / leg * _clamp(.6 + st['bob'] / .05, .5, 1.7); x = t + 1 * k
     for i in range(n):       # each jump a little different from the one before
         r = 1 + s.rng.uniform(-.08, .08); a, b, c = x + .36 * P, x + .86 * P * r, x + P * r; first = i == 0; last = i == n - 1; D = S / n
-        s.go('squash', x if first else x - .06 * P, x + .22 * P, -.26, .2, 0, 0); s.go('squash', x + .24 * P, a + 1 * k, .26 + .20, .3, 0, 0); s.go('squash', a + .12 * P, b - 1 * k, -.20, 0, 0, 0); s.go('squash', b - .5 * k, b + 2.2 * k, -.24, .5, 0, 0); s.go('squash', b + 2.2 * k, c + (6 * k if last else 0), .24, .1, 0, .35 if last else 0)
+        s.go('squash', x, x + .22 * P, -.26 if first else -.02, .2, 0, 0); s.go('squash', x + .24 * P, a + 1 * k, .26 + .20, .3, 0, 0); s.go('squash', a + .12 * P, b - 1 * k, -.20, 0, 0, 0); s.go('squash', b - .5 * k, b + 2.2 * k, -.24, .5, 0, 0); last and s.go('squash', b + 2.2 * k, c + 6 * k, .24, .1, 0, .35)
         s.go('hips_pitch', x, a, 13 if pts else 3, 0, .2, 0); s.go('hips_pitch', a, b, -21 if pts else -5, 0, 0, 0); s.go('hips_pitch', b, c + 4 * k, 8 if pts else 2, 0, 0, .3 if last else 0); s.go('hips_tilt', a, b, (4 if i % 2 else -4), 0, 0, 0); s.go('hips_tilt', b, c + 3 * k, (-4 if i % 2 else 4), 0, 0, .2)
         s.more['hips_air'].append(lambda T, a=a, b=b: np.where((T > a) & (T < b), 4 * h * ((T - a) / (b - a)) * (1 - (T - a) / (b - a)), 0)); s.move(a); s.move(b, *at(S * (i + 1) / n), yaw=turned(i + 1)); s.note('leap', a); s.note('land', b, hard=.5); s.marks |= {round(x + .22 * P), round((a + b) / 2), round(b + 2 * k)}; x = c
     return x + 5 * k if face is None or not pts else _hop(s, x + 2 * k, None, None, None, face, 'hop', None)
@@ -1122,14 +1188,14 @@ def b_jump(s, t, to=None, height=.5, frames=None, arms=True):
     k = s.k; q = s.st['tempo'] * k; o = bpy.data.objects.get(to) if isinstance(to, str) else to if isinstance(to, bpy.types.Object) else None; p = s.point(to) if to is not None else Vector((s.x, s.y, s.z)); leg = s.rig.leg; z1 = (_top(s, o, p.x, p.y) if o and not o.get('astrid_roles') else p.z if to is not None and not o and len(to) > 2 and p.z > s.high(p.x, p.y) + .01 * leg else s.high(p.x, p.y)); up = (z1 - s.z) / leg; h = max(height, up + .22, .05); far = math.hypot(p.x - s.x, p.y - s.y) / leg; g_ = 9.8 / (leg * s.size); rise, fall = math.sqrt(2 * h / g_), math.sqrt(2 * (h - up) / g_); fly = (frames or (rise + fall) * 24) * k; deep = _clamp(.16 + .28 * h + .05 * far, .15, .42); t1 = t + 11 * q; t2 = t1 + 3.2 * k; t3 = t2 + fly; top = t2 + fly * rise / (rise + fall)
     A = dict(fwd=-52, out=18, elbow=14, twist=0); U = dict(fwd=128, out=30, elbow=26, twist=10); s.seq(t, [(9, {'hips_up': -deep, 'chest_pitch': 30 if arms else 16, 'hips_pitch': 14 if arms else 8, 'head_pitch': -12, **({'hands': A} if arms else {}), 'shoulders': 3, 'squash': -.05}, 2)], None, 1, snap=.1, over=0)
     s.go('hips_up', t1, t2, deep + .05, -.3, 0, 0); s.go('chest_pitch', t1, t2, -38 if arms else -20, 0, 0, 0, False); s.go('hips_pitch', t1, t2, -18 if arms else -10, 0, 0, 0, False); s.go('shoulders', t1, t2, 9, 0, 0, 0); s.go('squash', t1, t2 + k, .12, 0, 0, 0); s.go('squash', top - 2 * k, t3 - k, -.07, 0, 0, 0); s.go('head_pitch', t1, t2, 6, 0, 0, 0)
-    if arms: [s.hand(a, t1 - 1 * k + i * k * .7, t2 + 1.5 * k, U, snap=0, antic=0, over=0) for i, a in enumerate(SIDES)]
+    if arms: [s.hand(a, t1 - 3.5 * k + i * k * .7, t2 + 3 * k, U, snap=0, antic=0, over=0) for i, a in enumerate(SIDES)]
     if up > .01:       # from here on it stands on that
         s.high._add(o) if o else s.high.pads.append((p.x, p.y, .6 * leg, z1)); s.high.seen = {}; s.uneven = True
     if s.uneven: s.flights.append((t2, t3, s.z, z1))
     def arc(u): T = u * fly; a = top - t2; return np.where(T < a, h * (1 - ((a - T) / a) ** 2), up + (h - up) * (1 - ((T - a) / (fly - a)) ** 2)) - up * u
     s.more['hips_air'].append(lambda T: np.where((T > t2) & (T < t3), arc(np.clip((T - t2) / fly, 0, 1)), 0)); s.move(t2 - 2 * k); y = s.yaw if far < .1 else s.bearing(tuple(s.world @ p)) if abs(_wrap(s.bearing(tuple(s.world @ p)) - s.yaw)) < 60 else s.yaw; s.move(t3, p.x, p.y, y)
-    for i, a in enumerate(SIDES):
-        f = s.foot('foot.' + a, p.x, p.y, y, width=s.st['width'] * 1.25); s.step('foot.' + a, t2 + i * .5 * k, t3 + (i * 1.4 - .3) * k, f['x'], f['y'], f['yaw'], air=arc, lift=(.10 + .18 * min(1, h)) * (1 + .5 * i), heel=-26, push=58, soft=.45)
+    for i, a in enumerate(('hand.L', 'hand.R', 'foot.L', 'foot.R') if s.rig.four else ('foot.L', 'foot.R')):       # front legs leave and land first
+        j = i % 2; x = 2.5 * k * (a[0] == 'h'); f = s.foot(a, p.x, p.y, y, width=s.st['width'] * 1.25); s.step(a, t2 - x + j * .5 * k, t3 - .6 * x + (j * 1.4 - .3) * k, f['x'], f['y'], f['yaw'], air=arc, lift=(.10 + .18 * min(1, h)) * (1 + .5 * j), heel=0 if s.rig.four else -26, push=30 if s.rig.four else 58, soft=.45)
     s.go('hips_up', t3 - .5 * k, t3 + 3.4 * k, -.05 - deep * .95, .4, 0, 0); s.go('hips_up', t3 + 3.4 * k, t3 + 15 * q, deep * .95, .1, 0, .10); s.go('chest_pitch', t3 - 1 * k, t3 + 4.5 * k, 34, .2, 0, 0, False); s.go('chest_pitch', t3 + 4.5 * k, t3 + 17 * q, -26, 0, 0, .12); s.go('hips_pitch', t3, t3 + 4 * k, 12, 0, 0, 0); s.go('hips_pitch', t3 + 4 * k, t3 + 15 * q, -8, 0, 0, 0); s.go('shoulders', t3, t3 + 8 * k, -12, 0, 0, .2); s.go('head_pitch', t3 - k, t3 + 4 * k, -14, 0, 0, 0); s.go('head_pitch', t3 + 5 * k, t3 + 17 * q, 20, 0, 0, .1); s.go('squash', t3 - k, t3 + 3 * k, -.10, .4, 0, 0); s.go('squash', t3 + 3 * k, t3 + 11 * k, .10, .1, 0, .3)
     if arms: [s.hand(a, t3 - 5 * k + i * k, t3 + 3 * k, dict(fwd=34, out=84, elbow=26, twist=-10), snap=0, antic=0, over=0) or s.hand(a, t3 + 2.5 * k + i * k, t3 + 9 * k, dict(fwd=-16, out=34, elbow=22), over=0) or s.hand(a, t3 + 10 * k, t3 + 21 * q, None) for i, a in enumerate(SIDES)]
     s.note('leap', t2); s.note('land', t3, hard=round(_clamp(.5 + h * .5, 0, 1), 2)); s.marks |= {round(x) for x in (t1, t2, (t2 + t3) / 2, t3, t3 + 3.4 * k)}; return t3 + 14 * q
@@ -1138,34 +1204,44 @@ def _top(s, o, x, y):
     """Height of an object at a place, in the space of the armature."""
     d = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(d); m = e.matrix_world.inverted(); a, b = m @ (s.world @ Vector((x, y, 50))), m @ (s.world @ Vector((x, y, -50))); hit = e.ray_cast(a, (b - a).normalized()); return (s.inv @ (e.matrix_world @ hit[1])).z if hit[0] else (s.inv @ (o.matrix_world @ Vector(o.bound_box[1]))).z
 
-def b_sit(s, t, on=None, height=None, face=None, hands='knee', back=0):
-    """Sits down on an object, or on something that high (metres). It goes there first if it is far, and turns its back to it. face: where it looks when it sits. back: degrees it leans back. Four legs sit on the ground with straight front legs."""
+def b_sit(s, t, on=None, height=None, face=None, hands='rest', back=0):
+    """Sits down on an object, or on something that high (metres). It goes there first if it is far, and turns its back to it. face: where it looks when it sits. back: degrees it leans back. hands: "rest" as the mood has it, "knee", "belly" ..., or None. The old and the tired hold on to knee and seat and let themselves fall for the last bit. Four legs sit on the ground with straight front legs."""
     if s.rig.four:
         if on is not None: t = b_walk(s, t, to=on, stop=0) + 2 * s.k
-        q = s.st['tempo'] ** .7 * s.k; L = max(.1, s.rig.at['hips'].y - s.rig.limbs['hand.L']['top'].y); d = min(.54 * s.rig.leg, .62 * L); a = math.degrees(math.asin(d / L)); s.sat = dict(four={'hips_up': -d / s.rig.leg, 'hips_pitch': -a, 'chest_pitch': -a * .85, 'hips_fwd': L * (1 - math.cos(math.radians(a))) / s.rig.leg + .10}); e = t + 17 * q
-        for i, (c, v) in enumerate(s.sat['four'].items()): s.go(c, t + (0 if c != 'chest_pitch' else 2 * q), e, v, .1, .03, .04)
+        q = s.st['tempo'] ** .7 * s.k; hip = s.rig.at['hips']; L = max(.1, hip.y - s.rig.limbs['hand.L']['top'].y); l = s.rig.limbs['foot.L']; f = s.rig.feet['foot.L']; leg = s.rig.leg; e = t + 19 * q
+        d = min(.86 * s.rig.skin((0, hip.y, hip.z), (0, 0, -1))[0].z, .78 * L); a = math.asin(d / L); far = L * (1 - math.cos(a)) + .06 * leg; paw = -f['ball'].y; up = l['end'].z - (s.rig.at[f['toe']].z if f['toe'] else 0); lie = math.degrees(math.atan2(up, paw)) - 12 if f['toe'] else 0
+        o = l['top'] - hip; x = l['end'].y - paw + math.hypot(up, paw) * .98 - (hip.y - far + o.y * math.cos(a) + o.z * math.sin(a)) + .45 * l['len'][0]; s.sat = dict(four={'hips_up': -d / leg, 'hips_pitch': -math.degrees(a), 'chest_pitch': -math.degrees(a) * .85, 'hips_fwd': far / leg, 'roll_L': -lie, 'roll_R': -lie})       # the shin from the hock down lies on the ground, the knee stands beside the belly
+        for i, r in enumerate(SIDES): f = s.foot('foot.' + r, s.x, s.y, s.yaw, width=1.25, fwd=x); s.step('foot.' + r, t + (1 + 4 * i) * q, t + (7 + 4 * i) * q, f['x'], f['y'], f['yaw'], lift=.06, heel=0)
+        for c, v in s.sat['four'].items(): s.go(c, t + dict(chest_pitch=5, roll_L=8, roll_R=12).get(c, 3) * q, e, v, .1, .03, .04 if c[:4] != 'roll' else 0)
         s.go('head_pitch', t, t + 9 * q, 9, 0, 0, 0); s.go('head_pitch', t + 9 * q, e + 5 * q, -9, 0, 0, .1); s.note('sit', e); s.marks |= {round(t), round(e)}; return e + 3 * q
+    if not s.rig.legs: return b_jump(s, t, on, height=.35) if on is not None else b_pose(s, t, {'squash': -.12, 'hips_pitch': -6}, back=None)       # it hops onto it
     k = s.k; q = s.st['tempo'] ** .7 * k; l = s.rig.limbs['foot.L']; thigh = l['len'][0]; p, w = s.rig.skin(l['top'].lerp(l['mid'], .45), (0, -1, 0)); thick = max(.025 * s.rig.H, abs(p.y - l['top'].lerp(l['mid'], .45).y)) if s.rig.skin_ else .05 * s.rig.H; gap = .80 * thigh
     if on is not None:
         o = bpy.data.objects.get(on) if isinstance(on, str) else on; o = o or _no(on); c = s.point(o); z = height / s.size + s.z if height is not None else _top(s, o, c.x, c.y)
         y = s.bearing(face, c.x, c.y) if face is not None else math.degrees(math.atan2(s.x - c.x, -(s.y - c.y))) if math.hypot(s.x - c.x, s.y - c.y) > .05 else s.yaw; fx, fy = s.place(gap, 0, c.x, c.y, y)
         turn = lambda t: b_turn(s, t, y + math.degrees(s.world.to_euler().z)) + 2 * k if abs(_wrap(y - s.yaw)) > 12 else t; near = math.hypot(fx - s.x, fy - s.y) < 1.5 * s.rig.leg
-        if near: t = turn(t)
+        if near: t = b_turn(s, t, y + math.degrees(s.world.to_euler().z), by=(fx, fy)) + 2 * k if abs(_wrap(y - s.yaw)) > 45 and math.hypot(fx - s.x, fy - s.y) < s.rig.leg else turn(t)
         if near and math.hypot(fx - s.x, fy - s.y) > .10 * s.rig.leg: a = math.radians(s.yaw); vx, vy = (fx - s.x) / s.rig.leg, (fy - s.y) / s.rig.leg; t = b_step(s, t, vx * math.sin(a) - vy * math.cos(a), vx * math.cos(a) + vy * math.sin(a)) - 2 * k
         elif not near: t = turn(b_walk(s, t, to=tuple(s.world @ Vector((fx, fy, 0))), stop=0) + 2 * k)
     else: z = (height or .45) / s.size + s.z
-    drop = (z - s.z + thick - l['top'].z) / s.rig.leg; far = gap / s.rig.leg; a, b, c = t + 11 * q, t + 24 * q, t + 38 * q; lean = sum(r[2] for r in s.ramps['lean']); s.go('lean', t, b, -lean, 0, 0, 0); s.go('sit', t, b, 1, 0, 0, 0)
-    s.go('chest_pitch', t, a + 3 * q, 36, .1, 0, 0); s.go('hips_pitch', t, a, 20, 0, 0, 0); s.go('hips_fwd', t, a + 5 * q, -far * .62, 0, .04, 0); s.go('hips_fwd', a, b, -far * .38, .1, 0, 0); s.go('hips_up', t + 2 * q, b, drop - .02, -.15, 0, 0); s.go('hips_up', b, b + 8 * q, .02, 0, 0, .2); s.go('head_pitch', t, a, -12, 0, 0, 0); s.go('head_pitch', b, c, 12, 0, 0, 0)
-    s.go('chest_pitch', b - 2 * q, c, -32 - back, .1, 0, .06); s.go('hips_pitch', b - q, c, -22 - back * .8, 0, 0, 0); s.note('sit', b); s.marks |= {round(x) for x in (a, b, c)}; s.sat = dict(up=drop, fwd=-far, hands=hands, back=back)
-    for i, side in enumerate(SIDES): s.hand(side, t, a, dict(fwd=24, out=16, elbow=30)); hands and s.hand(side, b - 4 * q + i * 2 * k, b + 8 * q + i * 3 * k, hands)
+    drop = (z - s.z + thick - l['top'].z) / s.rig.leg; far = gap / s.rig.leg; w = _clamp((s.st['tempo'] - 1.15) / .35, 0, 1); one = s.rng.choice(SIDES); two = 'R' if one == 'L' else 'L'; g = 1 if two == 'L' else -1; H = s.rig.H; rest = {x: hands for x in SIDES} if hands else {}
+    x, y = s.place(-gap, g * (s.rig.wide(l['top'].z - .1 * s.rig.torso, l['top'].z + .2 * s.rig.torso) + .05 * H)); seat = None       # beside it, if the seat is wide enough and the arm long enough
+    if on is not None and s.rig.shoulder_z - l['top'].z + thick < sum(s.rig.one['len']): M = s.matrix(o); p = M.inverted() @ Vector((x, y, z)); c = [Vector(v) for v in o.bound_box]; seat = dict(to=(x, y, z + .01 * H), palm=(0, 0, -1), fingers=(g * .4, -.9, 0), elbow=(g * .5, .8, -.2), curl=.06, sure=.35) if all(min(v[i] for v in c) < p[i] < max(v[i] for v in c) for i in (0, 1)) else None
+    if hands == 'rest': rest = {one: 'knee', two: 'hip' if s.st['shoulders_fwd'] < -6 else seat if seat and (w > .4 or s.st['stand'] >= .75) else 'knee'}
+    a, b = t + 11 * q, t + (24 + 6 * w) * q; c = b + 14 * q; f = b - 5 * k; r = .35 + .65 * w; lean = sum(r_[2] for r_ in s.ramps['lean']); s.go('lean', t, b, -lean, 0, 0, 0); s.go('sit', t, b, 1, 0, 0, 0)
+    s.go('chest_pitch', t, a + 3 * q, 36, .1, 0, 0); s.go('hips_pitch', t, a, 20, 0, 0, 0); s.go('hips_fwd', t, a + 5 * q, -far * .62, 0, .04, 0); s.go('hips_fwd', a, b, -far * .38, .1, 0, 0); s.go('hips_up', t + 2 * q, b if not w else f + 2 * k, (drop - .02) * (1 - .3 * w), -.15 if not w else 0, 0, 0); w and s.go('hips_up', f, b, (drop - .02) * .3 * w, -.45, 0, 0); s.go('hips_up', b, b + 8 * q, .02, 0, 0, .2); s.go('head_pitch', t, a, -12, 0, 0, 0); s.go('head_pitch', b, c, 12, 0, 0, 0)
+    s.go('chest_pitch', b - 2 * q, c, -32 - back, .1, 0, .06); s.go('hips_pitch', b - q, c, -22 - back * .8, 0, 0, 0); s.note('sit', b); s.marks |= {round(x) for x in (a, b, c)}; s.sat = dict(up=drop, fwd=-far, hands=rest, back=back)
+    for n, v, late in (('chest_pitch', 8, 0), ('head_pitch', 11, 2), ('shoulders', -7, 1)): s.go(n, b + (late - 1) * k, b + (late + 3) * k, v * r, .3, 0, 0); s.go(n, b + (late + 3) * k, b + (late + 14) * k, -v * r, 0, 0, 0)       # the seat stops the hips, the rest goes on
+    for i, side in enumerate((one, two)):
+        s.hand(side, t + i * 3 * k, a + i * 5 * k, ('knee' if side == one else seat or 'knee') if w > .4 else dict(fwd=24, out=16 + 6 * i, elbow=30)); rest and s.hand(side, b - 4 * q + i * 4 * k + 8 * w * k, b + 9 * q + i * 6 * k + 8 * w * k, rest[side])
     return c
 
 def b_stand(s, t):
     """Stands up: feet under, nose over the toes, then the legs push."""
     if not s.sat: return t
     if 'four' in s.sat:
-        q = s.st['tempo'] ** .7 * s.k; e = t + 14 * q; [s.go(c, t, e, -v, .1, .04, .04) for c, v in s.sat['four'].items()]; s.sat = None; s.go('head_pitch', t, t + 7 * q, -8, 0, 0, 0); s.go('head_pitch', t + 7 * q, e + 5 * q, 8, 0, 0, 0); s.note('stand', e); return e + 2 * q
-    k = s.k; q = s.st['tempo'] ** .7 * k; o = s.sat; s.sat = None; a, b, c = t + 12 * q, t + 26 * q, t + 38 * q; [s.hand(a_, a - 2 * q + i * 2 * k, b, dict(fwd=16, out=12, elbow=22)) or s.hand(a_, b, c, None) for i, a_ in enumerate(SIDES)] if o['hands'] else None
+        q = s.st['tempo'] ** .7 * s.k; e = t + 16 * q; [s.go(c, t, t + 8 * q if c[:4] == 'roll' else e, -v, .1, 0, 0) for c, v in s.sat['four'].items()]; s.sat = None; [s.step('foot.' + x, t + (9 + 4 * i) * q, t + (15 + 4 * i) * q, *[s.foot('foot.' + x, s.x, s.y, s.yaw)[c] for c in ('x', 'y', 'yaw')], lift=.06, heel=0) for i, x in enumerate(SIDES)]; s.go('head_pitch', t, t + 7 * q, -8, 0, 0, 0); s.go('head_pitch', t + 7 * q, e + 5 * q, 8, 0, 0, 0); s.note('stand', e); return e + 2 * q
+    k = s.k; q = s.st['tempo'] ** .7 * k; o = s.sat; s.sat = None; a, b, c = t + 12 * q, t + 26 * q, t + 38 * q; [s.hand(a_, *((t + i * 3 * k, a) if s.st['tempo'] > 1.3 else (a - 2 * q + i * 2 * k, b)), 'knee' if s.st['tempo'] > 1.3 else dict(fwd=16, out=12, elbow=22)) or s.hand(a_, b, c, None) for i, a_ in enumerate(SIDES)]
     s.go('chest_pitch', t, a, 40 + o['back'], .1, .04, 0); s.go('hips_pitch', t, a, 24 + o['back'] * .8, 0, 0, 0); s.go('hips_fwd', a - 5 * q, b - 2 * q, -o['fwd'] + .04, .1, 0, 0); s.go('hips_fwd', b, c, -.04, 0, 0, 0); s.go('hips_up', a - q, b + 2 * q, -o['up'] + .015, .1, .03, 0); s.go('hips_up', b + 2 * q, c, -.015, 0, 0, 0); s.go('sit', a, b, -1, 0, 0, 0); s.go('head_pitch', t, a, -14, 0, 0, 0); s.go('head_pitch', a + 4 * q, c, 14, 0, 0, 0)
     s.go('chest_pitch', a + 2 * q, c, -44, .1, 0, .06); s.go('hips_pitch', a + 2 * q, c, -22, 0, 0, 0); s.go('lean', c - 8 * q, c + 10 * q, s.rng.choice((-.5, .5)), 0, 0, 0); s.note('stand', b); s.marks |= {round(x) for x in (a, b, c)}; return c
 
@@ -1181,13 +1257,15 @@ def b_look(s, t, at='ahead', how='', head=None, frames=0, lean=0):
 def _side(s, hand, at=None):
     """The hand that is nearer, and free if possible."""
     if hand in SIDES: return hand
-    busy = {x for h in s.holds if h['t1'] is None for x in (SIDES if h['kind'] == 'both' else h['kind'])}; free = [a for a in SIDES if a not in busy] or ['R']
-    if at is None or len(free) == 1: return 'R' if 'R' in free else 'L'
+    busy = {x for h in s.holds if h['t1'] is None for x in (SIDES if h['kind'] == 'both' else h['kind'])}; have = [a for a in SIDES if 'hand.' + a in s.rig.limbs]; free = [a for a in have if a not in busy] or have[-1:] or ['R']
+    if at is None or len(free) == 1: return free[-1]
     return 'L' if ((at - Vector((s.x, s.y, 0))).x * math.cos(math.radians(s.yaw)) + (at.y - s.y) * math.sin(math.radians(s.yaw))) > .02 * s.rig.H else 'R'
 
 def b_point(s, t, at, hand=None, frames=24, look=True):
     """Points at something: eyes, a small pull back, then the arm shoots out and the finger lies on the line between eye and thing."""
-    k = s.k; q = s.st['tempo'] * k; P = s.point(at); a = _side(s, hand, P); g = 1 if a == 'L' else -1; eye = Vector((s.x, s.y, s.z + s.rig.eye.z)); d = (P - eye).normalized(); arm = sum(s.rig.limbs['hand.' + a]['len']); off = _wrap(math.degrees(math.atan2(d.x, -d.y)) - s.yaw)
+    k = s.k; q = s.st['tempo'] * k; P = s.point(at); a = _side(s, hand, P); g = 1 if a == 'L' else -1
+    if s.rig.four or 'hand.' + a not in s.rig.limbs: s.look(t, at); return s.seq(t + 4 * q, [(8, {'hips_pitch': 7, 'hips_fwd': .06, 'head_pitch': 5}, frames)], 14, 1)       # the nose points
+    eye = Vector((s.x, s.y, s.z + s.rig.eye.z)); d = (P - eye).normalized(); arm = sum(s.rig.limbs['hand.' + a]['len']); off = _wrap(math.degrees(math.atan2(d.x, -d.y)) - s.yaw)
     if look: s.look(t, at)
     t0 = t + 5 * q; s.hand(a, t0, t0 + 7 * q, dict(fwd=46, out=10, elbow=100, wrist=20, curl=.8, index=1), snap=.1, antic=0); s.hand(a, t0 + 7 * q, t0 + 13 * q, dict(to=tuple(eye + d * arm * 2.2), reach=.965, palm=(-g * .5, 0, -.85), curl=.92, index=1, elbow=(g * .8, .2, -.6), sure=.3), snap=.8, antic=0)
     s.seq(t0, [(7, {'chest_turn': -.10 * off - 6 * g, 'chest_pitch': -4, 'hips_fwd': -.03, 'hips_up': -.03, 'shoulder_' + a: 4}, 0), (6, {'chest_turn': .28 * _clamp(off, -60, 60) - 13 * g, 'chest_pitch': 9, 'hips_pitch': 5, 'hips_fwd': .07, 'hips_up': -.015, 'shoulder_' + a: 9, 'chest_tilt': 3 * g}, frames - 4)], 14, 1, over=.05); e = t0 + 13 * q + frames * k; s.hand(a, e, e + 13 * q, None); s.note('point', t0 + 13 * q); return e
@@ -1196,7 +1274,7 @@ def b_wave(s, t, at=None, hand=None, times=3, frames=None):
     """Waves: the hand goes up, then the forearm leads and the hand comes after."""
     k = s.k; q = s.st['tempo'] * k; a = _side(s, hand, s.point(at) if at else None); g = 1 if a == 'L' else -1; n = 9 * q; t1 = t + 11 * q; t2 = t1 + times * n; big = s.st['big']
     if at: s.look(t, at)
-    pose = lambda f: dict(fwd=42 + 14 * big, out=58 + 16 * big, twist=-74, elbow=88 - 6 * big + 25 * big * math.sin(2 * math.pi * _clamp((f - t1) / n, 0, times)) * min(1, (t2 - f) / n + .6 if f < t2 else .6), palm=0, wrist=-6, curl=.08)
+    pose = lambda f: dict(fwd=42 + 14 * big, out=58 + 16 * big, twist=-74, elbow=88 - 6 * big + 25 * big * math.sin(2 * math.pi * (f - t1) / n) * float(_ease((f - t1 + .5 * n) / n) * _ease((t2 + .5 * n - f) / n)), palm=0, wrist=-6, curl=.08)
     s.hand(a, t, t1, pose, snap=.3, antic=.05, over=.03); s.seq(t, [(11, {'chest_tilt': -4 * g, 'chest_pitch': -3, 'shoulder_' + a: 7, 'head_tilt': 5 * g, 'hips_up': .008}, (t2 - t1) / q)], 14); s.hand(a, t2, t2 + 13 * q, None); return t2
 
 def b_hands(s, t, on='hip', hand='both', frames=30, back=True, tap=0):
@@ -1223,7 +1301,11 @@ def _grips(s, o, M, kind, load):
     if kind == 'both': low = mid - Vector((0, 0, hz * (.45 if load > .15 else .1))) - fwd * hy * .45; g = {a_: (I @ (near(left * n) + (low - mid)), R @ (-left * n), R @ (fwd * .85 + Vector((0, 0, -.35))).normalized()) for a_, n in (('L', 1), ('R', -1))}
     else:
         n = 1 if kind == 'L' else -1; flat = hz < .35 * min(hx, hy) or hz < .02 * s.rig.H
-        way = Vector((0, 0, 1)) if flat else (left * n * .75 - fwd * .5 + Vector((0, 0, .25))).normalized(); p = near(way); g = {kind: (I @ p, R @ -way, R @ ((fwd * .8 - left * n * .35).normalized() if flat else (fwd * .8 - left * n * .5 + Vector((0, 0, -.1))).normalized()))}
+        way = Vector((0, 0, 1)) if flat else (left * n * .95 - fwd * .2 + Vector((0, 0, .2))).normalized(); p = near(way) + way * .006 * s.rig.H
+        if hz < .012 * s.rig.H and hy > .05 * s.rig.H: p = p - fwd * (hy - .02 * s.rig.H)       # a sheet by its edge, between fingers and thumb
+        g = {kind: (I @ p, R @ -way, R @ ((fwd * .8 - left * n * .35).normalized() if flat else (fwd * .95 + left * n * .2).normalized()))}       # the palm beside the thing, the fingers past it
+    d = [M.to_3x3() @ Vector([(o.bound_box[6][j] - o.bound_box[0][j]) * (i == j) for j in range(3)]) for i in range(3)]; d.sort(key=lambda v: v.length)
+    if kind != 'both' and d[2].length > 2.5 * d[1].length: p, palm, fin = g[kind]; ax = R @ d[2].normalized(); round_ = fin - ax * fin.dot(ax); g[kind] = (p, palm, round_.normalized() if round_.length > .2 else palm.cross(ax).normalized())       # the fingers go round a stick, not along it
     return g, mid, (hx, hy, hz)
 def _skin_of(o, M, mid, way, h):
     I = M.inverted(); a = I @ (mid + way * 3 * (h['x'] + h['y'] + h['z'])); b = I @ mid
@@ -1275,7 +1357,7 @@ def b_pick(s, t, what, hand=None, weight=0, carry=None, upright=None, look=True)
     u = tg + 4 * k; v = u + (11 + 13 * depth) * q; [s.go(c_, u + (0 if c_ == 'hips_up' else 1.5 * q), v + (3 * q if c_ == 'chest_pitch' else 0), -v_, .1, .03, .05) for c_, v_ in pose.items()]
     if kind == 'both': h['path'].append(dict(t0=u + .1 * (v - u), t1=v, goal='carry', up=carry if carry is not None else -.15, snap=0, arc=.02 * rig.H)); h['pose'] = {'chest_pitch': -3}; s.go('chest_pitch', u, v, -3)
     else:
-        h['carry'] = c_ = dict(fwd=30 + 40 * (carry or 0), out=9, twist=22, elbow=72, palm=0, wrist=0, curl=h['curl']); W = M @ g[kind][0]; l1, l2 = rig.limbs['hand.' + kind]['len']
+        h['carry'] = c_ = dict(fwd=30 + 40 * (carry or 0), out=15, twist=20, elbow=72, palm=0, wrist=0, curl=h['curl']); W = M @ g[kind][0]; l1, l2 = rig.limbs['hand.' + kind]['len']
         while c_['elbow'] < 124 and s.z + rig.shoulder_z - l1 * math.cos(math.radians(c_['fwd'])) - l2 * math.cos(math.radians(c_['fwd'] + c_['elbow'])) < W.z + .11 * rig.H: c_['elbow'] += 4; c_['fwd'] += .5       # a table is higher than the hand it hangs from: not through it
         s.hand(kind, u - 2 * k, u + .45 * (v - u), dict(to=tuple(W + Vector((0, 0, .10 * rig.H))), curl=h['curl'], palm=tuple(_q(0, -s.yaw) @ (M.to_quaternion() @ g[kind][1])), fingers=tuple(_q(0, -s.yaw) @ (M.to_quaternion() @ g[kind][2])), sure=.4), snap=0, over=0, antic=0, own=True); s.hand(kind, u + .4 * (v - u), v + 3 * q, h['carry'], over=.03, antic=0, own=True)
     s.marks.add(round(v)); return v + 3 * q
@@ -1404,7 +1486,7 @@ def b_wait(s, t, frames=72, how='rock', back=True):
         p = 11 * q; _roll(s, lambda T: -17 * on(T, 6) * (T > t + 10 * k) * np.abs(np.sin(math.pi * (T - t) / p)) ** 1.5 * (np.sin(math.pi * (T - t) / (4.5 * p)) > -.35), free); s.go('hips_side', t, t + 10 * k, .06 * g); s.go('hips_side', e, e + 12 * k, -.06 * g); s.go('hips_tilt', t, t + 10 * k, -5 * g); s.go('hips_tilt', e, e + 12 * k, 5 * g); b_hands(s, t, 'cross', frames=frames - 12, back=back); s.go('head_tilt', t + 4 * k, t + 16 * k, 7 * g); s.go('head_tilt', e, e + 12 * k, -7 * g)
     elif how == 'kick':
         s.look(t, 'down', 'slow'); s.look(e, 'ahead'); b_shift(s, t, 'L' if g > 0 else 'R', .85); s.seq(t, [(12, {'chest_pitch': 7, 'shoulders': 3, 'head_tilt': 5 * g}, frames - 14)], 14, 1, 1); x = t + 14 * k; f0 = s.foot('foot.' + free, s.x, s.y, s.yaw)
-        while x + 16 * q < e: f = s.foot('foot.' + free, s.x, s.y, s.yaw, fwd=.20 * s.rig.leg, width=1.15); s.step('foot.' + free, x, x + 5 * q, f['x'], f['y'], f['yaw'], heel=-14, push=22, lift=.03); s.step('foot.' + free, x + 8 * q, x + 15 * q, f0['x'], f0['y'], f0['yaw'], heel=-10, push=8, lift=.02); x += (22 + s.rng.uniform(0, 12)) * q
+        while x + 20 * q < e: f = s.foot('foot.' + free, s.x, s.y, s.yaw, fwd=.20 * s.rig.leg, width=1.15); s.step('foot.' + free, x, x + 8 * q, f['x'], f['y'], f['yaw'], heel=-14, push=22, lift=.04); s.step('foot.' + free, x + 11 * q, x + 19 * q, f0['x'], f0['y'], f0['yaw'], heel=-10, push=8, lift=.02); x += (26 + s.rng.uniform(0, 12)) * q
     else: raise ValueError('wait knows how="rock", "tap" and "kick"')
     return e
 def b_hesitate(s, t, toward=None, hold=9):
@@ -1437,7 +1519,7 @@ def b_bow(s, t, deep=40, frames=10):
     return s.seq(t, [(16, {'chest_pitch': deep, 'hips_pitch': deep * .55, 'head_pitch': deep * 1.25}, frames)], 20, 1, snap=.1, over=.02)
 def b_think(s, t, frames=48, hand=None):
     """Hand to the chin, weight on one leg, the eyes search up at the side; then it has it, or not."""
-    a = _side(s, hand); o = 'R' if a == 'L' else 'L'; g = 1 if a == 'L' else -1; k = s.k; q = s.st['tempo'] * k; s.look(t, 'up_left' if g < 0 else 'up_right', 'slow', .4); s.hand(a, t + 3 * q, t + 15 * q, 'chin', over=0); s.hand(o, t + 1 * q, t + 13 * q, dict(fwd=26, out=0, twist=66, elbow=98, palm=30, curl=.4)); b_face(s, t + 4 * q, 'think', frames=frames)
+    a = _side(s, hand); o = 'R' if a == 'L' else 'L'; g = 1 if a == 'L' else -1; k = s.k; q = s.st['tempo'] * k; s.look(t, 'up_left' if g < 0 else 'up_right', 'slow', .4); s.hand(a, t + 3 * q, t + 15 * q, 'chin', over=0); s.hand(o, t + 1 * q, t + 13 * q, dict(fwd=36, out=7, twist=64, elbow=98, palm=30, curl=.4)); b_face(s, t + 4 * q, 'think', frames=frames)
     m = .5 * frames / s.st['tempo']; e = s.seq(t, [(14, {'head_tilt': 10 * g, 'chest_tilt': -4 * g, 'chest_pitch': 3, 'head_pitch': -4, 'hips_side': .02 * g}, m), (11, {'head_tilt': -6 * g, 'chest_tilt': 2 * g, 'chest_pitch': 6, 'head_pitch': 4, 'hips_side': -.01 * g}, max(2, m - 11))], 14, 1); s.more['curl_' + a].append(lambda T: .16 * np.sin(2 * math.pi * np.clip((T - t - 17 * q) / (8 * k), 0, max(1, round(frames / 20)))) ** 2); s.look(t + .55 * frames * k + 10 * q, 'down_left' if g < 0 else 'down_right', 'eyes'); s.hand(a, e, e + 13 * q, None); s.hand(o, e + 2 * k, e + 14 * q, None); s.look(e, 'ahead'); return e
 
 def b_take(s, t, at=None, big=1, frames=14):
@@ -1470,7 +1552,7 @@ def b_laugh(s, t, big=1, rounds=2):
     s.more['chest_pitch'].append(lambda T: beat(T, 5)); s.more['shoulders'].append(lambda T: beat(T, 9, .6)); s.more['head_pitch'].append(lambda T: beat(T, -6, 1.4)); s.more['hips_up'].append(lambda T: beat(T, -.013)); s.more['face:AA'].append(lambda T: beat(T, .5)); s.ramps['face:AA'] += []
     if big > .7:
         s.hand(a, t + 3 * k, t + 15 * k, 'belly', over=0); s.hand(b, t + 2 * k, t + 14 * k, dict(fwd=-6, out=40, twist=-20, elbow=62, palm=-60, wrist=-10, curl=.12)); e = t + (n + 6) * k
-        for r in range(1, rounds): s.hand(b, t + 30 * r * k, t + (30 * r + 11) * k, 'knee' if r % 2 else dict(fwd=-6, out=40, twist=-20, elbow=62, palm=-60, curl=.12), over=0)
+        for r in range(1, rounds): s.hand(b, t + 30 * r * k, t + (30 * r + 11) * k, 'knee' if r % 2 else dict(fwd=-6, out=40, twist=-20, elbow=62, palm=-60, curl=.12), over=0); r % 2 and s.hand(b, t + (30 * r + 18) * k, t + (30 * r + 32) * k, dict(fwd=-2, out=26, twist=-10, elbow=48, palm=-30, curl=.2), over=0)
         [s.hand(x, e + i * 2 * k, e + 15 * k, None) for i, x in enumerate((b, a))]
     s.note('laugh', t0, frames=round(n * k)); return t + (n + 2) * k
 def b_sigh(s, t, deep=1):
@@ -1482,7 +1564,7 @@ def b_cry(s, t, frames=80, big=1):
     k = s.k; b_face(s, t, dict(frown=.9, brow_up=.75, squint=.7, blink=.35, mouth_wide=.3), frames=frames, ramp=14); s.seq(t, [(20, {'chest_pitch': 15 * big, 'head_pitch': 20 * big, 'shoulders': 6 * big, 'hips_up': -.02}, frames - 16)], 26, 1, 1, snap=0, over=0); s.look(t + 6 * k, 'down', 'slow'); r = random.Random(s.seed + 9); jerks = []; x = t + 20 * k
     while x < t + frames * k: n = r.choice((2, 3, 3, 4)); [jerks.append((x + i * r.uniform(5, 6.5) * k, 1 - .18 * i)) for i in range(n)]; x += (n * 6 + r.uniform(9, 16)) * k; jerks.append((x - 7 * k, -.8))
     def sob(T, amp, late=0): return amp * big * sum((a * np.where(T > j + late, np.exp(-(T - j - late) / (2.6 * k)) * np.clip((T - j - late) / (1.6 * k), 0, 1), 0) for j, a in jerks), np.zeros(len(T)))
-    s.more['shoulders'].append(lambda T: sob(T, 11)); s.more['chest_pitch'].append(lambda T: sob(T, 4.5)); s.more['head_pitch'].append(lambda T: sob(T, 5, 1.5 * k)); s.hand('R', t + 14 * k, t + 28 * k, 'eyes', over=0); big > .6 and s.hand('L', t + 18 * k, t + 33 * k, dict(fwd=30, out=4, twist=64, elbow=104, palm=24, wrist=10, curl=.4) if big <= 1 else 'eyes', over=0); e = t + frames * k; [s.hand(a, e + i * 3 * k, e + 20 * k, None) for i, a in enumerate(SIDES)]; [s.note('sob', j) for j, a in jerks if a > .8]; return e
+    s.more['shoulders'].append(lambda T: sob(T, 11)); s.more['chest_pitch'].append(lambda T: sob(T, 4.5)); s.more['head_pitch'].append(lambda T: sob(T, 5, 1.5 * k)); s.hand('R', t + 14 * k, t + 28 * k, 'eyes', over=0); big > .6 and s.hand('L', t + 18 * k, t + 33 * k, dict(fwd=40, out=9, twist=62, elbow=104, palm=24, wrist=10, curl=.4) if big <= 1 else 'eyes', over=0); e = t + frames * k; [s.hand(a, e + i * 3 * k, e + 20 * k, None) for i, a in enumerate(SIDES)]; [s.note('sob', j) for j, a in jerks if a > .8]; return e
 def b_cheer(s, t, times=2):
     """Yes! Fists up beside the head, a jump for each time, and the last landing goes into the knees."""
     k = s.k; q = s.st['tempo'] * k; U = dict(fwd=158, out=50, elbow=26, curl=1, twist=-30); D = dict(fwd=36, out=26, elbow=112, curl=1); b_face(s, t, dict(smile=1, brow_up=.8, AA=.6, squint=.2), frames=16 * times + 8); e = t
@@ -1490,7 +1572,7 @@ def b_cheer(s, t, times=2):
         x = e if i else t; n0 = len(s.events); e = b_jump(s, x, height=.24 - .05 * (i % 2), arms=False); land = next(v['frame'] for v in s.events[n0:] if v['do'] == 'land')
         for j, a in enumerate(SIDES): s.hand(a, x + j * k, x + 9 * q, D, antic=0, over=0); s.hand(a, x + (9.5 + j * .7) * q, land - 4 * k, U, snap=.5, antic=0, over=.03)
         e = land + 3 * k if i < times - 1 else e
-    [s.hand(a, e + (6 + i) * k, e + (13 + i) * k, dict(fwd=66, out=50, elbow=58, curl=.7), over=0) or s.hand(a, e + (12 + i) * k, e + (22 + i) * k, None) for i, a in enumerate(SIDES)]; return e + 6 * k
+    [s.hand(a, e + (6 + i) * k, e + (13 + i) * k, dict(fwd=88, out=84, elbow=58, curl=.7), over=0) or s.hand(a, e + (12 + i) * k, e + (22 + i) * k, None) for i, a in enumerate(SIDES)]; return e + 6 * k
 def b_wag(s, t, frames=60, big=1):
     """Swings the tail."""
     s.go('wag', t, t + 8 * s.k, big, 0, 0, 0); s.go('wag', t + frames * s.k, t + (frames + 14) * s.k, -big, 0, 0, 0); return t + frames * s.k
@@ -1626,14 +1708,17 @@ def b_say(s, t, text, sound=None, at=None, rate=1, energy=None, gestures=1, word
     if sound and hear:
         se = s.scene.sequence_editor or s.scene.sequence_editor_create(); n = f'{s.arm.name} {round(t)}'; se.strips.new_sound(n, os.path.abspath(os.path.expanduser(sound)), channel=2 + sum(1 for x in se.strips if x.type == 'SOUND') % 20, frame_start=round(t))['astrid_who'] = s.arm.name
     # breath before, blink after a phrase, eyes away while it thinks of a long one
-    starts = sorted({w['phrase'] for w in W}); hands = [a for a in SIDES if not any(h['t1'] is None and h['kind'] in (a, 'both') for h in s.holds)]; much = gestures * st['big'] * (1 if len(W) > 2 else .6); free = not s.rig.four and hands and much > .25; last = None; talking = hands[0] if hands and r.random() < .5 else hands[-1] if hands else None; up = False
+    starts = sorted({w['phrase'] for w in W}); hands = [a for a in SIDES if s.idle(a, t, end)]; heat = 1.6 if st['face'].get('brow_down', 0) > .4 else 1; stands = s.rig.legs and not s.rig.four and not s.sat; much = gestures * st['big'] * (1 if len(W) > 2 else .6); free = not s.rig.four and hands and much > .25; last = None; talking = hands[0] if hands and r.random() < .5 else hands[-1] if hands else None; up = False
     for n, i in enumerate(starts):
         P = [w for w in W if w['phrase'] == i]; a, b = fr(P[0]['t0']), fr(P[-1]['t1']); key = next(w for w in P if w['strong']); vowel = next((x for x in S if x[3] is key and x[4]), None) or next(x for x in S if x[3] is key); hit = fr(vowel[1]); ask, no = P[-1]['ask'], any(w['word'].lower().replace('’', "'") in ('no', 'not', 'never', "don't", 'nothing', "can't", "won't", 'nobody') for w in P)
         if n == 0 or P and W[max(0, i - 1)]['pause'] >= 300: s.go('shoulders', a - 9 * k, a - 1 * k, 3.2, 0, 0, 0); s.go('shoulders', a, b, -3.2, 0, 0, 0); s.go('chest_pitch', a - 9 * k, a - k, -2, 0, 0, 0); s.go('chest_pitch', a, b, 2, 0, 0, 0)
         if n or r.random() < .5: b_blinks(s, a - 3 * k)
         # the head: up a little before, down on the vowel, slowly back. Brows go with the word that matters.
         big = energy * (1.15 if key['word'].isupper() else 1); tilt = g * r.uniform(2, 5) * big; g = -g; s.go('head_tilt', a - 2 * k, a + 9 * k, tilt, 0, 0, .05); s.go('head_tilt', b, b + 14 * k, -tilt, 0, 0, 0); turn = r.uniform(-5, 5) * big; s.go('head_turn', a, a + 10 * k, turn, 0, 0, 0); s.go('head_turn', b, b + 14 * k, -turn, 0, 0, 0)
-        s.go('head_pitch', hit - 7 * k, hit - 3 * k, -4 * big, 0, 0, 0); s.go('head_pitch', hit - 3 * k, hit + 1 * k, 12 * big, .2, 0, 0); s.go('head_pitch', hit + 1.5 * k, hit + 11 * k, -8 * big, 0, 0, 0); s.go('chest_pitch', hit - 3 * k, hit + 2 * k, 3 * big, .2, 0, 0); s.go('chest_pitch', hit + 3 * k, hit + 14 * k, -3 * big, 0, 0, 0)
+        s.go('head_pitch', hit - 7 * k, hit - 3 * k, -4 * big, 0, 0, 0); s.go('head_pitch', hit - 3 * k, hit + 1 * k, 12 * big, .2, 0, 0); s.go('head_pitch', hit + 1.5 * k, hit + 11 * k, -8 * big, 0, 0, 0); v = 4 * big * heat; s.go('chest_pitch', hit - 9 * k, hit - 4 * k, -.4 * v, 0, 0, 0); s.go('chest_pitch', hit - 4 * k, hit + 2 * k, 1.4 * v, .2, 0, 0); s.go('chest_pitch', hit + 3 * k, hit + 16 * k, -v, 0, 0, 0)
+        if stands:       # the weight goes to the listener with it, and to the other leg from phrase to phrase
+            v = .035 * big * heat; s.go('hips_fwd', hit - 10 * k, hit - 4 * k, -.5 * v, 0, 0, 0); s.go('hips_fwd', hit - 4 * k, hit + 3 * k, 1.5 * v, .1, 0, 0); s.go('hips_fwd', b, b + 18 * k, -v, 0, 0, 0)
+            if n and much > .3: now = sum(x[2] for x in s.ramps['lean']); s.go('lean', a - 6 * k, a + 14 * k, -math.copysign(.55, now or 1) - now, 0, 0, .04)
         for w in P:       # smaller nods on the other words with a meaning
             if w is not key and not w['small'] and (x := next((x for x in S if x[3] is w and x[4]), None)) and abs(fr(x[1]) - hit) > 8 * k: h = fr(x[1]); s.go('head_pitch', h - 3 * k, h + k, 4 * big, 0, 0, 0); s.go('head_pitch', h + k, h + 8 * k, -4 * big, 0, 0, 0)
         brow = dict(brow_up=.6 * big) if not st['face'].get('brow_down', 0) > .4 and not key['loud'] else dict(brow_down=.55 * big, squint=.25); stay = (b - hit) / k + 4 if ask else 8; b_face(s, hit - 4 * k, brow, frames=stay, ramp=3.5)
@@ -1788,7 +1873,7 @@ def play(who, beats, mood='neutral', start=None, face=None, seed=1, keys='smooth
     except (ValueError, AttributeError): old = []
     s.scene['astrid_cues'] = json.dumps(old + mine); arm['astrid_play'] = json.dumps(dict(ground=dict(names=s.high.names, pads=[list(p) for p in s.high.pads]), first=int(T[0]), last=int(T[-1]), keys=keys, events=s.events, marks=sorted(s.marks), blinks=[round(b) for b in s.blinktimes], quiet=[(round(a), round(b)) for a, b in s.quiet])); arm['astrid_beats'] = json.dumps([list(b) for b in beats], default=lambda o: getattr(o, 'name', None) or [float(x) for x in o])
     for st in [st for tr in arm.animation_data.nla_tracks for st in tr.strips if st.action and st.action.name == arm.name + ' acting']: st.action_frame_start, st.action_frame_end = T[0], T[-1]; st.frame_start = T[0]; st.frame_end = T[-1]       # under layers
-    if s.scene.frame_end < T[-1]: s.scene.frame_end = int(T[-1])
+    _until(s.scene)
     s.scene.frame_set(s.scene.frame_current); r = dict(first=int(T[0]), end=int(T[-1]), beats=[(round(a), round(b), c) for a, b, c in s.busy], events=s.events, marks=sorted(s.marks), trouble=s.trouble + ([f'The face has no shape for: {", ".join(s.lost)}'] if s.lost else []), keys=n)
     [print('acting:', x) for x in r['trouble']]; return r
 
@@ -1803,21 +1888,30 @@ def _clean(arm):
 
 def _live(s, end):
     """Between the beats nobody is a statue: the weight goes over to the other leg, the eyes wander off and come back."""
-    k = s.k; b = sorted((a, e) for a, e, n in s.busy if n not in ('look', 'face', 'mood', 'blink', 'say', 'idle', 'wag')); gaps = []; t = s.first
+    k = s.k; b = sorted((a, e) for a, e, n in s.busy if n not in ('look', 'face', 'mood', 'blink', 'say', 'idle', 'wag', 'hands')); gaps = []; t = s.first
     for a, e in b:
-        if a - t > 40 * k: gaps.append((t, a))
+        if a - t > (18 if s.rig.four else 40) * k: gaps.append((t, a))
         t = max(t, e)
-    if end - t > 40 * k: gaps.append((t, end))
+    if end - t > (18 if s.rig.four else 40) * k: gaps.append((t, end))
     r = random.Random(s.seed * 31 + 5)
     for a, e in gaps:
         t = a + r.uniform(20, 36) * k; q = next((m for t0, t1, m in reversed(s.moods) if t0 is None or t0 <= t), s.st); sits = False
         for x0, x1, n in sorted(s.busy):
             if x0 > t: break
             if n in ('sit', 'stand', 'walk', 'run'): sits = n == 'sit'
+        if s.rig.four:       # one leg rests, an ear turns to a sound, the head goes to one side
+            t = a + r.uniform(2, 6) * k; g = r.choice((-1, 1))
+            while t < e - 14 * k:
+                s.go('ears', t, t + 2 * k, -30, 0, 0, 0); s.go('ears', t + 2.5 * k, t + 9 * k, 30, 0, 0, .2); d = r.uniform(12, 18) * k; h = min(r.uniform(18, 40) * k, e - t - 2 * d); g = -g; t += 14 * k
+                if h > 0:
+                    for c, v in (('hips_side', .07 * g), ('hips_tilt', -4 * g), ('hips_up', -.02), ('head_tilt', 11 * g)): x = t - (12 if c == 'head_tilt' else 0) * k; s.go(c, x, x + d, v, 0, 0, .05); s.go(c, x + d + h, x + 2 * d + h, -v, 0, 0, 0)
+                    t += d + h + r.uniform(10, 24) * k
         while t < e - 24 * k and not s.rig.four:
             now = sum(x[2] * (1 if x[1] <= t else 0) for x in s.ramps['lean']); d = 22 * q['tempo'] ** .5 * k
             if e - t < d + 6 * k: break
-            goal = -math.copysign(r.uniform(.45, .75), now or 1) * (.35 if sits else 1); s.go('lean', t, t + d, goal - now, 0, .06, .05); s.go('hips_up', t, t + .5 * d, -.010, 0, 0, 0); s.go('hips_up', t + .5 * d, t + d, .010, 0, 0, 0); s.go('hips_turn', t, t + d, 3 * math.copysign(1, goal)); s.go('hips_turn', t + d, t + 2.2 * d, -3 * math.copysign(1, goal)); s.marks.add(round(t + d)); t += d + r.uniform(46, 96) / max(.4, q['fidget']) ** .5 * k
+            goal = -math.copysign(r.uniform(.45, .75), now or 1) * (.35 if sits else 1); L = s.ramps['lean']; j = min((i for i, x in enumerate(L) if x[0] >= t), key=lambda i: L[i][0], default=None)
+            if j is not None: L[j] = (*L[j][:2], L[j][2] - goal + now, *L[j][3:])       # the next beat wants its own weight, not this on top
+            s.go('lean', t, t + d, goal - now, 0, .06, .05); s.go('hips_up', t, t + .5 * d, -.010, 0, 0, 0); s.go('hips_up', t + .5 * d, t + d, .010, 0, 0, 0); s.go('hips_turn', t, t + d, 3 * math.copysign(1, goal)); s.go('hips_turn', t + d, t + 2.2 * d, -3 * math.copysign(1, goal)); s.marks.add(round(t + d)); t += d + r.uniform(46, 96) / max(.4, q['fidget']) ** .5 * k
         looks = [l for l in s.looks if a - 1 <= l['t'] <= e]; t = a + r.uniform(34, 60) * k
         if not looks:
             cur = next((l for l in reversed(sorted(s.looks, key=lambda l: l['t'])) if l['t'] <= a), dict(at='ahead'))
@@ -1899,15 +1993,15 @@ def check(who, first=None, last=None, floor=None, quiet=False):
         deep = -low
         if (bad := deep > .008 * H).any(): say['floor'].append(f'{r} is {deep.max() * real * 1000:.0f} mm under the floor, frames {_spans(F[bad])}')
     for x, w in (('nose', 'the face'), ('hips', 'the hips'), ('chest', 'the chest')):
-        if x in J and (bad := J[x][:, 2] - under(J[x]) < .015 * H).any(): say['floor'].append(f'{w} is in the floor, frames {_spans(F[bad])}')
+        if x in J and (rig.legs or rig.four or x == 'nose') and (bad := J[x][:, 2] - under(J[x]) < .015 * H).any(): say['floor'].append(f'{w} is in the floor, frames {_spans(F[bad])}')
     names = [x for x in J if x[:2] in ('b ', 'c ', 'ti') or x in ('head', 'hips', 'chest')]
     if not held and n > 6:       # 2. a place that lies off the curve through its neighbours: a jump of one or two frames
         for x in names:
-            p = J[x]; off = np.linalg.norm(p[2:-2] - (4 * (p[1:-3] + p[3:-1]) - p[:-4] - p[4:]) / 6, axis=1); v = np.linalg.norm(np.diff(p, axis=0), axis=1); fast = np.stack([v[i:n - 4 + i] for i in range(4)]).max(0); bad = [F[i + 2] for i in np.nonzero((off > .010 * H) & (off > .45 * fast))[0] if not near(F[i + 2], ('step', 'land', 'leap'), 3) and not (x[1:7] == ' foot.' and near(F[i + 2], ('land', 'gasp'), 14))]
+            p = J[x]; off = np.linalg.norm(p[2:-2] - (4 * (p[1:-3] + p[3:-1]) - p[:-4] - p[4:]) / 6, axis=1); v = np.linalg.norm(np.diff(p, axis=0), axis=1); fast = np.stack([v[i:n - 4 + i] for i in range(4)]).max(0); hit = lambda f: (rig.four or x[1:7] != ' hand.') and (near(f, ('step', 'land', 'leap'), 3) or x[1:7] == ' foot.' and near(f, ('land', 'gasp'), 14)); bad = [F[i + 2] for i in np.nonzero((off > .010 * H) & (off > .45 * fast))[0] if not (hit(F[i + 2]) and (off[i] < .025 * H or off[i] < .6 * fast[i]))]       # ground may jerk a leg, but a knee does not turn over
             if bad: say['pop'].append(f'{dict(b="middle joint of ", c="end of ", t="tip of ").get(x[0], "") if x[1:2] == " " or x[:3] == "tip" else ""}{x.split(" ")[-1]} jumps at frames {_spans(bad)}')
     for r, l in rig.limbs.items():       # 3. straight limbs and ends that do not arrive
         if 'a ' + r not in J: continue
-        L = sum(l['len']) * size; q = np.linalg.norm(J['c ' + r] - J['a ' + r], axis=1) / L; want = J['c ' + r] - (J['heel ' + r] if r in rig.feet else J['c ' + r]); on = q > 1.012
+        L = sum(l['len']) * size; q = np.linalg.norm(J['c ' + r] - J['a ' + r], axis=1) / L; want = J['c ' + r] - (J['heel ' + r] if r in rig.feet else J['c ' + r]); on = q > (1.012 if rig.legs or rig.four else 1.2)       # who has no legs squashes and stretches, arms and all
         if on.any(): say['reach'].append(f'{r} is stretched by {(q.max() - 1) * 100:.0f} percent, frames {_spans(F[on])}')
     allp = np.stack([J[x] for x in names], 1); L = int(10 * k)
     if not held and n > L:       # 4. nothing at all moves

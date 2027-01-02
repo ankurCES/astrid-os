@@ -38,7 +38,8 @@ FocusScope {
     readonly property string seen: asks || wants ? Facts.used : Facts.live
     readonly property string calls: rootd.asking ? rootd.letter ? "Super+Y to send this letter" : "Super+Y to allow: " + rootd.title : polkit.asking ? "Your password is needed" : wants ? astrid.doing : ""
     readonly property string rests: (hers && hers + (Niri.field ? ". Hold Esc to stop" : ". Super+Esc stops")) || opening || (Niri.field?.distance === 2 && (ears.escapes ? "The world" : "The world. Esc goes back")) || work || (astrid?.doing ?? "")
-    readonly property string tip: Niri.elsewhere || (Niri.at && !Niri.windows.length && found.used.length < 4 ? "Super+Space opens and finds anything" : "")
+    property bool guided: false      // the tour says it already
+    readonly property string tip: Niri.elsewhere || (!guided && Niri.at && !Niri.windows.length && found.used.length < 4 ? "Super+Space opens and finds anything" : "")
     // All of it in one sentence, for a screen reader and for `line state`: what is most important comes first, and hides what is less
     readonly property string say: [ears.tells, seen, asks || wants ? "" : here, calls || (Facts.level >= 0 ? Facts.shown : reading || naming || told || way || (Niri.field?.stopped && "Astrid is stopped") || Notes.fresh || rests || (news ? "Astrid has answered" : "") || (messages ? messages + (messages > 1 ? " messages" : " message") : "") || tip), asks || wants ? here : ""].filter(Boolean).join(". ")
     // For the eyes it is two things. What goes on stands in the island for as long as it does: who listens or watches first

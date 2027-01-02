@@ -1,0 +1,3 @@
+#!/bin/bash
+# After each image that mkinitcpio made: with Secure Boot it is signed, so it starts (root/seal)
+[ ! -x /usr/lib/astrid/root/seal ] || exec /usr/lib/astrid/root/seal built "$@"

@@ -30,6 +30,8 @@ from types import SimpleNamespace
 
 STATE, DB, LISTS, DEVICES, INPUTS = '/usr/lib/astrid/root/state', '/run/astrid-root/db', '/var/lib/pacman/sync', '/dev/input', '/sys/class/input'
 MAIL, SEND, FLATS = '/run/astrid/mail.sock', '/usr/share/astrid/mail/send', '/var/lib/flatpak'
+SEAL, SETUP = '/usr/lib/astrid/root/seal', 'systemctl reboot --firmware-setup'        # Secure Boot; restarts into the computer's own settings
+RENEW = '/usr/lib/astrid/root/renew'        # new versions of this desktop
 CAMERA, FACE = '/usr/lib/astrid/root/camera', '/run/astrid/face.sock'        # the second: who knows the person's face (os/face)
 OFF = '/var/lib/astrid/camera-off'        # root/camera
 OUT, SHUT, OPEN, SNAPS = '/usr/lib/astrid/root/out', '/etc/astrid/nobody', '/etc/astrid/door', '/.snapshots'
@@ -78,7 +80,7 @@ def says(least, most): return lambda v: type(v) is str and least <= len(v) <= mo
 def flag(v): return type(v) is bool
 def packs(v): return type(v) is list and 0 < len(v) <= 32 and all(word(PACKAGE, n) for n in v) and len(set(v)) == len(v)
 
-ACTIONS = {'install': ('Say the exact names of packages, up to 32', {'names': packs}), 'remove': ('Say the exact names of packages, up to 32', {'names': packs}), 'update': ('It takes nothing else', {}),
+ACTIONS = {'install': ('Say the exact names of packages, up to 32', {'names': packs}), 'remove': ('Say the exact names of packages, up to 32', {'names': packs}), 'update': ('It takes nothing else', {}), 'secure-boot': ('It takes nothing else', {}),
            'service': (f'Such as: enable cups. Verbs: {" ".join(VERBS)}. Services: {" ".join(SERVICES)}', {'verb': lambda v: type(v) is str and v in VERBS, 'name': lambda v: type(v) is str and v in SERVICES}),
            'hostname': ('A name for the computer is made of small letters, digits and -', {'name': lambda v: word(HOST, v)}),
            'timezone': ('Such as America/Chicago', {'zone': lambda v: type(v) is str and v in zoneinfo.available_timezones()}),
@@ -209,6 +211,15 @@ async def program(id):
     lines.append(f'It can use {listing(can)}' if can else 'It can use nothing but its own window, and the files you open in it')
     return f'Install {d["name"]}', lines + ['So it is as free as a program from Arch'] * free, [d.get('Commit'), *can]
 
+async def desktop():
+    """(sum, size, what is new) of a newer version of this desktop. Only what root/signers allows gets here."""
+    code, text = await job(f'astrid-ask-{secrets.token_hex(4)}', ['timeout', '-k5', str(FETCH), RENEW, 'look'])
+    if code: raise No('The place with new versions of this desktop does not answer' if code in (124, 137) else reason(text))
+    if not text: return None
+    m = re.fullmatch(r'astrid-desktop (\d{12})\nsum ([0-9a-f]{64})\nsize (\d{1,10})((\n.{1,120}){1,10})', text, re.ASCII)
+    if not m: raise No('The note about the new version of this desktop cannot be read')
+    return m[2], int(m[3]), m[4].split('\n')[1:]
+
 def after(got): return 'Done. Restart when it suits you, some of it is used from then on' if any(NEW.fullmatch(p[1]) for p in got) else 'Done'
 
 async def plan(do, a, id):
@@ -235,14 +246,32 @@ async def plan(do, a, id):
         if keep := [n for _, n, _, _ in got if NEVER.fullmatch(n)]: raise No(f'{keep[0]} would go too, and this computer needs it. Nothing was changed')
         return made(f'Remove {names(a["names"])}', listed(got), [['pacman', '-Rs', *PACMAN, '--', *a['names']]], all=got)
     if do == 'update':
-        await fresh(); got = await packages(['-Su', '--dbpath', DB]); flats, lines = [], []
+        await fresh(); new, flats, lines = None, [], []
+        try: new = await desktop()
+        except No as e: lines = [f'{e}. Everything else can be updated']
+        try: got = await packages(['-Su', '--dbpath', DB])
+        except No:        # such as a library that this engine cannot use yet. The new desktop brings its own
+            if not new: raise
+            got = []
         if glob.glob(FLATS + '/app/*'):
             try: flats = sorted({l.split('/')[-3] for l in (await flatpak('remote-ls', '--system', '--updates', '--columns=ref')).splitlines() if l.count('/') > 1})
-            except No: lines = ['Flathub does not answer, so what came from there stays as it is']
+            except No: lines.append('Flathub does not answer, so what came from there stays as it is')
         old = got or not glob.glob(LISTS + '/*.db')
-        if not old and not flats: raise Already('Everything is up to date' if not lines else lines[0])
-        if flats: lines = [f'From Flathub: {names([f.rpartition(".")[2] for f in flats])}']
-        return made('Update everything: ' + ' and '.join([f'{len(got)} package{"s" * (len(got) != 1)}'] * bool(old) + [f'{len(flats)} from Flathub'] * bool(flats)), (listed(got) or ['Only the list of packages'] * bool(old)) + lines, [['pacman', '-Syu', *PACMAN]] * bool(old) + [['flatpak', 'update', '--system', '--noninteractive']] * bool(flats), after(got), [*got, *flats])
+        if not old and not flats and not new: raise Already('Everything is up to date' if not lines else lines[0])
+        if flats: lines.append(f'From Flathub: {names([f.rpartition(".")[2] for f in flats])}')
+        top = [f'A new version of this desktop, {size(new[1])}:', *(f'- {l}' for l in new[2])] if new else ['Only the list of packages'] * bool(old and not got)
+        what = ['a new desktop'] * bool(new) + [f'{len(got)} package{"s" * (len(got) != 1)}'] * bool(got or old and not new) + [f'{len(flats)} from Flathub'] * bool(flats)
+        steps = [[RENEW, 'put', new[0]]] if new else [['pacman', '-Syu', *PACMAN]] * bool(old)        # the first brings everything from Arch too
+        return made('Update everything: ' + listing(what), [*top, *listed(got), *lines], steps + [['flatpak', 'update', '--system', '--noninteractive']] * bool(flats), 'Done. This desktop starts again in a moment' if new else after(got), [*got, *flats, new])
+    if do == 'secure-boot':
+        _, now, _ = await ask(SEAL, 'state')
+        if now == 'on': raise Already('Secure Boot is on')
+        if now == 'taken': raise No(f'This computer still has the keys of its maker. Restart into its settings: {SETUP}. Clear the Secure Boot keys there, often called Setup Mode or Erase all Secure Boot settings, save, and ask again')
+        if now == 'off': raise No(f'Everything is signed, but Secure Boot is switched off. Restart into the settings of the computer and turn it on there: {SETUP}')
+        if now != 'ready': raise No('This computer has no Secure Boot')
+        if lost := {'sbctl', 'systemd-ukify'} - await installed(['sbctl', 'systemd-ukify']): raise No(f'It needs something first: os-sys install {" ".join(sorted(lost))}')
+        return made('Turn on Secure Boot', ['Only this system starts here from then on, and what Microsoft or the maker of this computer signed', 'The next start asks for the phrase of your disk, once. Without that phrase nobody opens the disk any more, so have it at hand',
+                                            'The USB stick with Astrid OS starts only while Secure Boot is off'], [[SEAL, 'on']], 'Restart to finish, with the phrase of your disk at hand')
     if do == 'service':
         label, *units = SERVICES[a['name']]; on = a['verb'] in ('start', 'enable')
         if (await ask('systemctl', 'show', '-p', 'LoadState', '--value', '--', units[0]))[1] != 'loaded': raise No(f'{label[0].upper()}{label[1:]} is not installed')
@@ -628,7 +657,7 @@ class Root:
             if do == 'face': await self.learns(q, seat, each)
             if do == 'tries': await self.tries(q, seat, each, a['empty'])
             for n, step in enumerate(steps):
-                code, text = await job(f'astrid-job-{q.id}-{n}', [*AWAKE, *step], each, ['--description=Sends a letter'] if do == 'send' else ())
+                code, text = await job(f'astrid-job-{q.id}-{n}', [*AWAKE, *step], each, ['--description=Sends a letter'] if do == 'send' else ['-p', 'ProtectHome=no'] if step[0] == RENEW else ())        # a new desktop looks after its links in the home
                 if code: raise No('Mail says how it went' if do == 'send' else reason(text))
             code, note, result = 0, p.note or reason(text), 'done'
         except No as e:

@@ -1,4 +1,4 @@
-"""The world as sheets: what your devices heard, by device, day and place. Everything comes from the store (out/world/DESIGN.md, 4.1), and nothing of it is kept here.
+"""The world as sheets: what your devices heard, by device, day and place. Everything comes from the store (world/DESIGN.md, 4.1), and nothing of it is kept here.
   world:                 the picture itself             world:device/ID  world:day/DATE  world:place/N  and drive, photo, column     one thing
   world:show/ID          the picture, with this chosen  world:devices    all of yours, with the machines of the Line                  world:same/ID   which machine that is
   world:find/WORDS       what fits                      world:who        who was in this computer                                     world:lost      where a lost one is shut out

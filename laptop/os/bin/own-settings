@@ -1,5 +1,9 @@
 #!/bin/sh
 # Before the desktop starts: a mistake in the person's own settings would give them niri's grey screen, with keys for programs that are not here. So a file with one is put aside, and tried again at each start
+# As a message, so it stays until somebody has seen it. The Line that shows it comes a moment later
+tells() { systemd-run --user -q --collect -p Restart=on-failure -p RestartSec=3 busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' '' 0 '' "$1" "$2" 0 0 -- -1; }
+# the menu started the state from before a change: by itself, as the new one did not come up (root/try), or because somebody chose it there
+n=$(sed -n 's#.*subvol=@snapshots/\([a-z0-9-]*\)\.start.*#\1#p' /proc/cmdline); [ -z "$n" ] || tells 'This is the laptop before the last change' "If the new one did not start, stay here: os-sys goback $n. Otherwise restart"
 cd ~/.config/astrid 2>/dev/null || exit 0
 fine() { why=$(NO_COLOR=1 RUST_LOG=error niri validate 2>&1); }
 used=; for f in screen niri; do if [ -e $f.kdl ]; then used="$used $f"; elif [ -e $f.kdl.wrong ]; then mv $f.kdl.wrong $f.kdl; fi; done
@@ -13,7 +17,6 @@ for f in screen niri; do
         mv --backup=t $f.kdl $f.kdl.wrong; case $used in *$f*) ;; *) continue ;; esac
         # the line it draws a mark under. The number beside the file's name is where the whole block begins
         n=$(printf %s "$why" | awk -v f="$f.kdl:" 'index($0, f) { on = 1 } on && $1 ~ /^[0-9]+$/ { n = $1 } on && n && $1 == "·" { print ", line " n; exit }')
-        # as a message, so it stays until somebody has seen it. The Line that shows it comes a moment later
-        systemd-run --user -q --collect -p Restart=on-failure -p RestartSec=3 busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' '' 0 '' "A mistake in $f.kdl$n" "Your settings there are not used. See ~/.config/astrid/$f.kdl.wrong" 0 0 -- -1
+        tells "A mistake in $f.kdl$n" "Your settings there are not used. See ~/.config/astrid/$f.kdl.wrong"
     }
 done

@@ -1,0 +1,17 @@
+<!doctype html><title>6 s, numbers as real blocks in a room, with sharp labels of HTML that stay at their place</title>
+<style>
+.n { font: 600 46px/1.1 "Schibsted Grotesk"; letter-spacing: -.02em; color: #15171b; text-align: center; width: 200px; margin: -112px 0 0 -100px } .n small { display: block; font-size: 27px; font-weight: 500; color: #5c5f66 }
+h1 { position: fixed; left: 110px; top: 84px; margin: 0; font: 600 76px/1.05 "Schibsted Grotesk"; letter-spacing: -.03em; color: #15171b; animation: up .7s cubic-bezier(.16, 1, .3, 1) .2s both } @keyframes up { from { transform: translateY(40px); opacity: 0 } }
+</style>
+<h1>Steps in a week</h1>
+<script type="module">
+import { film, part, keys } from 'reel'
+const data = [['Mon', 6200], ['Tue', 8100], ['Wed', 4300], ['Thu', 11800], ['Fri', 7400], ['Sat', 9600], ['Sun', 3900]], most = Math.max(...data.map(d => d[1]))
+const f = await film({ seconds: 6, samples: 48 }); await f.world('soft', { back: '#e9e6df' }); f.cove('#e9e6df', { size: 2.2 })
+const rows = data.map(([day, n], i) => {
+  const high = n / most * .62, x = (i - 3) * .2, b = f.add(f.box(.13, high, .13, .006), f.mat(n == most ? 'paint' : 'oak', n == most ? '#e0a526' : null), { at: [x, 0, 0] }), top = f.group({ at: [x, high, .065] }), e = document.createElement('div'); e.className = 'n'; document.body.append(e); f.pin(e, () => top.position)
+  f.cue('click', .75 + i * .12, { matter: 'wood', size: .3, db: -6 }); return { b, top, e, n, day, high, at: .6 + i * .12 }
+})
+f.draw(t => rows.forEach(r => { const k = part(t, r.at, r.at + .8, 'out'); r.b.scale.y = Math.max(.001, k); r.top.position.y = r.high * k; r.e.innerHTML = `${Math.round(r.n * k).toLocaleString('en')}<small>${r.day}</small>`; r.e.style.opacity = part(t, r.at, r.at + .3) }))
+f.camera(t => ({ look: [0, .3, 0], around: keys(t, [0, -24], [6, 10, 'out']), above: 14, dist: keys(t, [0, 2.9], [6, 2.5, 'out']), lens: 42, stop: 8, shift: [0, -.05] }))
+</script>

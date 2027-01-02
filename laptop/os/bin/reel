@@ -1,0 +1,131 @@
+#!/usr/bin/python3
+"""Makes films and pictures from a web page: HTML, CSS and three.js, drawn frame by frame on the small graphics chip, without a window.
+
+reel new DIR [EXAMPLE]                 a folder with a page to start from. Without EXAMPLE it lists them
+reel look PAGE.html OUT.png            one picture     --at 2.5    the second    --sheet 12    so many moments in one picture    --from A --to B    only from this part
+reel render PAGE.html OUT.mp4|.png     the film, or the picture --at a second. Goes on by itself
+                                       --draft    few exposures, for the movement    --from A --to B    --samples N    --force
+reel status | wait | stop [NAME]       of a render"""
+import argparse, glob, json, os, re, shutil, subprocess, sys, tempfile, time
+KIT = os.environ.get('ASTRID_FILM', '/usr/share/astrid/skills/film'); JOBS = os.path.expanduser('~/.cache/astrid/reels'); os.environ.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+HOLD = 'w=; for t in "powerprofilesctl launch --profile performance" "systemd-inhibit --what=sleep --who=Film --why=Rendering"; do $t true 2>/dev/null && w="$w $t"; done; exec $w "$@"'        # as in blend
+def span(s): return f'{s:.0f} s' if s < 90 else f'{s // 60:.0f} min {s % 60:02.0f} s'
+def systemctl(*a): return subprocess.run(['systemctl', '--user', *a], capture_output=True, text=True).stdout.strip()
+def page(f):
+    f = os.path.abspath(os.path.expanduser(f))
+    if not f.lower().endswith(('.html', '.htm')): sys.exit('The page has to end with .html')
+    if not os.path.isfile(f): sys.exit(f'There is no page {f}. To start one: reel new DIR')
+    t = re.sub(r'(?s)<!--.*?-->|/\*.*?\*/', '', open(f, encoding='utf-8', errors='replace').read()); m = re.search(r'<meta[^>]*name=["\']?film\b[^>]*\bsize=(\d+)x(\d+)', t) or re.search(r'\bfilm\(\s*\{[^}]*?\bsize:\s*\[\s*(\d+)\s*,\s*(\d+)', t); w, h = map(int, m.groups()) if m else (1920, 1080)
+    if not (64 <= w <= 4096 and 64 <= h <= 4096): sys.exit('The size of a film is 64 to 4096 points on each side')
+    return f, [w - w % 2, h - h % 2]
+def full(f, *ends):
+    f = os.path.abspath(os.path.expanduser(f))
+    if not f.lower().endswith(ends): sys.exit(f'The name has to end with {" or ".join(ends)}')
+    os.makedirs(os.path.dirname(f), exist_ok=True); return f
+def lines(l):
+    for x in l:
+        try: yield json.loads(x)
+        except ValueError: pass
+def words(l, film=None):
+    """What went wrong or is odd in the page, each once, and what the measuring found."""
+    seen = {}
+    for m in l:
+        for k in 'wrong', 'odd', 'page':
+            if k in m: seen.setdefault((k, m[k]), None)
+    out = [f'{"WRONG" if k == "wrong" else "?"} {t}' for k, t in seen]
+    d = [m['seen'] for m in l if 'seen' in m]; at = [m['at'] for m in l if 'seen' in m]; part = lambda f: [(at[i], d[i]) for i in range(len(d)) if f(i)]
+    def runs(f):
+        a = None
+        for i in range(len(d) + 1):
+            on = i < len(d) and f(i)
+            if on and a is None: a = i
+            if not on and a is not None: yield at[a], at[i - 1]; a = None
+    for f, t, least in ((lambda i: d[i]['bright'] < 12, 'nearly black', .7), (lambda i: d[i]['burnt'] > 12, 'burnt out: more than an eighth of the picture is pure white', 0), (lambda i: i and d[i]['moved'] < .02, 'does not change at all', 1.2)):
+        for a, b in runs(f):
+            if b - a >= least and len(d) > 1: out.append(f'? {a:.1f} to {b:.1f} s: {t}')
+    return out
+def last(t): return ' '.join([x.strip() for x in t.splitlines() if x.strip() and 'pci id' not in x and 'dri2 screen' not in x][-2:])[:400]
+SCOPE = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '--slice=app-blender.slice', '--property=MemoryMax=8G']
+
+def look(o):
+    f, size = page(o.page); out = full(o.out, '.png')
+    with tempfile.TemporaryDirectory() as t:
+        order = dict(page=f, size=size, to=f'frames:{t}/%.png', draft=int(bool(o.sheet)), samples=o.samples)
+        if o.sheet: order.update(sheet=min(max(o.sheet, 2), 36), part=[o.start or 0, o.end if o.end is not None else 1e9])
+        else: order['times'] = [o.at or 0]
+        p = subprocess.Popen([*SCOPE, sys.executable, '-s', f'{KIT}/kit/host.py', json.dumps({k: v for k, v in order.items() if v is not None})], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True); a, e = p.communicate(); l = [*lines(a.splitlines())]; made = sorted(glob.glob(f'{t}/*.png'))
+        for w in words(l if o.sheet else [{k: v for k, v in m.items() if k != 'seen'} for m in l]): print(w)
+        if p.returncode or not made: sys.exit('No picture came of it' + ('' if any('wrong' in m for m in l) else f': {last(e)}'))
+        if o.sheet: n = len(made); cols = min(n, int((n * (1 if size[0] >= size[1] else 2.6)) ** .5 + .99)); wide = min(size[0], 1920 // cols); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{t}/%04d.png', '-vf', f'scale={wide}:-2,tile={cols}x{-(-n // cols)}:padding=4:color=0x707070', '-frames:v', '1', '-update', '1', out], check=True)
+        else: shutil.copyfile(made[0], out)
+        film = next(m['film'] for m in l if 'film' in m); print(f'{out}: {"second" if len(made) == 1 else "seconds"} {", ".join(format(m["at"], "g") for m in l if "done" in m)} of {film["seconds"]:g}')
+
+def log(n): return f'{JOBS}/{n}/log'
+def going(n): return systemctl('is-active', f'reel-render-{n}') in ('active', 'activating')
+def jobs(): return sorted((d for d in (os.listdir(JOBS) if os.path.isdir(JOBS) else []) if os.path.exists(log(d))), key=lambda d: os.path.getmtime(f'{JOBS}/{d}/order'), reverse=True)
+def which(o):
+    l = jobs()
+    if o.name and o.name not in l: sys.exit(f'There is no render with the name {o.name}. There are: {", ".join(l) or "none"}')
+    return o.name or next((n for n in l if going(n)), None) or (l[0] if l else sys.exit('Nothing was rendered yet. First: reel render PAGE.html OUT.mp4'))
+def report(n):
+    on = going(n); order = json.load(open(f'{JOBS}/{n}/order')); l = [*lines(open(log(n), errors='replace'))]; d = [m for m in l if 'done' in m]; end = next((m for m in l if 'made' in m), None)
+    if end: return '\n'.join([f'{n} is done: {end["made"]}, {end["bytes"] / 1e6:.1f} MB, {end["about"]} in {span(end["took"])}', *words(l)]), True
+    if on: return f'{n}: ' + (f'frame {d[-1]["done"]} of {d[-1]["of"]}, about {span(d[-1]["spent"] / d[-1]["done"] * (d[-1]["of"] - d[-1]["done"]))} left' if d else 'starting'), None
+    return '\n'.join([f'{n} did not work' + ('' if any('wrong' in m for m in l) else f': it was stopped, or ended in the middle of it. {last("".join(open(f, errors="replace").read() for f in sorted(glob.glob(f"{JOBS}/{n}/err?"))))}'), *words(l)]), False
+def render(o):
+    f, size = page(o.page); out = full(o.out, '.mp4', '.png'); n = re.sub(r'[^\w-]+', '-', os.path.splitext(os.path.basename(out))[0]).strip('-')[:40] or 'film'; d = f'{JOBS}/{n}'
+    if going(n): sys.exit(f'{n} is still rendering. Wait for it (reel wait {n}), stop it (reel stop {n}) or take another file name')
+    old = json.load(open(f'{d}/order'))['out'] if os.path.exists(f'{d}/order') else ''
+    if os.path.exists(out) and out != old and not o.force: sys.exit(f'{out} exists already and does not come from reel. Take another name, or --force to replace it')
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d); still = out.lower().endswith('.png'); order = dict(page=f, size=size, out=out, to=f'frames:{d}/one.png' if still else f'film:{d}/film.mp4', samples=o.samples, draft=int(o.draft) or None, times=[o.at or 0] if still else None, part=None if still else [o.start or 0, o.end if o.end is not None else 1e9]); json.dump({k: v for k, v in order.items() if v is not None}, open(f'{d}/order', 'w')); open(log(n), 'w').close(); systemctl('reset-failed', f'reel-render-{n}')
+    r = subprocess.run(['systemd-run', '--user', '--quiet', '--collect', f'--unit=reel-render-{n}', '--slice=app-blender.slice', '--property=MemoryMax=10G', '--property=Nice=10', '--property=TimeoutStopSec=5', f'--property=StandardOutput=append:{log(n)}', '--property=StandardError=null', f'--setenv=ASTRID_FILM={KIT}', 'sh', '-c', HOLD, 'sh', sys.executable, '-s', os.path.realpath(__file__), '_work', n], capture_output=True, text=True)
+    if r.returncode: sys.exit(f'It could not be started: {r.stderr.strip()}')
+    end = time.time() + 8
+    while time.time() < end and going(n) and not any('done' in m for m in lines(open(log(n)))): time.sleep(.3)
+    t, ok = report(n); print(t if ok is not None else f'{t}. It goes on by itself: reel wait, or reel status'); return ok is False
+def work(n):
+    d = f'{JOBS}/{n}'; order = json.load(open(f'{d}/order')); began = time.time(); film = {}; k = 0
+    for go in 1, 2:        # seen once: it died before its first word, and worked the next time
+        p = subprocess.Popen([sys.executable, '-s', f'{KIT}/kit/host.py', json.dumps(order)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=open(f'{d}/err{go}', 'w'), text=True); said = False
+        for l in p.stdout:
+            said = True; sys.stdout.write(l); sys.stdout.flush()
+            for m in lines([l]): film = m.get('film', film); k = m.get('done', k)
+        if said or not p.wait(): break
+    made = f'{d}/one.png' if 'times' in order else f'{d}/film.mp4'; out = order['out']
+    if p.wait() or not os.path.exists(made): return 1
+    shutil.copyfile(made, out + '.new'); os.replace(out + '.new', out); os.unlink(made)
+    print(json.dumps(dict(made=out, bytes=os.path.getsize(out), took=time.time() - began, about=f'{k} frames, {k / film["fps"]:g} s' if 'times' not in order else '1 picture')), flush=True)
+
+class Plain(argparse.ArgumentParser):
+    def error(self, m): sys.exit(f'{m[0].upper()}{m[1:]}. All commands: reel')
+def main():
+    p = Plain('reel', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS); c = p.add_subparsers(dest='do', metavar='COMMAND', help=argparse.SUPPRESS); num = dict(type=float)
+    q = c.add_parser('new'); q.add_argument('dir', nargs='?'); q.add_argument('example', nargs='?')
+    for n in 'look', 'render':
+        q = c.add_parser(n); q.add_argument('page'); q.add_argument('out'); q.add_argument('--at', **num); q.add_argument('--from', dest='start', **num); q.add_argument('--to', dest='end', **num); q.add_argument('--samples', type=int)
+        if n == 'look': q.add_argument('--sheet', type=int)
+        else: q.add_argument('--draft', action='store_true'); q.add_argument('--force', action='store_true')
+    for n in 'status', 'wait', 'stop': c.add_parser(n).add_argument('name', nargs='?')
+    c.add_parser('_work').add_argument('name'); o = p.parse_args()
+    if o.do == 'new':
+        l = {os.path.basename(f)[:-5]: f for f in sorted(glob.glob(f'{KIT}/examples/*.html'))}
+        if not o.dir or o.example not in l: print('\n'.join(f'{n:10} {re.search(r"<title>(.*?)</title>", open(f).read())[1]}' for n, f in l.items())); return 0 if not o.dir else print('Take one of them: reel new DIR EXAMPLE') or 1
+        d = os.path.abspath(os.path.expanduser(o.dir)); os.makedirs(d, exist_ok=True); to = f'{d}/{os.path.basename(d)}.html'
+        if os.path.exists(to): sys.exit(f'{to} exists already')
+        shutil.copyfile(l[o.example], to); os.chmod(to, 0o644); t = open(to).read(); print(to)
+        num = lambda k, n: float(m[1]) if (m := re.search(rf'\b{k}[:=] *([\d.]+)', t)) else n; big = re.search(r'\bsize(?:: *\[|=)(\d+)(?:, *|x)(\d+)', t)
+        if not os.path.exists(f := f'{d}/film.json'): json.dump(dict(title=os.path.basename(d), size=[int(x) for x in big.groups()] if big else [1920, 1080], fps=int(num('fps', 24)), shots=[dict(id='010', page=os.path.basename(to), seconds=num('seconds', 6))]), open(f, 'w'), indent=1); print(f'{f}, for its sound: see "With sound" in the skill')
+    elif o.do == 'look': look(o)
+    elif o.do == 'render': return render(o)
+    elif o.do == '_work': return work(o.name)
+    elif o.do == 'status': print('\n'.join(report(n)[0] for n in ([o.name] if o.name else [n for n in jobs() if going(n)] or [which(o)])))
+    elif o.do == 'wait':
+        n = which(o)
+        while (r := report(n))[1] is None: time.sleep(1)
+        print(r[0]); return not r[1]
+    elif o.do == 'stop': n = which(o); systemctl('stop', f'reel-render-{n}'); print(report(n)[0])
+    else: print(__doc__); return 2
+if __name__ == '__main__':
+    try: sys.exit(main())
+    except KeyboardInterrupt: sys.exit(130)
+    except OSError as e: sys.exit(f'{e.strerror}: {e.filename}' if e.filename else str(e))

@@ -1,4 +1,4 @@
-"""The world of Astrid OS: answers where the person's own devices were and what they heard (out/world/DESIGN.md, 4.1). astrid-world.socket starts it at the first question, and it ends when nobody has the world open.
+"""The world of Astrid OS: answers where the person's own devices were and what they heard (world/DESIGN.md, 4.1). astrid-world.socket starts it at the first question, and it ends when nobody has the world open.
 
 It has no network and sees no key. Whoever is not the picture, a sheet or the shell gets answers without a position and without a street, and nobody gets a name of somebody else, as none is on the disk (cut.py)."""
 import collections, contextlib, json, math, os, re, resource, select, socket, sqlite3, struct, subprocess, sys, threading, time

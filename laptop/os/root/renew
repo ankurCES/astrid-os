@@ -1,0 +1,21 @@
+#!/bin/bash
+# A new version of this desktop, for os-sys update. laptop/release.sh makes and signs it; root/signers holds the keys that count. Without that file there are no new versions, and nobody is asked for any
+#   renew look       the signed note about the newest one, when it is newer than this one. Nothing is changed
+#   renew put SUM    fetches the one with this sum, and puts it in place together with everything from Arch
+set -euo pipefail; cd "$(dirname "$0")"; U=${ASTRID_RELEASES:-https://github.com/ankurCES/astrid-os/releases/latest/download} W=/usr/share/astrid/version
+get() { curl -fsL --proto "=${U%%:*}" --connect-timeout 10 --max-filesize "$3" -o "$2" "$U/$1"; }
+[ -s signers ] || exit 0; d=$(mktemp -d /var/tmp/astrid-new.XXXXXX); trap 'rm -rf "${d:?}"' EXIT
+case ${1:-} in
+look) c=0; get astrid-desktop.txt "$d/note" 20000 && get astrid-desktop.txt.sig "$d/sig" 20000 || c=$?; [ $c != 22 ] || exit 0  # 22: nothing was given out yet
+  [ $c = 0 ] || { echo 'The place with new versions of this desktop does not answer' >&2; exit 1; }
+  ssh-keygen -qY verify -f signers -I astrid-os -n astrid-os-desktop -s "$d/sig" < "$d/note" >/dev/null 2>&1 || { echo 'There is a new version of this desktop, but not from who makes it. It is left alone' >&2; exit 1; }
+  read -r _ v < "$d/note"; [[ $v =~ ^[0-9]{12}$ ]] && [ "$v" -gt "$(cat $W 2>/dev/null || echo 0)" ] || exit 0  # an old note is signed too
+  cat "$d/note";;
+put) [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2; echo 'Fetching the new desktop'; get astrid-desktop.tar.zst "$d/p" 2000000000 || { echo 'The new desktop did not come. Check the network'; exit 1; }
+  [ "$(sha256sum < "$d/p" | cut -c1-64)" = "$2" ] || { echo 'What came is not what was signed, so nothing was changed'; exit 1; }
+  mkdir "$d/new"; tar --no-same-owner -C "$d/new" -xf "$d/p"; HOME=/root SYSTEM=1 LATER=1 bash "$d/new/os/install"
+  # who asked for this hears first how it went
+  systemd-run -q --collect --on-active=6 /usr/lib/astrid/root/renew restart;;
+restart) systemctl try-restart astrid-root.socket; u=$(getent passwd 1000 | cut -d: -f1); [ -z "$u" ] || ! systemctl is-active -q user@1000 || systemd-run -q --collect --user -M "$u@" /usr/lib/astrid/renewed;;
+*) sed -n '3,4s/^#   //p' "$0"; exit 2;;
+esac

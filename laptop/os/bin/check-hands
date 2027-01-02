@@ -311,6 +311,8 @@ def foot():
     wait('the letter', lambda: open(W + '/foot.txt', 'rb').read() == b'x'); p.terminate()
 def own():
     p, i = opens('own', sys.executable, __file__, 'own'); front(i); s = Window('own', i, called()); [s.free('key', k, does=['press ' + v]) for k, v in (('ctrl+z', 'Control_L+z'), ('a', 'a'), ('ctrl+shift+z', 'Control_L+Shift_L+Z'), ('alt+Left', 'Alt_L+Left'), ('F5', 'F5'))]; p.terminate()
+def boxes():
+    g = '/app.slice/app-flatpak-org.example.Shop-7.scope'; os.makedirs(W + '/box/proc/7'); os.makedirs(W + '/box/sys/fs/cgroup' + g); write('box/proc/7/cgroup', f'0::{g}\n'); write(f'box/sys/fs/cgroup{g}/cgroup.procs', '5\n7\n'); assert names.family(7, W + '/box') == {5, 7} and names.family(os.getpid()) == {os.getpid()}; done('a program from Flathub is known by the helper that speaks for it')
 def rows():
     """What is the name of a file or of something to be done is no act, and in the bars of Files and Text Editor nothing asks. The real Files says which file goes to the trash."""
     here = '/home/.local/share/applications'; os.makedirs(W + here); write(here + '/org.test.More.desktop', '[Desktop Entry]\nName=Errands\nCategories=Office;ProjectManagement;\n'); p, i = opens('todo', sys.executable, __file__, 'more', 'gtk4'); front(i); s = Window('todo', i, 'Errands')
@@ -363,7 +365,7 @@ def pages():
     s.free('click', 1000, 850, does=[]); s.free('click', *spot('Show details'), does=['press more']); s.free('click', *spot('Your name')); s.asks('Subscribe', 'key', 'Enter'); s.free('click', *spot('Write to Ana')); s.asks('Enter in Write to Ana', 'key', 'Enter'); t = s.free('names'); assert 'What stands on the page' in t and 'Place order' not in t, t; page(s, 'keys', 'Keys'); s.free('click', 800, 600); s.asks('', 'key', 'Enter'); s.free('key', 'space'); done('the menu of Firefox, and a private window')
 
 try:
-    for what, test in ('gtk4', lambda: toolkit('gtk4')), ('gtk3', lambda: toolkit('gtk3')), ('qt', lambda: toolkit('qt')), ('more gtk4', lambda: more('gtk4')), ('more gtk3', lambda: more('gtk3')), ('more qt', lambda: more('qt')), ('firefox', firefox), ('more firefox', pages), ('foot', foot), ('own', own), ('rows', rows):
+    for what, test in ('gtk4', lambda: toolkit('gtk4')), ('gtk3', lambda: toolkit('gtk3')), ('qt', lambda: toolkit('qt')), ('more gtk4', lambda: more('gtk4')), ('more gtk3', lambda: more('gtk3')), ('more qt', lambda: more('qt')), ('firefox', firefox), ('more firefox', pages), ('foot', foot), ('own', own), ('boxes', boxes), ('rows', rows):
         if what.startswith(os.environ['ONLY']): t = time.monotonic(); test(); done(f'{what}, {time.monotonic() - t:.0f} s')
     print('Nothing on the list is pressed without the person')
 except BaseException:

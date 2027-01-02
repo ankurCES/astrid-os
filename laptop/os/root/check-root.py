@@ -43,7 +43,7 @@ def step(s): print(f'{s}: ok', flush=True)
 
 # ---- hostile input
 def propose(action, args): return json.dumps({'do': 'propose', 'action': action, 'args': args}).encode()
-good = [('install', {'names': ['blender', 'gtk4', 'libstdc++', 'python-numpy', 'r']}), ('remove', {'names': ['a.b_c@d']}), ('update', {}), ('service', {'verb': 'enable', 'name': 'cups'}), ('hostname', {'name': 'thor-2'}),
+good = [('install', {'names': ['blender', 'gtk4', 'libstdc++', 'python-numpy', 'r']}), ('remove', {'names': ['a.b_c@d']}), ('update', {}), ('secure-boot', {}), ('service', {'verb': 'enable', 'name': 'cups'}), ('hostname', {'name': 'thor-2'}),
         ('timezone', {'zone': 'America/Chicago'}), ('keep', {'name': 'before-trip'}), ('goback', {'name': '20261227-211500'}), ('goback', {'name': 'first'}),
         ('send', {'id': 'a1b2c3d4e5f6'}), ('app', {'id': 'org.blender.Blender'}), ('app', {'id': 'com.github.tchx84.Flat-seal_2'}), ('app-remove', {'id': 'org.gimp.GIMP'}),
         ('press', {'name': 'Place order', 'window': 'Firefox, shop.example'}), ('let-again', {}), ('press', {'name': '', 'window': 'Mail'}), ('door', {'open': True}), ('door', {'open': False}), ('camera', {'on': True}), ('camera', {'on': False}), ('face', {'on': True}), ('face', {'on': False}), ('tries', {'empty': False}), ('tries', {'empty': True}), ('let-in', {'id': 'nPhone22CNTRL', 'ask': False, 'work': True}), ('may', {'id': 'nPhone22CNTRL', 'ask': False, 'work': True}), ('leave-open', {'id': 'nP', 'window': 7, 'thing': 'Blender', 'work': False, 'until': 1766900000}), ('leave-open', {'id': 'nP', 'window': 'all', 'thing': 'the whole screen', 'work': True, 'until': 1766900000}), ('let-go', {'id': 'nPhone22CNTRL'}), ('press', {'name': 'Zahlen & "senden" für 5 €', 'window': 'x' * 90})]
@@ -102,6 +102,8 @@ ANY = '#!/bin/bash\necho "${0##*/} $*" >> TT/log\n'
 tool('loginctl', '#!/bin/bash\ncase "$*" in show-seat*) cat TT/seat;; *LidClosed*) cat TT/lid 2>/dev/null || echo no;; lock-session*) echo "loginctl $*" >> TT/log; ([ -e TT/awake ] || { sleep .15; sed -i s/^LockedHint=.*/LockedHint=yes/ TT/session; }) >/dev/null 2>&1 &\n;; *--value) sed -n s/^LockedHint=//p TT/session;; *) cat TT/session;; esac\n')
 tool('systemctl', ANY + '[ "$1" != show ] || { [[ $* == *docker* ]] && echo not-found || echo loaded; }\n')
 tool('camera', '#!/bin/sh\necho "camera $*" >> TT/log\n')
+tool('seal', '#!/bin/sh\n[ $1 = state ] && cat TT/secure || { echo "seal $*" >> TT/log; echo Restart; }\n')
+tool('renew', '#!/bin/sh\n[ $1 = look ] || { echo "renew $*" >> TT/log; echo Done; exit; }; [ ! -e TT/noplace ] || { echo "The place does not answer"; exit 1; }; cat TT/desktop 2>/dev/null || true\n')
 tool('systemd-run', '#!/bin/bash\necho "unit $*" >> TT/log\nwhile [ "$1" != -- ]; do shift; done; shift; "$@"\n')
 tool('systemd-inhibit', '#!/bin/bash\nwhile [[ $1 == --* ]]; do shift; done; env --default-signal=PIPE "$@"\n'); tool('timedatectl', ANY); tool('hostnamectl', ANY); tool('sed', '#!/bin/bash\n[[ $* != *127* ]] || { echo "sed $*" >> TT/log; exit; }; exec /usr/bin/sed "$@"\n')
 tool('state', '#!/bin/bash\n[ "$1" = list ] && printf "running now\\ntrip 1766900000 kept\\n20261227-211500 1766890000 before: install blender\\n" || echo "state $*" | tee -a TT/log\n')
@@ -125,7 +127,7 @@ def press(fd, *keys, value=1):
     for k in keys: os.write(fd, struct.pack('llHHi', *t, 1, k, value) + struct.pack('llHHi', *t, 0, 0, 0))
 real, fake, mouse = keyboard(3, 'pci0/usb1'), keyboard(9, 'virtual/input'), keyboard(4, 'pci0/usb2', (272, 273))
 os.environ['PATH'] = f'{BIN}:{os.environ["PATH"]}'; os.environ['TZ'] = 'UTC'
-rootd.STATE, rootd.DB, rootd.LISTS, rootd.DEVICES, rootd.INPUTS, rootd.ASK = f'{BIN}/state', f'{T}/db', f'{T}/lists', f'{T}/dev', f'{T}/class', 3; rootd.admin = lambda uid: uid == 0; rootd.MAIL, rootd.SEND, rootd.CAMERA, rootd.FLATS = f'{T}/mail.sock', f'{BIN}/send', f'{BIN}/camera', f'{T}/flat'; rootd.OUT, rootd.SHUT = str(tool('out', ANY)), f'{T}/nobody'; rootd.SNAPS = f'{T}/snaps'
+rootd.STATE, rootd.DB, rootd.LISTS, rootd.DEVICES, rootd.INPUTS, rootd.ASK = f'{BIN}/state', f'{T}/db', f'{T}/lists', f'{T}/dev', f'{T}/class', 3; rootd.admin = lambda uid: uid == 0; rootd.MAIL, rootd.SEND, rootd.CAMERA, rootd.RENEW, rootd.SEAL, rootd.FLATS = f'{T}/mail.sock', f'{BIN}/send', f'{BIN}/camera', f'{BIN}/renew', f'{BIN}/seal', f'{T}/flat'; rootd.OUT, rootd.SHUT = str(tool('out', ANY)), f'{T}/nobody'; rootd.SNAPS = f'{T}/snaps'
 cli = tool('os-sys', (HERE.parent/'bin/os-sys').read_text().replace('/run/astrid/root.sock', f'{T}/root.sock').replace('/run/astrid/door/who.json', f'{T}/who.json').replace('/home/.astrid-guests', f'{T}/list'))
 
 async def begin():
@@ -206,6 +208,15 @@ async def questions():
     put('old', PLAN.replace('3.2', '3.1')); assert await whole(); (T/'old').unlink(); (T/'lists/extra.db').unlink(); assert await whole(); put('lists/extra.db', ''); put('behind', '')
     put('fail', 'error: failed retrieving file\n'); code, out = await command('install', 'gimp', keys=hold); assert code == 1 and 'could not be fetched' in out, out; (T/'fail').unlink()
     put('plan', ''.join(f'=core/p{i} 1-1 1000000\n' for i in range(40)) + '=core/linux 7-1 1000000\n'); code, out = await command('update', keys=hold); assert code == 0 and 'Update everything: 41 packages' in out and 'and 30 more, 41 MB in all' in out and 'Restart' in out, out; assert '\npacman -Syu --noconfirm' in log()
+    # a new version of the desktop brings everything from Arch with it, also when its old engine keeps that out. Without an answer from there the rest goes on, and a note that is not as agreed counts for nothing
+    note = 'astrid-desktop 202701020000\nsum ' + 'ef' * 32 + '\nsize 90000000\nA tour for the first start\n'; put('plan', PLAN); put('desktop', note); code, out = await command('update', keys=hold); l = log()
+    assert code == 0 and 'Update everything: a new desktop and 2 packages\n  A new version of this desktop, 90 MB:\n  - A tour for the first start\n  extra/' in out and f'renew put {"ef" * 32}\n' in l and 'ProtectHome=no' in l and 'pacman -Syu' not in l, (out, l)
+    put('plan', '=evil/x 1 1\n'); code, out = await command('update', stop=True); assert code == 3 and 'Update everything: a new desktop\n' in out, out; root.noes[0] = 0
+    put('plan', PLAN); put('desktop', note.replace('\nsize', 'c\nsize')); code, out = await command('update', stop=True); assert code == 3 and 'a new desktop' not in out and 'cannot be read. Everything else' in out, out; root.noes[0] = 0
+    put('noplace', ''); code, out = await command('update', stop=True); assert code == 3 and '2 packages\n' in out and 'The place does not answer. Everything else can be updated' in out, out; root.noes[0] = 0; (T/'noplace').unlink(); (T/'desktop').unlink(); log()
+    # Secure Boot: what has to be done first is said, and nothing is asked before. Then the phrase of the disk is named in the question
+    for now, code, words in ('on', 0, 'Secure Boot is on'), ('taken', 1, 'keys of its maker'), ('off', 1, 'switched off'), ('none', 1, 'has no Secure Boot'), ('ready', 1, 'os-sys install sbctl systemd-ukify'): put('secure', now); assert (got := await command('secure-boot'))[0] == code and words in got[1], got
+    put('installed', 'gtk4\nblender\nsbctl\nsystemd-ukify\n'); log(); code, out = await command('secure-boot', keys=hold); assert code == 0 and 'the phrase of your disk, once' in out and 'seal on\n' in log() and out.endswith('with the phrase of your disk at hand\n'), out; put('installed', 'gtk4\nblender\n')
     # a network that swallows everything: a clear sentence, and the next question is heard
     put('plan', PLAN); put('deaf', ''); rootd.FETCH = 1; code, out = await command('install', 'gimp'); assert (code, out) == (1, 'The package servers do not answer. Check the network\n'), out
     (T/'deaf').unlink(); rootd.FETCH = 60; assert (await command('install', 'gimp', keys=hold))[0] == 0
@@ -399,7 +410,7 @@ async def page():
     # the disk is full, and so is Tailscale's: the wall stands all the same, and how Tailscale was before is not lost. Written down before anything waits for Tailscale: the power may go at any time
     for there_ in False, True:
         if there_: held(); was_ = (T/'nobody').read_text()        # a second Escape leaves what stood there
-        (T/'nobody.new').symlink_to('/dev/full'); log(); held(); assert (T/'nobody').read_text() == (was_ if there_ else '') and ts()['prefs']['ShieldsUp'] and not ts()['prefs']['OperatorUser'], ts(); l = log(); assert l.index('sync') < l.index('systemctl stop astrid-door'), l
+        (T/'nobody.new').symlink_to('/dev/full'); log(); held(); assert (T/'nobody').read_text() == (was_ if there_ else '') and ts()['prefs']['ShieldsUp'] and not ts()['prefs']['OperatorUser'], ts(); l = log(); assert l.index('sync') < l.index('tailscale'), l
         for _ in range(2): out(); assert (T/'nobody').read_text() == (was_ if there_ else '') and quiet()        # still full, at later starts
         (T/'nobody.new').unlink(); there_ or out(); assert WAS in (T/'nobody').read_text(); out('again'); assert before() and loud(), ts()
     (T/'nobody.new').symlink_to('/dev/full'); held(); out(); out('again'); (T/'nobody.new').unlink(); assert before() and loud() and not (T/'out.was').exists(), ('in again while it is still full', ts())
@@ -583,7 +594,7 @@ time.sleep(.5); os.kill(pid, 9); os.waitpid(pid, 0); assert not (T/'whole').exis
 
 
 # ---- states, with a pretended btrfs: subvolumes are folders
-D, B, SN = T/'disk', T/'boot', T/'disk/@snapshots'; tool('state', (HERE/'state').read_text().replace('\nR=\n', f'\nR={T}\n')); FAKE = '#!/usr/bin/python3 -I\nimport os, shutil, sys\na = sys.argv[1:]\n'
+D, B, SN = T/'disk', T/'boot', T/'disk/@snapshots'; tool('state', (HERE/'state').read_text().replace('\nR=\n', f'\nR={T}\n').replace('"$R/usr/lib/astrid/root/seal"', f'"{BIN}/seal"')); FAKE = '#!/usr/bin/python3 -I\nimport os, shutil, sys\na = sys.argv[1:]\n'
 tool('btrfs', FAKE + '''assert a[:2] == ['-q', 'subvolume'] and all(p.startswith('TT/') for p in a[-1:])
 if a[2] == 'snapshot': f, t = a[-2:]; assert not os.path.exists(t); os.path.exists('TT/nospace') and sys.exit('No space left on device'); shutil.copytree('TT/disk/@' if f == 'TT/' else f, t, symlinks=True)
 elif a[2] == 'delete': sys.exit('not empty') if os.path.isdir(a[3] + '/var/lib/machines') and os.listdir(a[3] + '/var/lib/machines') else shutil.rmtree(a[3])''')
@@ -609,7 +620,7 @@ assert 'keeps no states' in change('-S', 'x'); state('keep', 'a', code=1); state
 shutil.copytree(D/'@', SN/'first'); put('unmounted', ''); assert 'nothing was changed' in change('-S', 'x', code=1); (T/'unmounted').unlink(); assert listed() == ['first'] and state('list').startswith('running now\n')
 change('-S', '--needed', '--noconfirm', '--', 'extra/blender', 'gimp'); n = autos()[0]; t = state('list')
 assert f'{n} ' in t and 'before: install blender gimp\n' in t and 'as installed' in t and set(listed()) == {n, 'first'} and len(sets()) == 1 and (SN/'first.info').exists()
-assert entry() == f'title Astrid OS (before the last change)\nlinux /astrid/{sets()[0]}/vmlinuz-linux\ninitrd /astrid/{sets()[0]}/initramfs-linux.img\noptions rd.luks.name=U=astrid root=/dev/mapper/astrid rootflags=subvol=@snapshots/{n}.start rw quiet\n', entry()
+assert entry() == f'title Astrid OS (before the last change)\nsort-key astrid-2\nlinux /astrid/{sets()[0]}/vmlinuz-linux\ninitrd /astrid/{sets()[0]}/initramfs-linux.img\noptions rd.luks.name=U=astrid root=/dev/mapper/astrid rootflags=subvol=@snapshots/{n}.start rw quiet\n', entry()
 assert (SN/n/'var/lib/pacman/db.lck').exists() and not (SN/f'{n}.start/var/lib/pacman/db.lck').exists() and oct(SN.stat().st_mode)[-3:] == '700' and (B/f'astrid/{sets()[0]}/vmlinuz-linux-lts').read_text() == 'linux-lts 1'
 for a, w in ((['-Syu', '--noconfirm'], 'update'), (['-Syu', '--needed', '--', 'extra/gimp'], 'update and install gimp'), (['-Rs', '--', 'gimp'], 'remove gimp'), (['-U', '/home/x/a b$(id).zst'], 'install a bid.zst'), (['--what'], 'a change'), (['--config', '/etc/pacman.conf', '--noconfirm', '-U', 'niri.pkg.tar.zst'], 'a new desktop')): change(*a); assert f'before: {w}\n' in state('list'), state('list')
 state('before', 'a new desktop'); assert 'before: a change\n' in (l := state('list')) and l.count('before: a new desktop\n') == 2, l
@@ -667,4 +678,13 @@ step('started from a state, power lost')
 shutil.rmtree(SN); SN.mkdir(); shutil.rmtree(B/'astrid'); put('boot/loader/entries/astrid.conf', A); kernel(1); state('keep', 'a'); kernel(2); put('room', str(10**9 + 5 * 10**7)); assert 'no room on /boot' in state('keep', 'a', code=1) and listed() == ['a']; put('room', str(10**11))
 put('nospace', ''); state('keep', 'a', code=1); (T/'nospace').unlink(); assert listed() == ['a']; state('keep', 'b'); kernel(3); change('-S', 'p'); l = listed(); kernel(4); state('keep', 'b'); assert set(listed()) == set(l) and len(sets()) == 3 and not (SN/'b.start').exists()
 step('a name used again')
+
+# a change makes the next start a try (root/try), and what did not start gets its name back when somebody goes back from it
+E = B/'loader/entries'; assert (T/'run/astrid-try').exists() and 'sort-key astrid-2\n' in entry(); n = autos()[0]; (E/'astrid.conf').rename(E/'astrid+0-2.conf'); put('proc/cmdline', f'rootflags=subvol=@snapshots/{n}.start rw quiet')
+assert 'for a look' in state('keep', 'x', code=1) and not (E/'astrid.conf').exists(); state('goback', n); assert (E/'astrid.conf').read_text() == A and not (E/'astrid+0-2.conf').exists() and not (T/'run/astrid-try').exists(); (T/'run/astrid-restart').unlink(); put('proc/cmdline', 'rootflags=subvol=@ rw')
+# with Secure Boot each new entry is signed, and so is what one goes back to. A state that cannot sign does not start with it, and without it the entries become as they were
+seal = D/'@/usr/lib/astrid/root/seal'; said = lambda: [l for l in log().splitlines() if l.startswith('seal')]; (SN/'.secure').mkdir(); put('disk/@snapshots/.secure/given', ''); put('disk/@/usr/lib/astrid/root/seal', f'#!/bin/bash\n[ "$1" = state ] && cat {T}/secure || echo "seal $*" >> {T}/log\n'); seal.chmod(0o755); log()
+change('-S', 'q'); assert said() == ['seal ']; change('-S', 'r'); new = autos()[0]; log(); state('goback', new); assert said() == ['seal ', 'seal ']; (T/'run/astrid-restart').unlink()
+old = next(n for n in listed() if not (SN/n/'usr/lib/astrid/root/seal').exists()); put('secure', 'on'); assert 'from before Secure Boot' in state('goback', old, code=1) and not (T/'run/astrid-restart').exists(); put('secure', 'off'); log(); state('goback', old); assert said()[-1] == 'seal open'; (T/'run/astrid-restart').unlink()
+step('starts that are counted, and signed')
 print('root ok')

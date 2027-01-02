@@ -817,6 +817,9 @@ def shot(sub, size="MCU", lens=None, angle="three_quarter", height="eye", at=Non
             print(f"pic: the marker {here.name!r} shows camera {here.camera.name!r} here, not this shot. Give frames=(first, last)")
     sc.camera = cam
     _sight(name, sub, m, size if over is None else "CU", f0)
+    C = M.translation - m["eyes"]
+    cam["pic_from"] = Vector((C.x, C.y, 0)).normalized()
+    _lenses()
     if f1 is None or f1 <= f0:
         if handheld:
             shake(cam, handheld)
@@ -885,6 +888,26 @@ def shot(sub, size="MCU", lens=None, angle="three_quarter", height="eye", at=Non
         shake(cam, handheld)
     sc.frame_set(f0)
     return cam
+
+
+def _lenses():
+    """sky() opens the lens for somebody with the sun behind. A shot from the sunny side needs it closed again: that goes into
+    the exposure of the view, from cut to cut."""
+    sc = _S()
+    air, base = json.loads(sc.get("pic_air", "{}")), json.loads(sc.get("pic_look_call", "null"))
+    base, low = base[2] if base else 0.0, air.get("low", 0) * {"room": 0, "workshop": 0, "forest": .4}.get(sc.get("pic_set"), 1)
+    s = Vector((*air.get("dir", (0, 1))[:2], 0)).normalized()
+    sees = lambda c: -s.dot(Vector(c["pic_from"]))      # 1: the lens looks into the sun, -1: the sun stands behind the camera
+    x = [(f, base + low * (max(0.0, sees(c)) ** .6 - max(0.0, s.y) ** .6 - .6 * max(0.0, .3 - sees(c)))) for f, _, c in _shots() if "pic_from" in c]
+    for c in [c for c in _curves(sc) if c.data_path == "view_settings.exposure"]:
+        _bag(sc).fcurves.remove(c)
+    sc.view_settings.exposure = x[0][1] if x else base
+    for f, e in x if len({round(e, 2) for _, e in x}) > 1 else ():
+        sc.view_settings.exposure = e
+        sc.keyframe_insert("view_settings.exposure", frame=f)
+    for c in _curves(sc):
+        for k in c.keyframe_points if c.data_path == "view_settings.exposure" else ():
+            k.interpolation = "CONSTANT"
 
 
 def _sight_empty():
@@ -1096,9 +1119,9 @@ def focus_pull(cam, stops, turn=12):
 # azimuth counts from the camera around the subject: 0 = beside the camera, 90 = from the side, 180 = from behind.
 # + is the side of the key, - the side of the shadow. back: backdrop low, high, stops.
 MOODS = {
-    "day": dict(key=(.45, 5300, .16, 46, 42), fill=(-2.1, "#a9c8ee", 1.2, -30, 14), rim=(1.5, 5000, .3, -140, 36), under=(-2.7, "#e8c79c"),
+    "day": dict(key=(.35, 5300, .16, 46, 42), fill=(-2.1, "#a9c8ee", 1.2, -30, 14), rim=(1.5, 5000, .3, -140, 36), under=(-2.7, "#e8c79c"),
                 eye=0, back=("#cfe6ee", "#4a8fd0", -.7), amb=.35),
-    "comedy": dict(key=(.35, 5200, .6, 36, 38), fill=(-1.2, "#fff0df", 1.4, -35, 12), rim=(1.3, 6000, .35, -142, 35), under=(-2.2, "#ffd9b0"),
+    "comedy": dict(key=(.30, 5200, .6, 36, 38), fill=(-1.2, "#fff0df", 1.4, -35, 12), rim=(1.3, 6000, .35, -142, 35), under=(-2.2, "#ffd9b0"),
                    eye=.2, back=("#ffd27a", "#f08a4b", -.7), amb=.4),
     "golden": dict(key=(-.35, 3900, .75, 62, 14), fill=(-3.0, "#8f9fd8", 1.3, -40, 18), rim=(2.9, 2700, .16, -138, 18), kick=(1.6, 2500, .3, 128, 12),
                    under=(-2.6, "#ff9d57"), eye=.1, back=("#ffb35c", "#56629a", -.75), amb=.22),
@@ -1106,11 +1129,11 @@ MOODS = {
                    eye=.3, back=("#e2977f", "#5c3f63", -1.4), amb=.35),
     "sad": dict(key=(-.35, 7600, 1.2, 58, 56), fill=(-3.0, "#8ea6b8", 1.4, -40, 10), rim=(.1, 8200, .5, -140, 40), eye=-.2,
                 back=("#93a1aa", "#3e4a55", -1.6), amb=.3),
-    "night": dict(key=(-1.05, "#c4d4ee", .22, 64, 40), fill=(-4.4, "#4a6f80", 1.3, -35, 8), rim=(1.3, "#cddcf8", .2, -138, 40), kick=(-.4, 2500, .4, 140, 4),
+    "night": dict(key=(-.55, "#d3dcea", .30, 58, 34), fill=(-3.7, "#6a7f96", 1.3, -35, 8), rim=(2.3, "#cddcf8", .3, -136, 34), kick=(.5, 2600, .4, 132, 8),
                   eye=-.3, back=("#31475a", "#0a1018", -1.7), amb=.25),
     "fire": dict(key=(-.5, 2100, .42, 34, -16), fill=(-4.8, "#33456e", 1.3, -45, 20), rim=(.5, "#8fb2ee", .3, -138, 40), kick=(.2, 1800, .4, 118, -6),
                  eye=.1, flicker=.5, back=("#3a221a", "#07080f", -1.7), amb=.2),
-    "lamp": dict(key=(0, 2750, .45, 58, 22), fill=(-3.4, "#8a6a5c", 1.4, -40, 6), rim=(.7, "#7fa3e0", .4, -140, 26), under=(-3.2, "#d98b4e"),
+    "lamp": dict(key=(-.15, 3300, .45, 58, 22), fill=(-3.4, "#8a6a5c", 1.4, -40, 6), rim=(.7, "#7fa3e0", .4, -140, 26), under=(-3.2, "#d98b4e"),
                  eye=0, back=("#7a4628", "#1a1220", -1.5), amb=.3),
     "menace": dict(key=(-.3, "#c9d8c0", .08, 84, 56), fill=(-5.6, "#30463c", 1.2, -30, 0), rim=(1.0, "#ff4a30", .2, -136, 12), eye=-.9,
                    back=("#2c3b33", "#040605", -1.8), amb=.12),
@@ -1141,6 +1164,9 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
     spec.update(change)
     tag = str([getattr(x, "name", 0) for x in (sub if isinstance(sub, (list, tuple)) else [sub])])
     tag = f"@{frames[0]}{tag}" if frames else tag
+    for c in [c for c in bpy.data.collections if c.get("pic_light_for") and not any(n in bpy.data.objects for n in json.loads(c["pic_light_for"]))]:
+        _coll(c.name)                                                     # the one it was for is gone, and its key would light the next one too
+        bpy.data.collections.remove(c)
     if not name:                                                          # a new mood takes the place of the old one
         for n in [c.name for c in bpy.data.collections if c.get("pic_light") == tag]:
             if n in bpy.data.collections:
@@ -1156,6 +1182,7 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
     m = measure(sub)
     col = _coll(name)
     col["pic_light"] = tag
+    col["pic_light_for"] = json.dumps([x.name for x in (sub if isinstance(sub, (list, tuple)) else [sub]) if isinstance(x, bpy.types.Object)])
     e = m["eyes"]
     C = (cam.matrix_world.translation - e) if cam else Vector((.5, -2, 0))
     C.z = 0
@@ -1186,12 +1213,17 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
             c2.target, c2.influence = anchor(subs[-1]), .5
     air = json.loads(sc.get("pic_air", "{}"))
     out = {}
+    deep = [{"brown": .25, "deep": .45, "ebony": .6}.get(json.loads(o.get("astrid_design", "{}")).get("skin"), 0) * (not any(p.name.endswith(".fur") for p in _parts(o))) for o in subs if isinstance(o, bpy.types.Object)]
+    deep = sum(deep) / max(1, len(deep))                                  # dark skin takes more light to read the same
+    for k in ("key", "fill"):
+        if spec.get(k) and k not in change:
+            spec[k] = (spec[k][0] + deep,) + tuple(spec[k][1:])
 
     def lamp(key, st, color, soft, az, el, dist=d, cheat=True, where=None):
         L = bpy.data.lights.new(f"{name}.{key}", "AREA")
         L.shape, L.size = "DISK", max(.002, soft * dist)
         L.energy, L.exposure = PI ** 2 * dist * dist, st + stops
-        color = {"air": air.get("horizon", "#9db7d8"), "sun": air.get("sun", 5000), "bounce": _mix(air.get("sun", (1.2, 1, .8)), (1.12, 1.0, .86), .55)}.get(color, color) if isinstance(color, str) else color
+        color = {"air": air.get("mid", "#9db7d8"), "sun": air.get("sun", 5000), "bounce": _mix(air.get("sun", (1.2, 1, .8)), (1.12, 1.0, .86), .78)}.get(color, color) if isinstance(color, str) else color
         if isinstance(color, (int, float)):
             L.use_temperature, L.temperature = True, color
         else:
@@ -1208,7 +1240,7 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
         o.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
         o.visible_camera = False
         if cheat:
-            o.light_linking.receiver_collection = only
+            o.light_linking.receiver_collection = o.light_linking.blocker_collection = only
         if frames:
             for fr, off in ((sc.frame_start - 1, frames[0] > sc.frame_start), (frames[0], False), (frames[1] + 1, True)):
                 _key(o, "hide_render", fr, off, "CONSTANT")
@@ -1217,7 +1249,7 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
         return o
 
     if mood == "sky" and "key" not in change and spec.get("key"):         # where the lens is open for the shadow side, the board stays back
-        spec["key"] = (spec["key"][0] - .75 * air.get("ev", 0) * (sc.get("pic_set") != "forest"),) + tuple(spec["key"][1:])
+        spec["key"] = (spec["key"][0] - .75 * air.get("ev", 0) * (sc.get("pic_set") not in {"forest", "room", "workshop"}),) + tuple(spec["key"][1:])
     if spec.get("key"):
         lamp("key", *spec["key"], cheat=mood == "sky")
     for k in ("fill", "rim", "kick"):
@@ -1225,15 +1257,22 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
             lamp(k, *spec[k], cheat=True)
     if spec.get("under"):
         lamp("under", *spec["under"], 1.1, 12, -48)
-    if spec.get("eye") is not None and F.dot(cam.matrix_world.translation - e if cam else C) > 0:
+    own = [o for o in subs if isinstance(o, bpy.types.Object) and "catchlight" in o]
+    for o in own:                                                         # eyes of character.py carry their own small light: one is enough
+        o["catchlight"] = 0.0 if spec.get("eye") is None else 2.0 ** spec["eye"]
+        o.update_tag()
+        for c in {sl.material for p in _parts(o) for sl in p.material_slots if sl.material and "cornea" in sl.material.name.lower()}:
+            for n in [n for n in c.node_tree.nodes if n.type == "BSDF_GLOSSY"]:
+                n.inputs["Color"].default_value = (.10, .10, .10, 1)      # or every big lamp stands as a gray disc in the pupil
+    if len(own) < len(subs) and spec.get("eye") is not None and F.dot(cam.matrix_world.translation - e if cam else C) > 0:
         # on a ball that looks along F the reflection must sit at ten o'clock (or two): that fixes where the lamp hangs
         up = Vector((0, 0, 1))
         across = up.cross(C)                                               # to the right of the picture
         n = (F.normalized() + across * s * .36 + up * .40).normalized()
         v = ((cam.matrix_world.translation if cam else e + C) - e).normalized()
         l = (2 * n.dot(v) * n - v).normalized()
-        o = lamp("eye", spec["eye"], 6000 if mood not in {"fire", "lamp", "golden"} else 3600, .34, 0, 0, 1.3 * H, True, l)
-        o.data.energy = 22 * PI * PI / 4 * o.data.size ** 2                # by brightness of the lamp itself, not by what it lights
+        o = lamp("eye", spec["eye"], 6000 if mood not in {"fire", "lamp", "golden"} else 3600, .20, 0, 0, 1.3 * H, True, l)
+        o.data.energy = 30 * PI * PI / 4 * o.data.size ** 2                # by brightness of the lamp itself, not by what it lights
         o.data.diffuse_factor, o.data.transmission_factor, o.data.volume_factor = .04, 0, 0
         o.visible_diffuse = o.visible_transmission = o.visible_volume_scatter = False
         o.data.use_shadow = False
@@ -1254,7 +1293,7 @@ def light(mood, sub, cam=None, side=None, stops=0.0, frames=None, follow=False, 
     sc["pic_mood"] = mood
     if cam:
         cam["pic_mood"] = mood
-    sc["pic_key"] = (spec["key"][0] if spec.get("key") and mood != "sky" else float(sc.get("pic_key", 0))) + stops
+    sc["pic_key"] = (spec["key"][0] - deep if spec.get("key") and mood != "sky" else float(sc.get("pic_key", 0))) + stops
     return out
 
 
@@ -1343,8 +1382,8 @@ _SKY = {
     8: ("#3a78c2", "#8fbbe0", "#f3dfc4", 4100, .7, 0, 1.15),
     12: ("#2a69bd", "#6fa9e0", "#cfe4f0", 5400, .9, 0, 1.0),
     16: ("#3572bd", "#86b2dc", "#ecdcc0", 4500, .8, 0, 1.15),
-    17.4: ("#40639f", "#b3a4b4", "#ffbe78", 3000, .45, 0, 1.6),
-    18.2: ("#34467f", "#a8708c", "#ff8a50", 2250, -.6, 0, 1.6),
+    17.4: ("#40639f", "#b3a8b4", "#ffc67a", 3100, .45, 0, 1.6),
+    18.2: ("#2f4a86", "#9488a8", "#ffab4e", 2500, -.4, 0, 1.6),
     19: ("#182a5c", "#4d5690", "#d67a70", "#ff8a6a", -3.2, .15, 1.6),
     20: ("#0f1830", "#26365a", "#56688c", "#b4cbf2", -2.9, .6, 2.0),
     21.5: ("#070d1e", "#101c36", "#263a56", "#b4cbf2", -2.3, 1.0, 2.5),
@@ -1413,7 +1452,11 @@ def sky(hour=10.0, sun=-68, clouds=.45, frames=None, stars=1.0, moon=True, stops
     z = sx.outputs[2]
     zc = g.m("MAXIMUM", z, 0.0)
     zen, mid, hor, lit = C("zenith"), C("half way"), C("horizon"), C("light")
-    a = g.mix(g.range(zc, 0.0, .30), hor, mid)
+    sf = g.v("DOT_PRODUCT", g.v("NORMALIZE", g.v("MULTIPLY", d, (1, 1, 0))), g("ShaderNodeCombineXYZ").outputs[0], out=1)
+    flat = next(l.from_node for l in w.node_tree.links if l.to_socket == sf.node.inputs[1])
+    flat.name = flat.label = "sun side"
+    edge = g.mix(g.m("MULTIPLY", g.range(sf, .55, -.55), V("cool side")), hor, g.mix(.30, mid, zen))
+    a = g.mix(g.range(zc, 0.0, .30), edge, mid)
     base = g.mix(g.range(zc, .16, .85), a, zen)
     sd = g("ShaderNodeCombineXYZ")
     sd.name = sd.label = "sun direction"
@@ -1489,35 +1532,39 @@ def sky(hour=10.0, sun=-68, clouds=.45, frames=None, stars=1.0, moon=True, stops
         disc = math.cos(math.radians(1.7 if night else 1.1))
         x = max(0.0, min(1.0, (up - 6) / 30))
         ev = float(sc.get("pic_ev", 0)) * x * x * (3 - 2 * x)
-        if not night:                                # against a low sun the lens is open for the shadow side: edges, grass and leaves burn
-            ev += .95 * max(0.0, math.cos(az)) ** .6 * max(0.0, min(1.0, (50 - math.degrees(e)) / 25)) * max(0.0, min(1.0, (up + 1) / 5))
+        # against a low sun the lens is open for the shadow side: edges, grass and leaves burn. _lenses() closes it for the shot from the other side
+        low = 0.0 if night else .95 * max(0.0, min(1.0, (50 - math.degrees(e)) / 25)) * max(0.0, min(1.0, (up + 1) / 5))
+        ev += low * max(0.0, math.cos(az)) ** .6
         put = {"zenith": ze + (1,), "half way": mi + (1,), "horizon": ho + (1,), "light": tuple(li) + (1,), "stars": sr * stars * (1 - .5 * clouds), "clouds": clouds,
                "drift": h * .35, "cloud shade": .62 if not night else .8, "glow": .75 if not night else .10, "disc size": disc,
-               "is moon": float(night), "disc light": 5.0 if not night else 1.1, "sky light": amb * 2 ** (ev * .7), "lens": 2 ** (ev * .45)}
+               "is moon": float(night), "cool side": .85 * max(0.0, min(1.0, (34 - up) / 26)) * (not night), "disc light": 5.0 if not night else 1.1, "sky light": amb * 2 ** (ev * .7), "lens": 2 ** (ev * .45)}
         for k, x in put.items():
             val[k].default_value = x
             if steps > 1:
                 val[k].keyframe_insert("default_value", frame=fr)
-        for j in range(3):
-            sd.inputs[j].default_value = v[j]
-            if steps > 1:
-                sd.inputs[j].keyframe_insert("default_value", frame=fr)
+        for q, u in ((sd, v), (flat, Vector((v.x, v.y, 0)).normalized())):
+            for j in range(3):
+                q.inputs[j].default_value = u[j]
+                if steps > 1:
+                    q.inputs[j].keyframe_insert("default_value", frame=fr)
         o.rotation_quaternion = (-v).to_track_quat("-Z", "Y")
-        L.color, L.exposure, L.angle = li, ls - 1.6 * clouds ** 2 + stops + ev, math.radians(1.2 + 14 * clouds ** 2)
+        L.specular_factor = .3 if night else 1.0     # or the moon burns white in every puddle
+        L.color, L.exposure, L.angle = li, ls - 1.6 * clouds ** 2 + stops + ev * (.25 if sc.get("pic_set") in {"room", "workshop"} else 1), math.radians(1.2 + 14 * clouds ** 2)
         if steps > 1:
             o.keyframe_insert("rotation_quaternion", frame=fr)
             for p in ("color", "exposure", "angle"):
                 L.keyframe_insert(p, frame=fr)
-        far = _mix(ho, mi, .22 + .28 * max(0.0, min(1.0, up / 30)))        # what lies far away is bluer than the edge of the sky, but golden with a low sun
+        far = _mix(ho, mi, .48)                    # what lies far away is bluer than the edge of the sky, and golden only towards the sun
         open_ = 2 ** (ev * .45)
         far, hz = [q * open_ for q in far], [q * open_ for q in ho]
         if steps > 1 and haze_:                      # the haze goes with the hours
             air_haze_color(hz if near else far, li, v, fr)
-        air = air or {"horizon": list(far), "edge": list(hz), "ev": ev, "mid": list(mi), "amb": amb * 2 ** ev, "sun": list(li), "dir": list(v), "zenith": list(ze), "night": night, "hour": h}
+        air = air or {"horizon": list(far), "edge": list(hz), "ev": ev, "mid": list(mi), "amb": amb * 2 ** ev, "sun": list(li), "dir": list(v), "low": low, "zenith": list(ze), "night": night, "hour": h}
     sc["pic_air"] = json.dumps(air)
     sc["pic_key"] = _hour(hours[0])[4] - 1.6 * clouds ** 2 + stops + air["ev"]
     val["veil"].default_value = 0.0
     _open_sky()
+    _lenses()
     if haze_ and steps == 1:
         air_haze_color(air["edge" if near else "horizon"], air["sun"], air["dir"])
     beams = _mine("shafts")
@@ -1638,6 +1685,7 @@ _KIND = {   # rough, rough variation, bump depth, grain (metres), hue variation,
     "skin": dict(r=.48, rv=.10, b=.10, g=.004, v=.05, sss=.35, sheen=.12),
     "matte": dict(r=.9, rv=.05, b=0, g=.02, v=0),
     "cloth": dict(r=.86, rv=.06, b=.35, g=.0016, v=.10, sheen=.35, weave=True),
+    "curtain": dict(r=.86, rv=.06, b=.35, g=.0016, v=.10, weave=True, thin=.4),
     "felt": dict(r=.95, rv=.04, b=.55, g=.006, v=.14, sheen=.8, fuzz=True),
     "leather": dict(r=.42, rv=.18, b=.35, g=.005, v=.16, cell=True, wear=.35),
     "clay": dict(r=.52, rv=.12, b=.55, g=.045, v=.05, sss=.12, prints=True),
@@ -1666,7 +1714,7 @@ def _place(g):
 
 def material(kind="matte", color="#b0a090", name=None, rough=None, bump=1.0, vary=1.0, second=None, wet=0.0, size=1.0, glow=0.0):
     """A surface with a history: color that is not the same everywhere, roughness that breaks, bumps in two sizes, worn edges.
-    kind: skin cloth felt leather clay wood metal ceramic stone paper leaf snow soil matte, glass, water, glow.
+    kind: skin cloth felt leather curtain clay wood metal ceramic stone paper leaf snow soil matte, glass, glow.
     size scales the pattern (a mouse has finer cloth: .2), wet 0..1 darkens and shines, second is the color it wears down to."""
     name = name or f"pic.{kind}.{color if isinstance(color, str) else 'c'}"
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
@@ -1762,7 +1810,7 @@ def material(kind="matte", color="#b0a090", name=None, rough=None, bump=1.0, var
         put("Emission Strength", glow)
     sh = b.outputs[0]
     if k.get("thin"):
-        tr = g("ShaderNodeBsdfTranslucent", Color=g.mix(1.0, col, (1.1, 1.25, .5), "MULTIPLY"))
+        tr = g("ShaderNodeBsdfTranslucent", Color=g.mix(1.0, col, (1.1, 1.25, .5) if kind == "leaf" else 1.0, "MULTIPLY"))
         mx = g("ShaderNodeMixShader", Factor=k["thin"])
         g.put(mx.inputs[1], sh)
         g.put(mx.inputs[2], tr)
@@ -1776,7 +1824,7 @@ def material(kind="matte", color="#b0a090", name=None, rough=None, bump=1.0, var
 
 def quality(level="draft", engine=None, size=None, aspect=None, budget=None, transparent=False):
     """draft: EEVEE, small, seconds. final: EEVEE with everything on. cycles: path tracing with OptiX and denoiser.
-    size    height in pixels (draft 540, else 1080)     aspect  16/9, 1.85, 2.39 (wide, epic), 1.33, 1, 9/16. Stays as it is if left out
+    size    height in pixels (draft 540, else 1080), or (width, height)     aspect  16/9, 1.85, 2.39 (wide, epic), 1.33, 1, 9/16. Stays as it is if left out
     budget  seconds for one picture: renders the current one twice, small in samples, and sets the samples from that.
             Call it with the heaviest frame current, after everything is built."""
     sc = _S()
@@ -1789,6 +1837,8 @@ def quality(level="draft", engine=None, size=None, aspect=None, budget=None, tra
     if isinstance(aspect, str):                          # "16:9", "2.39:1", "2.39"
         a, _, b = aspect.replace("/", ":").partition(":")
         aspect = float(a) / float(b or 1)
+    if isinstance(size, (tuple, list)):                 # (1920, 1080) instead of a height
+        aspect, size = size[0] / size[1], size[1]
     now, was = r.resolution_x * r.pixel_aspect_x / (r.resolution_y * r.pixel_aspect_y), sc.get("pic_aspect", 0)
     aspect = aspect or (was if abs(now / (was or 1) - 1) < .01 else now)
     sc["pic_aspect"] = aspect
@@ -1877,6 +1927,7 @@ def _gpu():
             sc.cycles.device = "GPU"
             sc.cycles.denoiser = "OPENIMAGEDENOISE"
             sc.cycles.denoising_use_gpu = True
+            sc.cycles_curves.shape = "THICK_LINEAR"     # hair: the chip has a part of its own for these. Ribbons take three times as long
             return kind
     sc.cycles.device = "CPU"
     return "CPU"
@@ -2026,8 +2077,8 @@ def look(name="film", much=1.0, exposure=0.0, **change):
         x = g("CompositorNodeGlare", Image=x, Type="Bloom", Quality="High", Threshold=.9, Smoothness=.6, Strength=min(1, spec["bloom"] * much), Size=.62,
               Clamp=True, Maximum=30.0).outputs["Image"]
     if spec["halation"]:                  # light that went through the film and came back red
-        hi = g("CompositorNodeGlare", Image=src, Type="Bloom", Quality="Medium", Threshold=1.1, Smoothness=.4, Strength=1.0, Size=.32, Clamp=True, Maximum=12.0).outputs["Glare"]
-        x = g.mix(min(1, spec["halation"] * much * 2.2), x, g.mix(1.0, hi, (1.0, .22, .05), "MULTIPLY"), "ADD")
+        hi = g("CompositorNodeGlare", Image=src, Type="Bloom", Quality="Medium", Threshold=1.6, Smoothness=.4, Strength=1.0, Size=.22, Clamp=True, Maximum=12.0).outputs["Glare"]
+        x = g.mix(min(1, spec["halation"] * much * 2.2), x, g.mix(1.0, hi, (1.0, .36, .12), "MULTIPLY"), "ADD")
     if spec["bend"] or spec["fringe"]:
         x = g("CompositorNodeLensdist", Image=x, Distortion=spec["bend"], Dispersion=spec["fringe"], Fit=True)
     c = k(spec["contrast"])
@@ -2074,6 +2125,7 @@ def look(name="film", much=1.0, exposure=0.0, **change):
     g("NodeGroupOutput", Image=x)
     g.tidy()
     sc["pic_look"], sc["pic_look_call"] = name, json.dumps([name, much, exposure, change])
+    _lenses()
     return t
 
 
@@ -2118,7 +2170,8 @@ def _lines(g, rl, flat, frame, width, H):
     e1 = g("CompositorNodeRGBToBW", Image=_edge(g, g("CompositorNodeCombineColor", Red=inv, Green=inv, Blue=inv))).outputs[0]
     e1 = g.range(g.m("DIVIDE", e1, inv), .10, .30)
     e2 = g.range(g("CompositorNodeRGBToBW", Image=_edge(g, g.v("ADD", nor, (1, 1, 1)))).outputs[0], .75, 1.5)
-    e = g.m("MULTIPLY", g.m("MAXIMUM", e1, e2), g.m("SUBTRACT", 1.0, g.m("MINIMUM", _who(g, rl)[1], 1.0)))
+    fig, quiet = _who(g, rl)                      # on a figure only a real fold makes a line, or lids and lips fill with ink
+    e = g.m("MULTIPLY", g.m("MAXIMUM", e1, g.m("MULTIPLY", e2, g.m("SUBTRACT", 1.0, g.m("MULTIPLY", fig, .75), clamp=True))), g.m("SUBTRACT", 1.0, g.m("MINIMUM", quiet, 1.0)))
     w = max(.45, H / 1080 * 1.1 * width)
     b = g("CompositorNodeBlur", Image=e, Size=(w * 1.6, w * 1.6)).outputs[0]
     beat = g.m("MULTIPLY", g.m("FLOOR", g.m("DIVIDE", frame, 3.0)), 3.7)
@@ -2428,8 +2481,8 @@ def _bark(name="pic.bark", color="#5b4535", moss="#5d6b33", much=.5):
     q = g.v("ADD", p, g.v("SCALE", g.noise(p, 3.0, 3, color=True), scale=.10))
     crack = lambda x, w: g.range(g.m("ABSOLUTE", g.m("SUBTRACT", x, .5)), 0.0, w)            # where a noise crosses its middle runs a line
     v = g.m("MULTIPLY", crack(g.noise(g.v("MULTIPLY", q, (1, 1, .10)), 9.0, 2, .5), .085), g.m("ADD", .45, g.m("MULTIPLY", crack(g.noise(g.v("MULTIPLY", q, (1, 1, .16)), 21.0, 2, .5), .10), .55)))
-    n = g.noise(g.v("MULTIPLY", p, (1, 1, .35)), 34.0, 6, .70)
-    h = g.m("ADD", g.m("MULTIPLY", v, .80), g.m("MULTIPLY", n, .50))
+    n = g.m("ADD", g.m("MULTIPLY", g.noise(g.v("MULTIPLY", p, (1, 1, .35)), 34.0, 6, .70), .6), g.m("MULTIPLY", crack(g.noise(g.v("MULTIPLY", q, (1, 1, .22)), 52.0, 3, .6), .12), .4))
+    h = g.m("ADD", g.m("MULTIPLY", v, .66), g.m("MULTIPLY", n, .64))
     c = g.mix(g.range(h, .2, 1.1), g.mix(1.0, _rgb(color), .28, "MULTIPLY"), g.mix(g.noise(p, 1.7, 3), _rgb(color), g.mix(.35, _rgb(color), _rgb("#a89a86"))))
     nz = g("ShaderNodeSeparateXYZ", Vector=g("ShaderNodeNewGeometry").outputs["Normal"])
     z = g("ShaderNodeSeparateXYZ", Vector=p).outputs[2]
@@ -2577,7 +2630,7 @@ def _tree(kind="leaf", h=7.0, seed=0, bark=None, leaf=None):
         for i in range(N):
             t = 1 - (1 - (i + rnd.random()) / N) ** .74 * rnd.uniform(.905, .925)
             a = i * 2.39996 + rnd.uniform(-.3, .3)
-            L = h * (.215 * (1 - t) ** .78 + .010) * rnd.uniform(.55, 1.12) * (1 + .16 * math.sin(3 * a + ph + t * 9))
+            L = h * (.25 * (1 - t) ** .86 + .010) * rnd.uniform(.5, 1.15) * (1 + .20 * math.sin(2 * a + ph + t * 7) + .22 * math.sin(t * 23 + ph * 2 + math.sin(a + ph)))
             top = Vector((lean[0] * t * t, lean[1] * t * t, h * t))
             d, side = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
             lift, sag, turn = rnd.uniform(.05, .30) + .35 * t, rnd.uniform(.45, .85) * (1.05 - .5 * t), rnd.uniform(-.25, .25)
@@ -2721,8 +2774,8 @@ def _plane_cut(name, outline, mat, coll, loc, thick=.02, rot=(PI / 2, 0, 0)):
 # ------------------------------------------------------------------ sets
 
 # what a photographer would open the lens by in daylight: leaves are dark, snow is bright. sky() adds it to the sun
-_EV = {"forest": .9, "meadow": .8, "mountains": .3, "city": .5, "roof": .3, "sea": .2, "snow": -.1, "room": 1.1}
-_COVER = {"forest": .58, "city": .7, "room": .28}       # what is left of the light of the sky under leaves, between houses. EEVEE cannot see that, Cycles does
+_EV = {"forest": .9, "meadow": .8, "mountains": .3, "city": .5, "roof": .3, "sea": .2, "snow": -.1, "room": 1.1, "workshop": 1.1}
+_COVER = {"forest": .58, "city": .7, "room": .28, "workshop": .28}       # what is left of the light of the sky under leaves, between houses. EEVEE cannot see that, Cycles does
 
 
 def place(kind, seed=1, hazy=True, keep=False, **o):
@@ -2730,7 +2783,8 @@ def place(kind, seed=1, hazy=True, keep=False, **o):
     forest   season="summer" "autumn" "spring" "dark"   meadow   season too, flowers=True
     mountains  season too                            snow     cabin=True
     city     a street at night, wet=.8               roof     a flat roof over the lights of a town
-    room     window="back" or "left", warm lamp      sea      a jetty over moving water
+    room     window="back" or "left", table=True     sea      a jetty over moving water
+    workshop a bench, tools, shelves with parts
     stage    color="#..." a seamless backdrop        theatre  paper scenery in layers on strings
     Everything lies in the collection set.KIND and replaces the set before, unless keep=True. After that sky() for the hour (it opens the lens for the set), light("sky", hero, cam)."""
     f = globals().get("_set_" + kind)
@@ -2775,19 +2829,22 @@ def _set_forest(col, rnd, seed, season="summer"):
     free = lambda x, y: abs(x) > (1.5 + .42 * abs(y) if y < 0 else 1.25 + .02 * y) and math.hypot(x, y) > 2.6
     near = _spots(52, ((-17, 17), (-9, 22)), free, seed, 2.0)
     far = _spots(300, ((-55, 55), (20, 74)), lambda x, y: abs(x) > 1.6, seed + 1, 1.9)
+    back = _spots(150, ((-45, 45), (-55, -11)), lambda x, y: abs(x) > 2.2 + .22 * min(-y, 20), seed + 15, 2.2)       # for the shot from the other side
     trunks = [_tree("tall", 19, seed + i, bark, leaf) for i in range(5)]
-    _scatter("trunks", [(x, y, h(x, y)) for x, y in near + far], trunks, col, (.7, 1.25), tilt=.05, seed=seed)
+    _scatter("trunks", [(x, y, h(x, y)) for x, y in near + far + back], trunks, col, (.7, 1.25), tilt=.05, seed=seed)
     young = [_tree("leaf", 3.2, seed + 9 + i, bark, leaf) for i in range(3)]
-    _scatter("young trees", [(x, y, h(x, y) - .05) for x, y in _spots(46, ((-26, 26), (1, 44)), lambda x, y: abs(x) > 2.6 + .1 * y, seed + 2, 2.4)], young, col, (.5, 1.25), .06, seed)
+    _scatter("young trees", [(x, y, h(x, y) - .05) for x, y in _spots(46, ((-26, 26), (1, 44)), lambda x, y: abs(x) > 2.6 + .1 * y, seed + 2, 2.4) + _spots(24, ((-26, 26), (-44, -12)), lambda x, y: abs(x) > 4, seed + 16, 2.4)], young, col, (.5, 1.25), .06, seed)
     # the roof of leaves: clouds of leaves high up, with holes for the sun
-    roof = [_tree("crown", 9, seed + 20 + i, bark, leaf) for i in range(2)]
-    _scatter("roof", [(x, y, 9.5 + 3 * rnd.random()) for x, y in _spots(80, ((-34, 34), (-6, 60)), None, seed + 3, 4.6)], roof, col, (.8, 1.3), .03, seed)
+    roof = [bpy.data.objects.new(m.name, m) for m in (_tree("crown", 9, seed + 20 + i, bark, leaf) for i in range(2))]
+    for q in roof:                                   # the crowns of the trunks throw shade enough: this way the sun reaches the floor in patches
+        q.visible_shadow = False
+    _scatter("roof", [(x, y, 9.5 + 3 * rnd.random()) for x, y in _spots(96, ((-34, 34), (-46, 60)), None, seed + 3, 4.6)], roof, col, (.8, 1.3), .03, seed)
     wild = lambda x, y: abs(x + math.sin(y * .35) * .5) > .95 + .5 * rnd.random() and math.hypot(x, y) > 1.1
-    _scatter("ferns", [(x, y, h(x, y)) for x, y in _spots(420, ((-13, 13), (-6, 26)), lambda x, y: wild(x, y) and _noise2(np.array([x / 4.0 + 9]), np.array([y / 4.0 + 9]), seed + 5, 2)[0] > .45, seed + 4, .5)],
+    _scatter("ferns", [(x, y, h(x, y)) for x, y in _spots(620, ((-13, 13), (-22, 26)), lambda x, y: wild(x, y) and _noise2(np.array([x / 4.0 + 9]), np.array([y / 4.0 + 9]), seed + 5, 2)[0] > .45, seed + 4, .5)],
              [_tuft("fern", seed + i, fern, .34) for i in range(4)], col, (.55, 1.25), .07, seed, .2)
     lush = lambda x, y, k: _noise2(np.array([x / 2.6 + 30]), np.array([y / 2.6 + 30]), seed + 12, 3)[0] > k
     _scatter("grass", [(x, y, h(x, y)) for x, y in _spots(3000, ((-11, 11), (-6, 20)), lambda x, y: wild(x, y) and lush(x, y, .50), seed + 6)], [_tuft("grass", seed + i, grass, .19) for i in range(4)], col, (.45, 1.35), .10, seed, .2)
-    _scatter("low leaves", [(x, y, h(x, y)) for x, y in _spots(5200, ((-12, 12), (-6, 22)), lambda x, y: wild(x, y) and lush(x, y, .33), seed + 13)], [_tuft("clover", seed + i, low, .10) for i in range(4)], col, (.6, 1.5), 0, seed, .12, clear=False)
+    _scatter("low leaves", [(x, y, h(x, y)) for x, y in _spots(7000, ((-12, 12), (-15, 22)), lambda x, y: wild(x, y) and lush(x, y, .33), seed + 13)], [_tuft("clover", seed + i, low, .10) for i in range(4)], col, (.6, 1.5), 0, seed, .12, clear=False)
     if season != "autumn":
         _scatter("fallen leaves", [(x, y, h(x, y) + .010) for x, y in _spots(1800, ((-9, 9), (-6, 15)), None, seed + 8)], [_fallen(seed + i, old) for i in range(3)], col, (.5, 1.1), 0, seed, .5, clear=False)
     _scatter("twigs", [(x, y, h(x, y) + .012) for x, y in _spots(420, ((-9, 9), (-5, 15)), None, seed + 14)], [_twig(seed + i, bark) for i in range(3)], col, (.5, 1.6), 0, seed, .1, clear=False)
@@ -2837,17 +2894,19 @@ def _peakmat(name, rock="#5d5a5e", snowline=.45, green=None, top=1.0):
     z = g.m("DIVIDE", g("ShaderNodeSeparateXYZ", Vector=p).outputs[2], top)
     q = g.v("SCALE", p, scale=1 / top)
     n = g.noise(q, 9, 8, .62)
-    lay = g.noise(g.v("ADD", g.v("MULTIPLY", q, (4, 4, 30)), g.v("SCALE", g.noise(q, 6, 3, color=True), scale=2.6)), 1.0, 5, .62)
-    rib = g.noise(g.v("ADD", g.v("MULTIPLY", q, (30, 30, 5)), g.v("SCALE", g.noise(q, 8, 3, color=True), scale=5.0)), 1.0, 6, .66)
-    form = g.m("ADD", g.m("ADD", g.m("MULTIPLY", n, .36), g.m("MULTIPLY", lay, .22)), g.m("MULTIPLY", rib, .42))
-    c = g.mix(g.range(form, .42, .58), g.mix(1.0, _rgb(rock), .34, "MULTIPLY"), g.mix(.28, _rgb(rock), _rgb("#c9b8a8")))
+    bent = lambda k, w: g.v("ADD", g.v("MULTIPLY", q, k), g.v("SCALE", g.noise(q, 7, 4, color=True), scale=w))
+    lay = g.range(g.noise(bent((3, 3, 34), 1.6), 1.0, 6, .70), .43, .57)
+    cut = lambda k, w: g.range(g.m("ABSOLUTE", g.m("SUBTRACT", g.noise(bent(k, w), 1.0, 5, .60), .5)), 0.0, .13, smooth=False)      # a crease where the noise crosses its middle
+    rib = g.m("ADD", g.m("MULTIPLY", cut((13, 13, 3.5), 1.2), .6), g.m("MULTIPLY", cut((34, 34, 9), 2.4), .4))
+    form = g.m("ADD", g.m("ADD", g.m("MULTIPLY", n, .30), g.m("MULTIPLY", lay, .16)), g.m("MULTIPLY", rib, .54))
+    c = g.mix(g.range(form, .30, .72), g.mix(1.0, _rgb(rock), .30, "MULTIPLY"), g.mix(.28, _rgb(rock), _rgb("#c9b8a8")))
     cr = g("ShaderNodeAttribute", {"attribute_name": "crest"}).outputs[2]
     c = g.mix(1.0, c, g.range(cr, .15, .80, .35, 1.45, False), "MULTIPLY")
     if green:
         c = g.mix(g.range(g.m("ADD", z, g.m("MULTIPLY", g.m("SUBTRACT", n, .5), .7)), .34, .20), c, g.mix(n, _rgb(green), g.mix(1.0, _rgb(green), .5, "MULTIPLY")))
     sn = g.m("ADD", g.m("MULTIPLY", g.m("SUBTRACT", z, snowline), 1.5), g.m("ADD", g.m("MULTIPLY", g.m("SUBTRACT", up, .66), 1.5), g.m("ADD", g.m("MULTIPLY", g.m("SUBTRACT", .5, cr), .8), g.m("MULTIPLY", g.m("SUBTRACT", n, .5), 2.0))))
     c = g.mix(g.range(sn, -.08, .14), c, _rgb("#eef3fa"))
-    b = g("ShaderNodeBsdfPrincipled", Base_Color=c, Roughness=.85, Normal=g("ShaderNodeBump", Strength=.8, Distance=.022 * top, Height=g.m("ADD", form, g.m("MULTIPLY", g.noise(q, 60, 5, .7), .22))))
+    b = g("ShaderNodeBsdfPrincipled", Base_Color=c, Roughness=.85, Normal=g("ShaderNodeBump", Strength=.9, Distance=.030 * top, Height=g.m("ADD", form, g.m("MULTIPLY", g.noise(q, 60, 5, .7), .22))))
     g("ShaderNodeOutputMaterial", Surface=b)
     m["pic_color"] = list(_rgb(rock))
     g.tidy()
@@ -2898,13 +2957,13 @@ def _set_mountains(col, rnd, seed, season="summer", pines=True):
         n = _noise2(x / 7 + 20, y / 7 + 20, seed, 6) - .5
         return n * 1.1 * np.clip((r - 1.5) / 5, 0, 1) - drop ** 1.15 * 26 + np.clip(-y - 7, 0, 60) * .22
     s = np.sinh(np.linspace(-3, 3, 150)) / math.sinh(3)
-    _obj("ledge", _grid("ledge", s * 80, s * 60 + 10, H, _ground("pic.alp." + season, lo, hi, _mix(_rgb(lo), _rgb("#7c705c"), .45), 1.0)), col)
+    _obj("ledge", _grid("ledge", s * 80, s * 60 + 10, H, _ground("pic.alp." + season, _mix(_rgb(lo), _rgb("#141a0c"), .5), _mix(_rgb(lo), _rgb(hi), .25), _mix(_rgb(lo), _rgb("#5c5344"), .5), 1.0)), col)
     h = lambda x, y: float(H(np.array([float(x)]), np.array([float(y)]))[0])
-    gm = _leafy("pic.blade." + season, hi, lt, .3, .62)
+    gm = _leafy("pic.blade." + season, _mix(_rgb(hi), _rgb(lt), .35), lt, .3, .62)
     fl = [_leafy("pic.petal." + c, c, c, None, .5) for c in ("#e8d8f0", "#f0c33c", "#b45ad0")]
     heart = material("matte", "#d8962a", "pic.petal.heart")
     ok = lambda x, y: math.hypot(x, y) > .55
-    _scatter("grass", [(x, y, h(x, y)) for x, y in _spots(9000, ((-13, 13), (-7, 13)), ok, seed + 1)], [_tuft("grass", seed + i, gm, .17) for i in range(4)], col, (.5, 1.4), .16, seed, .25)
+    _scatter("grass", [(x, y, h(x, y)) for x, y in _spots(12000, ((-13, 13), (-8, 13)), ok, seed + 1)], [_tuft("grass", seed + i, gm, .17) for i in range(4)], col, (.5, 1.4), .16, seed, .25)
     _scatter("flowers", [(x, y, h(x, y)) for x, y in _spots(330, ((-11, 11), (-6, 11)), lambda x, y: ok(x, y) and _noise2(np.array([x / 3.0]), np.array([y / 3.0 + 60]), seed, 2)[0] > .5, seed + 2)],
              [_tuft("flower", seed + i, [gm, fl[i % 3], heart], .26) for i in range(6)], col, (.6, 1.2), .16, seed, .2)
     _scatter("stones", [(x, y, h(x, y) - .05) for x, y in _spots(46, ((-14, 14), (-4, 14)), lambda x, y: math.hypot(x, y) > 2.4, seed + 3, 1.2)], [_rock(seed + i, rk) for i in range(4)], col, (.10, .75), 0, seed, .3)
@@ -2980,7 +3039,7 @@ def _set_snow(col, rnd, seed, cabin=True, pines=True):
         nn = g.noise(g("ShaderNodeTexCoord").outputs["Object"], 3.0, 3)
         g.put(b.inputs["Base Color"], g.mix(g.range(g.m("ADD", up, g.m("MULTIPLY", nn, .7)), .82, 1.10), src, _rgb("#eaf0fa")))
         pn = [_tree("pine", 8, seed + i, bark, nd) for i in range(4)]
-        _scatter("pines", [(x, y, h(x, y) - .15) for x, y in _spots(260, ((-60, 60), (8, 110)), lambda x, y: abs(x - 1) > 2.6 + .05 * y and not (cabin and math.hypot(x + 7.5, y - 23) < 6.5), seed + 4, 2.6)], pn, col, (.45, 1.25), .01, seed)
+        _scatter("pines", [(x, y, h(x, y) - .15) for x, y in _spots(260, ((-60, 60), (8, 110)), lambda x, y: abs(x - 1) > 2.6 + .05 * y and not (cabin and math.hypot(x + 7.5, y - 23) < 6.5), seed + 4, 2.6) + _spots(120, ((-60, 60), (-90, -13)), lambda x, y: abs(x) > 3.5, seed + 6, 2.6)], pn, col, (.45, 1.25), .01, seed)
         _scatter("near pines", [(x, y, h(x, y) - .1) for x, y in ((-6.2, 6.5), (7.2, 7.5), (9.5, 4.0), (-9.5, 3.5))], pn, col, (.6, 1.0), .012, seed + 1)
     if cabin:
         _cabin(col, (-7.5, 23, h(-7.5, 23) - .1), sm)
@@ -3253,10 +3312,18 @@ def _set_roof(col, rnd, seed, wet=.5, lights=True):
     br, metal = _facade("pic.house.0", "#6e4a3c", .34, .2), material("metal", "#30363a", "pic.iron", rough=.5)
     stone = material("stone", "#6a625a", "pic.parapet")
     _obj("roof", _box("roof", (14, 11, .4), fl, .02), col, (0, 0, -.2))
-    for x, y, w, d in ((0, 5.4, 14, .35), (-6.9, 0, .35, 11), (6.9, 0, .35, 11)):
-        _obj("parapet", _box("parapet", (w, d, .55), br, .02), col, (x, y, .275))
-        _obj("coping", _box("coping", (w + .12, d + .14, .09), stone, .025), col, (x, y, .59))
+    for x, y, w, d in ((0, 5.4, 14, .35), (-6.9, 0, .35, 11), (6.9, 0, .35, 11), (0, -5.4, 14, .35)):
+        for o in (_obj("parapet", _box("parapet", (w, d, .55), br, .02), col, (x, y, .275)), _obj("coping", _box("coping", (w + .12, d + .14, .09), stone, .025), col, (x, y, .59))):
+            if y < 0:
+                _wild(o, (0, 1, 0), -5.75)
     _obj("stair house", _box("stair house", (2.6, 2.4, 2.5), br, .03), col, (4.9, 3.3, 1.25))
+    _obj("eaves", _box("eaves", (2.9, 2.7, .12), stone, .03), col, (4.9, 3.3, 2.54))
+    _obj("door", _box("door", (.92, .06, 2.0), material("wood", "#4d6a66", "pic.roofdoor", size=2), .012), col, (4.75, 2.09, 1.02))
+    for x, z, w, h in ((4.24, 1.06, .09, 2.12), (5.26, 1.06, .09, 2.12), (4.75, 2.10, 1.10, .09)):
+        _obj("door frame", _box("door frame", (w, .10, h), stone, .01), col, (x, 2.08, z))
+    _obj("door lamp", _lathe("door lamp", [(.001, -.10), (.06, -.08), (.075, 0), (.06, .06), (.001, .07)], material("glow", "#ffca85", "pic.doorlamp", glow=5.0), 20, cap=False), col, (4.75, 1.98, 2.30))
+    if lights:
+        _point("door light", col, (4.75, 1.72, 2.25), 2600, -.4, 1.6, .08)
     b = _Buf()                                      # a water tank, as roofs like them
     for a in range(4):
         q = a * PI / 2 + .785
@@ -3278,12 +3345,13 @@ def _set_roof(col, rnd, seed, wet=.5, lights=True):
             _point("bulbs", col, (x, y, z), 2500, -1.5, 2.6, .9)
     # the town: three depths of houses below and beyond
     walls = [_facade(f"pic.town.{i}", c, l, k, 2.2, 3.2, 3.6) for i, (c, l, k) in enumerate((("#4a4450", .42, .25), ("#39424e", .36, .35), ("#5a4a42", .46, .15), ("#2c323c", .5, .45)))]
-    for i in range(330):
+    for i in range(450):
         r = rnd.random()
         yy = 26 + 420 * r ** 1.5
         x = rnd.uniform(-1, 1) * (45 + yy * .95)
         tall = rnd.random() < .16
         h = rnd.uniform(12, 26) + (rnd.uniform(18, 95) * min(1, yy / 170) if tall else 0) + yy * .035
+        yy = -yy if i > 329 else yy
         o = _obj("town", _box("town", (rnd.uniform(9, 20), rnd.uniform(9, 18), h), rnd.choice(walls), 0), col, (x, yy, -26), (0, 0, rnd.choice((0, 0, .12, -.1, PI / 2))))
         o.data.transform(Matrix.Translation((0, 0, h / 2)))
         if tall and h > 60:
@@ -3291,7 +3359,7 @@ def _set_roof(col, rnd, seed, wet=.5, lights=True):
             b.tube([(0, 0, h), (0, 0, h + 9)], [.25, .05], 5)
             _obj("mast", b.mesh("mast", [metal]), col, (x, yy, -26))
             _obj("beacon", _box("beacon", (.9, .9, .9), material("glow", "#ff3a2a", "pic.beacon", glow=9.0)), col, (x, yy, -26 + h + 9))
-    _obj("streets", _box("streets", (1400, 900, .5), _ground("pic.street.glow", "#1a1512", "#3a2a1c", None, .05), 0), col, (0, 430, -26.3))
+    _obj("streets", _box("streets", (1400, 1400, .5), _ground("pic.street.glow", "#1a1512", "#3a2a1c", None, .05), 0), col, (0, 0, -26.3))
     return (.0036, 12, 60)
 
 
@@ -3341,16 +3409,43 @@ def _bed(col, x0, y1, wood, rnd, long=1.95, wide=.98):
     t.thickness, t.offset = .022, 1
 
 
-def _set_room(col, rnd, seed, window="back", lamp=True, wall="#7d8f86", size=(5.4, 4.6, 2.7)):
-    W, D, H = size
-    y0, y1 = -D / 2 - .4, D / 2
-    pl = material("stone", wall, "pic.plaster", bump=.12, vary=.12, rough=.9)
-    wood, dark = material("wood", "#8a5a38", "pic.boards", size=1.4), material("wood", "#4a2f22", "pic.furniture", size=1.2)
-    white = material("matte", "#e6dfd0", "pic.paint")
-    for i in range(int(W / .17)):                  # boards, each a little off
-        x = -W / 2 + .085 + i * .17
-        o = _obj("board", _box("board", (.166, D + .5, .03), wood, .004, 1), col, (x, 0, -.015 - rnd.random() * .002))
-        o.data.transform(Matrix.Translation((0, 0, 0)))
+def _wild(o, n, c):
+    """A wild wall, as in a studio: it is gone while the camera stands behind it. n: where it looks, c: its place along n."""
+    name = "pic.wild " + " ".join(f"{q:g}" for q in (*n, c))
+    t = bpy.data.node_groups.get(name)
+    if not t:
+        t = bpy.data.node_groups.new(name, "GeometryNodeTree")
+        t.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+        t.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+        t.is_modifier = True
+        g = _G(t)
+        cam = g("GeometryNodeObjectInfo", Object=g("GeometryNodeInputActiveCamera")).outputs["Location"]
+        here = g.m("GREATER_THAN", g.v("DOT_PRODUCT", cam, n, out=1), c)
+        g("NodeGroupOutput", Geometry=g("GeometryNodeSwitch", {"input_type": "GEOMETRY"}, Switch=here, **{"True": g("NodeGroupInput").outputs[0]}).outputs[0])
+        g.tidy()
+    o.modifiers.new("wild", "NODES").node_group = t
+
+
+def _wilds(col, x1, y0, y1, H):
+    """Walls, and all that stands or hangs at them, let the camera look in from behind. The front wall throws no shadow: the lamps of light() may stand beyond."""
+    bpy.context.view_layer.update()
+    for o in [o for o in col.objects if o.type == "MESH"]:
+        b = np.array([o.matrix_world @ Vector(c) for c in o.bound_box])
+        lo, hi = b.min(0), b.max(0)
+        m = (lo + hi) / 2
+        if hi[2] < .1:                               # floor and rug
+            continue
+        d, n, c = min((abs(x1 - m[0]), (-1, 0, 0), -lo[0]), (abs(m[0] + x1), (1, 0, 0), hi[0]), (abs(y1 - m[1]), (0, -1, 0), -lo[1]), (abs(m[1] - y0), (0, 1, 0), hi[1]))
+        if lo[2] > H - .05:
+            d, n, c = 0, (0, 0, -1), -H
+        if d < .75:
+            _wild(o, n, math.floor(c * 4) / 4)
+            o.visible_shadow = n != (0, 1, 0)
+
+
+def _shell(col, W, D, H, window, pl, white, dark, hole=0.0, curtains=True):
+    """Four walls and a ceiling, with a window at the back or on the left. _wilds() opens them for the camera."""
+    y0, y1 = -D / 2 - .25, D / 2
     ww, wh, wz = 1.25, 1.35, 1.55
     def wall_(L, hole, M):
         """A wall in its own plane, x along, z up, with a hole at x = hole."""
@@ -3365,25 +3460,45 @@ def _set_room(col, rnd, seed, window="back", lamp=True, wall="#7d8f86", size=(5.
             for sx, sz, px, pz in ((ww + .16, .08, hole, wz - wh / 2), (ww + .16, .08, hole, wz + wh / 2), (.08, wh + .16, hole - ww / 2, wz), (.08, wh + .16, hole + ww / 2, wz), (.035, wh, hole, wz), (ww, .035, hole, wz + .12)):
                 out.append((_box("window frame", (sx, .10, sz), white, .012), (px, .03, pz)))
             out.append((_box("sill", (ww + .3, .26, .045), white, .012), (hole, -.08, wz - wh / 2 - .03)))
-            cl = _leafy("pic.curtain", "#d8c9a8", "#e8dcc0", None, .5)
-            for s in (-1, 1):                       # curtains with folds
+            cl = material("curtain", "#d8c9a8", "pic.curtain")
+            for s in (-1, 1) if curtains else ():   # curtains with folds
                 xs = np.linspace(0, .42, 40)
                 v = [(hole + s * (ww / 2 + .16 - x * (.75 + .25 * (z / 1.7) ** 2)), -.10 + .028 * math.sin(x * 75 + z * .8) - .01, wz + wh / 2 + .16 - 1.75 * (1 - z / 1.75)) for z in np.linspace(0, 1.75, 14) for x in xs]
                 f = [(j * 40 + i, j * 40 + i + 1, (j + 1) * 40 + i + 1, (j + 1) * 40 + i) for j in range(13) for i in range(39)]
                 out.append((_mesh("curtain", v, f, cl), (0, 0, 0)))
             b = _Buf()
-            b.tube([(hole - ww / 2 - .32, -.10, wz + wh / 2 + .17), (hole + ww / 2 + .32, -.10, wz + wh / 2 + .17)], [.014, .014], 10)
-            out.append((b.mesh("rod", [dark]), (0, 0, 0)))
+            curtains and b.tube([(hole - ww / 2 - .32, -.10, wz + wh / 2 + .17), (hole + ww / 2 + .32, -.10, wz + wh / 2 + .17)], [.014, .014], 10)
+            curtains and out.append((b.mesh("rod", [dark]), (0, 0, 0)))
         out.append((_box("skirting", (L, .03, .12), white, .008), (0, -.015, .06)))
         for me, at in out:
             o = _obj(me.name, me, col)
             o.matrix_world = M @ Matrix.Translation(at)
     if window not in {"back", "left", None}:
         raise ValueError(f"window {window!r}? One of back, left, None")
-    wall_(W, -.95 if window == "back" else None, Matrix.Translation((0, y1, 0)))
+    wall_(W, hole if window == "back" else None, Matrix.Translation((0, y1, 0)))
+    wall_(W, None, Matrix.Translation((0, y0, 0)) @ Matrix.Rotation(PI, 4, "Z"))
     wall_(D + .5, .3 if window == "left" else None, Matrix.Translation((-W / 2, 0, 0)) @ Matrix.Rotation(PI / 2, 4, "Z"))
     wall_(D + .5, None, Matrix.Translation((W / 2, 0, 0)) @ Matrix.Rotation(-PI / 2, 4, "Z"))
     _obj("ceiling", _box("ceiling", (W + .3, D + .8, .1), white), col, (0, 0, H + .05))
+    if window:                                       # what comes in at the window. sky() gives it color and strength
+        L = bpy.data.lights.new("window light", "AREA")
+        L.shape, L.size, L.size_y, L.energy = "RECTANGLE", ww, wh, PI ** 2 * 1.9 ** 2
+        at, into = ((hole, y1 - .02, wz), Vector((0, -1, -.18))) if window == "back" else ((-W / 2 + .02, .3, wz), Vector((1, 0, -.18)))
+        o = _obj("window light", L, col, at, into.to_track_quat("-Z", "Y").to_euler())
+        o.visible_camera = o.visible_glossy = False
+        _S()["pic_window"] = [*at, *into, ww, wh]
+
+
+def _set_room(col, rnd, seed, window="back", lamp=True, wall="#7d8f86", size=(5.4, 4.6, 2.7), table=False):
+    W, D, H = size
+    y0, y1 = -D / 2 - .25, D / 2
+    pl = material("stone", wall, "pic.plaster", bump=.12, vary=.12, rough=.9)
+    wood, dark = material("wood", "#8a5a38", "pic.boards", size=1.4), material("wood", "#4a2f22", "pic.furniture", size=1.2)
+    white = material("matte", "#e6dfd0", "pic.paint")
+    for i in range(int(W / .17)):                  # boards, each a little off
+        x = -W / 2 + .085 + i * .17
+        _obj("board", _box("board", (.166, D + .5, .03), wood, .004, 1), col, (x, 0, -.015 - rnd.random() * .002))
+    _shell(col, W, D, H, window, pl, white, dark, -.95)
     rug = _lathe("rug", [(.01, .012), (1.0, .013), (1.12, .012), (1.15, .0)], None, 72, .015, seed)
     rm = material("felt", "#9c4a3a", "pic.rug", size=2.5)
     g = _G(rm.node_tree)
@@ -3413,10 +3528,8 @@ def _set_room(col, rnd, seed, window="back", lamp=True, wall="#7d8f86", size=(5.
         br = material("metal", "#b88a4a", "pic.brass", rough=.3)
         lx, ly = dx + .52, dy + .10
         _obj("lamp foot", _lathe("lamp foot", [(.001, 0), (.085, 0), (.08, .018), (.02, .03), (.011, .05), (.011, .33)], br, 28, cap=False), col, (lx, ly, .765))
-        sh = _leafy("pic.shade", "#e8c48a", "#e8c48a", None, .8)
-        _obj("lamp shade", _lathe("lamp shade", [(.075, .52), (.15, .32)], sh, 36, cap=False), col, (lx, ly, .765))
-        _obj("bulb", _lathe("bulb", [(max(1e-4, .03 * math.sin(PI * i / 8)), .03 * -math.cos(PI * i / 8) + .40) for i in range(9)], material("glow", "#ffcf8a", "pic.lampbulb", glow=18.0), 16, cap=False), col, (lx, ly, .765))
-        _point("desk lamp", col, (lx, ly, .765 + .40), 2550, -.2, 1.5, .035)
+        o = _obj("lamp shade", _lathe("lamp shade", [(.075, .52), (.15, .32)], _shade(), 36, cap=False), col, (lx, ly, .765))
+        _apart(_point("desk lamp", col, (lx, ly, .765 + .40), 2550, -.2, 1.5, .035), o)
     _obj("seat", _lathe("seat", [(.001, .43), (.18, .43), (.19, .45), (.18, .475), (.001, .48)], dark, 28, cap=False), col, (dx - .1, dy - .62, 0))
     for i in range(4):
         q = i * PI / 2 + .6
@@ -3443,13 +3556,6 @@ def _set_room(col, rnd, seed, window="back", lamp=True, wall="#7d8f86", size=(5.
         _obj("picture frame", _box("picture frame", (w, .025, h), dark, .008), col, (x + .35, y1 - .013, z))
         pm = _ground(f"pic.painting.{c}", c, "#e8dcc0", "#2f3a4a", 3.5, 0)
         _obj("painting", _box("painting", (w - .06, .01, h - .06), pm), col, (x + .35, y1 - .028, z))
-    if window:                                       # what comes in at the window. sky() gives it color and strength
-        L = bpy.data.lights.new("window light", "AREA")
-        L.shape, L.size, L.size_y, L.energy = "RECTANGLE", ww, wh, PI ** 2 * 1.9 ** 2
-        at, into = ((-.95, y1 - .02, wz), Vector((0, -1, -.18))) if window == "back" else ((-W / 2 + .02, .3, wz), Vector((1, 0, -.18)))
-        o = _obj("window light", L, col, at, into.to_track_quat("-Z", "Y").to_euler())
-        o.visible_camera = o.visible_glossy = False
-        _S()["pic_window"] = [*at, *into, ww, wh]
     _bed(col, -W / 2 + .08, y1 - .04, dark, rnd)
     if window != "back":                             # flags over the bed
         buf, n = _Buf(), 11
@@ -3459,13 +3565,259 @@ def _set_room(col, rnd, seed, window="back", lamp=True, wall="#7d8f86", size=(5.
             p = line_[round((i + .5) * 30 / n)]
             buf.add([p + Vector((-.085, 0, 0)), p + Vector((.085, 0, 0)), p + Vector((rnd.uniform(-.01, .01), -.03, -.19))], [(0, 2, 1)], 1 + i % 4)
         _obj("flags", buf.mesh("flags", [white] + [_leafy("pic.flag." + c, c, c, None, .35) for c in ("#c9533a", "#e0b04a", "#5a8a8a", "#e8dcc4")]), col)
+    # the side behind the camera, for the reverse shot: a door, a cupboard, a coat on its hook
+    paint = material("wood", "#5b6f72", "pic.door", size=2, vary=.5)
+    for x, z, w, h, t in ((.55, 1.02, .86, 2.04, .05), (.55, 1.48, .60, .80, .075), (.55, .50, .60, .62, .075)):
+        _obj("door", _box("door", (w, t, h), paint, .012), col, (x, y0 + t / 2, z))
+    for x, z, w, h in ((.07, 1.05, .09, 2.12), (1.03, 1.05, .09, 2.12), (.55, 2.10, 1.05, .10)):
+        _obj("door frame", _box("door frame", (w, .09, h), white, .01), col, (x, y0 + .045, z))
+    _obj("knob", _lathe("knob", [(.001, 0), (.012, 0), (.012, .05), (.030, .065), (.030, .085), (.001, .095)], material("metal", "#b88a4a", "pic.brass", rough=.3), 20, cap=False), col, (.89, y0 + .05, 1.0), (-PI / 2, 0, 0))
+    _obj("cupboard", _box("cupboard", (1.25, .50, 1.86), dark, .015), col, (-1.55, y0 + .26, .95))
+    for s in (-1, 1):
+        _obj("cupboard door", _box("cupboard door", (.58, .03, 1.68), dark, .02), col, (-1.55 + s * .30, y0 + .52, .97))
+        _obj("cupboard knob", _box("cupboard knob", (.03, .05, .03), white, .012), col, (-1.55 + s * .05, y0 + .55, 1.0))
+    for x, y, z, w, d, h, c in ((-1.8, .24, 1.96, .62, .36, .16, "#a85a42"), (-1.35, .26, 1.94, .40, .32, .12, "#c9a24a")):
+        _obj("suitcase", _box("suitcase", (w, d, h), material("leather", c, None, size=.8), .03, 3), col, (x, y0 + y, z))
+    _obj("rail", _box("rail", (.9, .03, .09), dark, .01), col, (1.95, y0 + .015, 1.62))
+    b = _Buf()                                       # it hangs in folds from one point
+    n, rows = 40, 16
+    v = []
+    for j in range(rows):
+        t = j / (rows - 1)
+        for k in range(n):
+            a = 2 * PI * k / n
+            r = (.05 + .17 * t ** .55) * (1 + (.05 + .13 * t) * math.sin(7 * a + 2 * t))
+            v.append((r * math.cos(a), .10 + r * math.sin(a) * .48, -.98 * t))
+    b.add(v, [(j * n + k, (j + 1) * n + k, (j + 1) * n + (k + 1) % n, j * n + (k + 1) % n) for j in range(rows - 1) for k in range(n)], 0)
+    _obj("coat", b.mesh("coat", [material("felt", "#8a3a2c", "pic.coat", size=1.5)]), col, (1.75, y0 + .02, 1.60))
+    if table:                                        # for two who talk: sit them down on "chair left" and "chair right"
+        _table(col, rnd, dark, white)
     ball = material("leather", "#c8452f", "pic.ball", rough=.45, bump=.5)
     _obj("ball", _lathe("ball", [(max(1e-4, .11 * math.sin(PI * i / 16)), -.11 * math.cos(PI * i / 16)) for i in range(17)], ball, 28, cap=False), col, (1.62, .15, .11))
     for i, (x, y, z, a, c) in enumerate(((1.25, -.25, .045, .3, "#d8a83a"), (1.37, -.16, .045, .9, "#4a7a8a"), (1.30, -.21, .135, 1.5, "#b8583a"))):
         _obj("block", _box("block", (.09, .09, .09), material("wood", c, None, size=.6), .008), col, (x, y, z), (0, 0, a))
     pot = _obj("pot", _lathe("pot", [(.001, 0), (.11, 0), (.15, .24), (.165, .25), (.165, .29), (.14, .29), (.001, .27)], material("clay", "#a85a38", "pic.terracotta"), 32, cap=False), col, (.12, y1 - .30, 0))
     _obj("plant", _tuft("fern", seed, _leafy("pic.houseplant", "#3f6a34", "#7a9a4a", .6), .52), col, (.12, y1 - .30, .26))
+    _wilds(col, W / 2, y0, y1, H)
     return (.02, 2.5, 50)
+
+
+def _shade(color="#f0b765"):
+    """A lamp shade: the bulb shines through its middle, less at the rims."""
+    m = bpy.data.materials.get("pic.shade") or bpy.data.materials.new("pic.shade")
+    g = _G(m.node_tree, True)
+    z = g("ShaderNodeSeparateXYZ", Vector=g("ShaderNodeTexCoord").outputs["Generated"]).outputs[2]
+    e = g("ShaderNodeValue")
+    e.name = e.label = "lamp"
+    e.outputs[0].default_value = 1.0
+    f = g.m("MULTIPLY", g.m("MULTIPLY", g.range(z, 0.0, .45, .55, 1.0), g.range(z, 1.0, .5, .45, 1.0)), 2.6)
+    g("ShaderNodeOutputMaterial", Surface=g("ShaderNodeBsdfPrincipled", Base_Color=_rgb("#d9c6a0"), Roughness=.9, Emission_Color=g.mix(g.range(z, .1, .9), _rgb(color), _rgb("#ffd9a0")), Emission_Strength=g.m("MULTIPLY", f, e)))
+    m["pic_color"] = list(_rgb("#e8c48a"))
+    g.tidy()
+    return m
+
+
+def _apart(lamp, *things):
+    """The lamp shines on everything but these, which stand so near that they would burn out."""
+    c = bpy.data.collections.new("pic.apart")
+    for o in things:
+        c.objects.link(o)
+    for q in c.collection_objects:
+        q.light_linking.link_state = "EXCLUDE"
+    lamp.light_linking.receiver_collection = c
+
+
+def _hanging(col, at, H, metal, r=.20, stops=.3):
+    """A lamp on a cord, open below."""
+    x, y, z = at
+    _obj("cord", _box("cord", (.008, .008, H - z - .16), metal), col, (x, y, (H + z + .16) / 2))
+    o = _obj("hanging lamp", _lathe("hanging lamp", [(.025, .17), (.03, .11), (r * .55, .07), (r, -.03), (r * .97, -.03), (r * .5, .055), (.02, .09)], metal, 40, cap=False), col, at)
+    b = _obj("bulb", _lathe("bulb", [(max(1e-4, .032 * math.sin(PI * i / 8)), -.032 * math.cos(PI * i / 8)) for i in range(9)], _shade(), 16, cap=False), col, (x, y, z + .01))
+    _apart(_point("lamp light", col, (x, y, z - .02), 2650, stops, 1.0, .04), b)
+    return o
+
+
+def _table(col, rnd, wood, white):
+    """A round table for two, laid, under a lamp: chairs at x = -.80 and .80, seat .45 high, the top .74."""
+    b = _Buf()
+    _obj("table", _lathe("table", [(.001, 0), (.24, 0), (.22, .03), (.05, .07), (.04, .35), (.055, .66), (.12, .70), (.44, .705), (.46, .72), (.455, .74), (.001, .742)], wood, 56, cap=False), col)
+    for s, n in ((-1, "chair left"), (1, "chair right")):
+        b = _Buf()
+        for x, y in ((-.17, -.17), (-.17, .17), (.17, -.17), (.17, .17)):
+            top = .92 if x < 0 else .43
+            b.tube([(x * 1.12, y * 1.10, 0), (x, y, .43), (x - .05 * (x < 0), y, top)], [.017, .018, .015], 10)
+        for z in (.62, .74, .86):
+            b.tube([(-.205 - .03 * (z - .6), -.17, z), (-.225 - .03 * (z - .6), 0, z), (-.205 - .03 * (z - .6), .17, z)], [.014, .017, .014], 8)
+        me = _box("seat", (.42, .42, .035), wood, .014, 3)
+        b.add([v.co + Vector((0, 0, .4325)) for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+        bpy.data.meshes.remove(me)
+        _obj(n, b.mesh(n, [wood]), col, (s * .80, 0, 0), (0, 0, 0 if s < 0 else PI))
+    cup = [(.001, 0), (.030, 0), (.040, .015), (.042, .085), (.038, .085), (.034, .012), (.001, .010)]
+    for x, y, c in ((-.26, -.10, "#c8553d"), (.27, .06, "#3f7a86")):
+        m = material("ceramic", c, None)
+        _obj("mug", _lathe("mug", cup, m, 28, cap=False), col, (x, y, .742))
+        b = _Buf()
+        b.tube([(.040 + .028 * math.sin(PI * i / 8), 0, .070 - .050 * i / 8) for i in range(9)], [.006] * 9, 8)
+        _obj("handle", b.mesh("handle", [m]), col, (x, y, .742), (0, 0, rnd.uniform(-1, 1)))
+    _obj("plate", _lathe("plate", [(.001, .004), (.07, .004), (.12, .020), (.122, .017), (.07, 0), (.001, 0)], material("ceramic", "#e8e0cf", "pic.plate"), 40, cap=False), col, (.02, .12, .742))
+    bis = material("clay", "#b9793c", "pic.biscuit", size=.4)
+    for i in range(5):
+        a = i * 1.3
+        _obj("biscuit", _lathe("biscuit", [(.001, 0), (.030, 0), (.034, .005), (.030, .011), (.001, .012)], bis, 18, .03, i, cap=False), col, (.02 + .045 * math.cos(a) * (i > 0), .12 + .045 * math.sin(a) * (i > 0), .748 + .012 * (i == 0)), (.10 * (i > 0), .08, a))
+    _hanging(col, (0, 0, 1.78), 2.7, material("metal", "#2f4a45", "pic.lamp.green", rough=.35), stops=-.9)
+
+
+def _gear(r=.10, n=12, t=.03, mat=None):
+    v, f = [], []
+    k = n * 4
+    for z in (-t / 2, t / 2):
+        for i in range(k):
+            a = 2 * PI * (i + .5) / k
+            v.append((r * (1 if i % 4 in (1, 2) else .82) * math.cos(a), r * (1 if i % 4 in (1, 2) else .82) * math.sin(a), z))
+        v += [(r * .28 * math.cos(2 * PI * (i + .5) / k), r * .28 * math.sin(2 * PI * (i + .5) / k), z) for i in range(k)]
+    for i in range(k):
+        j = (i + 1) % k
+        f += [(i, j, 2 * k + j, 2 * k + i), (k + j, k + i, 3 * k + i, 3 * k + j), (2 * k + i, 2 * k + j, 3 * k + j, 3 * k + i), (j, i, k + i, k + j)]
+    return _mesh("gear", v, f, mat, False)
+
+
+def _tool(kind, b):
+    """The outline of a tool, hanging from (0, 0): dull steel is material 0, the handle 1."""
+    def bar(x, z, w, h, m, t=.018):
+        b.add([(x + i * w / 2, -.02 + j * t / 2, z + k * h / 2) for k in (-1, 1) for j in (-1, 1) for i in (-1, 1)], [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)], m)
+    if kind == "hammer":
+        bar(0, -.03, .13, .035, 0, .035)
+        b.tube([(0, -.02, -.04), (0, -.02, -.30)], [.010, .014], 8, 1)
+    if kind == "saw":
+        b.add([(-.02, -.02, 0), (.03, -.02, 0), (.05, -.02, -.42), (-.07, -.02, -.42)], [(0, 1, 2, 3)], 0)
+        b.tube([(-.05, -.02, .0), (-.06, -.02, .10), (.05, -.02, .11), (.05, -.02, .01), (-.05, -.02, .0)], [.014] * 5, 8, 1)
+    if kind == "wrench":
+        bar(0, -.13, .022, .20, 0, .010)
+        for z, r in ((-.02, .028), (-.245, .022)):
+            b.tube([(r * math.cos(a), -.02, z + r * math.sin(a)) for a in np.linspace(-1.0, 4.1, 14) + (0 if z > -.1 else PI)], [.009] * 14, 6, 0)
+    if kind == "driver":
+        b.tube([(0, -.02, 0), (0, -.02, -.02), (0, -.02, -.085), (0, -.02, -.09)], [.008, .016, .014, .005], 8, 1)
+        b.tube([(0, -.02, -.09), (0, -.02, -.20)], [.004, .004], 6, 0)
+    if kind == "pliers":
+        for s in (-1, 1):
+            b.tube([(s * .008, -.02, .0), (s * .014, -.02, -.05), (-s * .004, -.02, -.075)], [.005, .012, .010], 6, 0)
+            b.tube([(-s * .004, -.02, -.075), (s * .030, -.02, -.12), (s * .024, -.02, -.20)], [.010, .009, .009], 6, 1)
+
+
+def _set_workshop(col, rnd, seed, window="left", lamp=True, wall="#5f6f6c"):
+    """Where things are built and mended: a bench along the back wall (top at .86), tools on their board, shelves with parts."""
+    W, D, H = 6.0, 5.0, 2.9
+    y0, y1 = -D / 2 - .25, D / 2
+    pl = material("stone", wall, "pic.shopwall", bump=.35, vary=.45, rough=.9)
+    wood, dark = material("wood", "#a87a4a", "pic.bench", size=1.6), material("wood", "#5a4030", "pic.furniture", size=1.2)
+    frame, iron = material("matte", "#39423f", "pic.shopframe"), material("metal", "#5a6064", "pic.steel", rough=.42)
+    brass, red = material("metal", "#b88a4a", "pic.brass", rough=.3), material("leather", "#b5412c", "pic.handle", size=.4, bump=.3)
+    _obj("floor", _box("floor", (W, D + .5, .06), material("stone", "#6d675f", "pic.concrete", size=3, bump=.18, vary=.6, rough=.62), 0), col, (0, 0, -.03))
+    _shell(col, W, D, H, window, pl, frame, dark, -1.4, False)
+    put = lambda n, me, at, rot=(0, 0, 0): _obj(n, me, col, at, rot)
+    bx, by, top = .35, y1 - .40, .86                  # the bench
+    put("bench", _box("bench", (3.0, .74, .075), wood, .012), (bx, by, top - .0375))
+    for x in (-1.38, 0, 1.38):
+        for y in (-.29, .29):
+            put("bench leg", _box("bench leg", (.09, .09, top - .075), dark, .008), (bx + x, by + y, (top - .075) / 2))
+    put("low board", _box("low board", (2.8, .60, .03), dark, .004), (bx, by, .22))
+    for i in range(7):
+        w, h = rnd.uniform(.24, .40), rnd.uniform(.16, .34)
+        put("crate", _box("crate", (w, .42, h), material("wood" if i % 3 else "metal", rnd.choice(["#8a6a44", "#6b7f7a", "#a85a32", "#4a5a66"]), None, size=.35), .012), (bx - 1.15 + i * .40, by - .02, .235 + h / 2), (0, 0, rnd.uniform(-.08, .08)))
+    put("vise", _box("vise", (.13, .16, .10), iron, .012), (bx - 1.22, by - .30, top + .05))
+    for x in (-.05, .06):
+        put("jaw", _box("jaw", (.035, .20, .11), iron, .008), (bx - 1.22 + x, by - .33, top + .13))
+    b = _Buf()
+    b.tube([(.05, 0, 0), (.24, 0, 0)], [.014, .014], 10)
+    b.tube([(.22, -.09, .05), (.22, .09, -.05)], [.007, .007], 8)
+    put("screw", b.mesh("screw", [iron]), (bx - 1.22, by - .33, top + .10))
+    for i, (x, y, r, n, m) in enumerate(((-.75, -.10, .12, 14, brass), (-.62, .05, .08, 10, iron), (.95, -.18, .10, 12, iron), (1.05, .02, .15, 18, brass))):
+        put("gear", _gear(r, n, .028, m), (bx + x, by + y, top + .016 + .028 * (i == 1)), (0, 0, rnd.random()))
+    put("gear", _gear(.17, 20, .035, brass), (bx + .55, by + .26, top + .17), (PI / 2 - .12, 0, 0))
+    glass = material("glass", "#dfeee8", "pic.jar")
+    for i in range(4):                               # jars with screws
+        x, y = bx + .05 + i * .125, by + .20 - .03 * (i % 2)
+        put("jar", _lathe("jar", [(.001, 0), (.045, 0), (.047, .01), (.047, .10), (.036, .115), (.036, .125)], glass, 24, cap=False), (x, y, top + .001))
+        put("lid", _lathe("lid", [(.040, .118), (.040, .138), (.001, .140)], brass if i % 2 else iron, 24, cap=False), (x, y, top))
+        put("screws", _lathe("screws", [(.001, .003), (.042, .003), (.042, .03 + .02 * (i % 3)), (.001, .04 + .02 * (i % 3))], material("stone", ["#8a7a5a", "#6a6e72", "#a87a3a", "#5a4a42"][i], None, size=.12), 16, .08, i, cap=False), (x, y, top + .001))
+    put("oil can", _lathe("oil can", [(.001, 0), (.055, 0), (.058, .02), (.055, .09), (.012, .15), (.008, .22), (.003, .26)], red, 28, cap=False), (bx + .72, by - .16, top))
+    put("motor", _lathe("motor", [(.001, -.10), (.06, -.10), (.07, -.08), (.07, .08), (.06, .10), (.015, .10), (.013, .17), (.001, .17)], iron, 28, cap=False), (bx - .28, by - .12, top + .07), (0, PI / 2, .5))
+    spring = _Buf()
+    spring.tube([(.022 * math.cos(i * .7), .022 * math.sin(i * .7), i * .0016) for i in range(80)], [.003] * 80, 5)
+    put("spring", spring.mesh("spring", [iron]), (bx + .30, by - .22, top + .025), (0, PI / 2, .9))
+    put("tool board", _box("tool board", (2.3, .03, .92), material("matte", "#2f4440", "pic.toolboard"), .006), (bx + .05, y1 - .016, 1.62))
+    x = bx - .98
+    for i, k in enumerate(("hammer", "saw", "wrench", "wrench", "wrench", "driver", "driver", "driver", "driver", "pliers", "pliers", "hammer")):
+        b = _Buf()
+        _tool(k, b)
+        z = {"wrench": 1.25 - .13 * (i - 2), "driver": .95 + .12 * (i % 3)}.get(k, 1.15)
+        o = put("tool", b.mesh("tool", [iron, red if i % 3 else wood]), (x, y1 - .04, 1.98 - .05 * (i % 2)), (0, rnd.uniform(-.05, .05), 0))
+        o.scale = (z,) * 3
+        x += .22 if k in {"hammer", "saw"} else .155
+    sx = W / 2 - .19                                  # shelves with parts
+    for z in (.10, .62, 1.14, 1.66, 2.14):
+        put("shelf", _box("shelf", (.36, 2.3, .035), dark, .005), (sx, .85, z))
+    for y in (-.30, 2.0):
+        put("shelf post", _box("shelf post", (.36, .05, 2.30), dark, .006), (sx, y, 1.15))
+    for z in (.118, .638, 1.158, 1.678):
+        y = -.23
+        while y < 1.75:
+            w = rnd.uniform(.15, .34)
+            k = rnd.random()
+            if k < .45:
+                h = rnd.uniform(.16, .34)
+                put("box", _box("box", (.28, w, h), material("paper" if k < .28 else "metal", rnd.choice(["#b08a5a", "#c49a62", "#7a8f8a", "#c0603a", "#4f6274"]), None), .008), (sx, y + w / 2, z + h / 2), (0, 0, rnd.uniform(-.06, .06)))
+            elif k < .62:                             # a head that waits for its body
+                h = w * .78
+                put("old head", _box("old head", (w * .8, w, h), material("metal", rnd.choice(["#c9a24a", "#7fa39a", "#b8b2a4"]), None, rough=.5), w * .14, 4), (sx - .02, y + w / 2, z + h / 2))
+                for q in (-.22, .22):
+                    put("socket", _lathe("socket", [(w * .13, 0), (w * .13, .012), (w * .09, .012), (w * .085, -.01), (.001, -.01)], iron, 20, cap=False), (sx - .02 - w * .4, y + w / 2 + q * w, z + h * .56), (0, -PI / 2, 0))
+            elif k < .82:
+                put("wheel", _lathe("wheel", [(w * .18, -.03), (w * .36, -.03), (w * .48, -.045), (w * .5, 0), (w * .48, .045), (w * .36, .03), (w * .18, .03)], material("leather", "#2a2a2c", "pic.rubber", size=.5), 36, cap=False), (sx, y + w / 2, z + w * .5), (0, PI / 2, 0))
+            else:
+                put("can", _lathe("can", [(.001, 0), (.075, 0), (.075, .19), (.068, .192), (.066, .18), (.001, .18)], material("metal", rnd.choice(["#a8483a", "#3f6a72", "#c8b48a"]), None), 28, cap=False), (sx, y + .09, z))
+                w = .18
+            y += w + rnd.uniform(.02, .10)
+    # on the floor and in the corners
+    put("stool", _lathe("stool", [(.001, .52), (.17, .52), (.18, .54), (.17, .565), (.001, .57)], wood, 32, cap=False), (-.35, by - .75, 0))
+    b = _Buf()
+    for i in range(3):
+        a = i * 2.094 + .4
+        b.tube([(.20 * math.cos(a), .20 * math.sin(a), 0), (.09 * math.cos(a), .09 * math.sin(a), .53)], [.013, .015], 8)
+    put("stool legs", b.mesh("stool legs", [iron]), (-.35, by - .75, 0))
+    put("barrel", _lathe("barrel", [(.001, 0), (.27, 0), (.28, .02), (.275, .28), (.295, .30), (.275, .32), (.275, .58), (.295, .60), (.275, .62), (.28, .86), (.26, .88), (.001, .86)], material("metal", "#3f6f78", "pic.barrel", second="#8a4a2a"), 44, cap=False), (-W / 2 + .42, y1 - .45, 0))
+    for i in range(4):
+        b = _Buf()
+        b.tube([(0, 0, 0), (rnd.uniform(-.1, .1), .02, 1.9 + .1 * i)], [.02 + .006 * (i % 2)] * 2, 12)
+        put("pipe", b.mesh("pipe", [iron if i % 2 else brass]), (-W / 2 + .86 + i * .07, y1 - .16 - .04 * (i % 2), 0))
+    coil = _Buf()
+    coil.tube([((.16 + .012 * math.sin(i * .9)) * math.cos(i * .35), (.16 + .012 * math.sin(i * .9)) * math.sin(i * .35), .012 + i * .0009) for i in range(110)], [.010] * 110, 6)
+    put("cable", coil.mesh("cable", [material("leather", "#c4492f", "pic.cable", size=.3)]), (1.55, -.55, 0))
+    for x, y, r, n in ((1.35, .35, .11, 13), (-1.75, -.2, .16, 18)):
+        put("gear", _gear(r, n, .035, iron), (x, y, .018), (0, 0, rnd.random()))
+    # behind the camera: a wide door, plans, a fuse box, a cupboard for paint
+    for s in (-1, 1):
+        put("gate", _box("gate", (.98, .06, 2.25), dark, .012), (-.6 + s * .5, y0 + .03, 1.13))
+        for z in (.45, 1.13, 1.85):
+            put("gate bar", _box("gate bar", (.90, .035, .13), dark, .008), (-.6 + s * .5, y0 + .075, z))
+        put("gate handle", _box("gate handle", (.03, .05, .26), iron, .01), (-.6 + s * .09, y0 + .10, 1.10))
+    chalk = material("matte", "#d5e4ec", "pic.chalk")
+    for x, z, w, h in ((1.05, 1.62, .62, .44), (1.62, 1.50, .36, .50)):
+        put("plan", _box("plan", (w, .006, h), material("matte", "#24527c", "pic.plan")), (x, y0 + .006, z))
+        b = _Buf()
+        for r in (.13, .055):
+            b.tube([(-.07 + r * math.cos(a), 0, r * math.sin(a)) for a in np.linspace(0, 2 * PI, 33)], [.0022] * 33, 4)
+        for x1, z1, x2, z2 in ((-.24, 0, .12, 0), (-.07, -.17, -.07, .17), (.10, -.12, .16, -.12), (.10, .14, .16, .14), (.10, .09, .16, .09), (.10, .04, .14, .04)):
+            b.tube([(x1 * w / .62, 0, z1), (x2 * w / .62, 0, z2)], [.0018, .0018], 4)
+        put("drawing", b.mesh("drawing", [chalk]), (x, y0 + .011, z))
+    put("fuse box", _box("fuse box", (.34, .13, .46), material("metal", "#8f9a92", "pic.fuse", rough=.5), .015), (-1.55, y0 + .065, 1.62))
+    put("cupboard", _box("cupboard", (1.05, .42, 1.05), material("wood", "#4f6a62", "pic.paintbox", size=2), .012), (1.35, y0 + .22, .53))
+    for i in range(4):
+        put("paint", _lathe("paint", [(.001, 0), (.07, 0), (.07, .15), (.064, .152), (.062, .14), (.001, .14)], material("metal", ["#c8553d", "#e0b04a", "#3f7a86", "#d8cbb0"][i], None), 24, cap=False), (1.0 + i * .22, y0 + .20, 1.056))
+    if lamp:
+        _hanging(col, (.55, .95, 2.0), H, material("metal", "#3a5048", "pic.lamp.green", rough=.35), .24, -.4)
+    _wilds(col, W / 2, y0, y1, H)
+    return (.03, 2.5, 50)
 
 
 def _set_sea(col, rnd, seed, waves=.4, jetty=True):
@@ -3479,8 +3831,8 @@ def _set_sea(col, rnd, seed, waves=.4, jetty=True):
     _secs(sec.outputs[0])
     d = g("ShaderNodeCameraData").outputs["View Distance"]
     n = g.noise(g.v("ADD", g.v("MULTIPLY", p, (1.0, 2.2, 1)), g("ShaderNodeCombineXYZ", X=g.m("MULTIPLY", sec, .25), Y=g.m("MULTIPLY", sec, -.4), Z=0.0)), 1.1, 6, .62, dim="4D", w=g.m("MULTIPLY", sec, .35))
-    b = g("ShaderNodeBsdfPrincipled", Base_Color=_rgb("#06232c"), Roughness=g.range(d, 5, 300, .06, .30), IOR=1.33, Specular_IOR_Level=.6,
-          Normal=g("ShaderNodeBump", Strength=g.range(d, 4, 300, .55, .9), Distance=.6, Height=n))
+    b = g("ShaderNodeBsdfPrincipled", Base_Color=_rgb("#06232c"), Roughness=g.range(d, 3, 120, .07, .40), IOR=1.33, Specular_IOR_Level=.6,
+          Normal=g("ShaderNodeBump", Strength=g.range(d, 3, 90, .55, .30), Distance=.6, Height=n))
     g.put(b.inputs["Base Color"], g.mix(g.range(g("ShaderNodeSeparateXYZ", Vector=p).outputs[2], -.1, .5), _rgb("#062029"), _rgb("#1c6a68")))
     g("ShaderNodeOutputMaterial", Surface=b)
     m["pic_color"] = list(_rgb("#1b5360"))
@@ -3521,6 +3873,18 @@ def _set_sea(col, rnd, seed, waves=.4, jetty=True):
     return (.0011, 12, 160)
 
 
+def _bowl(col, mat, r, y, h=12):
+    """A wall in a half circle behind the camera, up to y at both ends. There only for a camera that has turned round."""
+    way = [(-r, y)] + [(-r * math.cos(a), -r * math.sin(a)) for a in np.linspace(0, PI, 25)] + [(r, y)]
+    side = [(1.0, 0), (.97, 0), (.985, .06), (1.0, .5), (1.0, h)]                 # it leaves the floor in a curve
+    v = [(x * k, p * (k if p < 0 else 1), z + .002) for k, z in side for x, p in way]
+    n = len(way)
+    o = _obj("behind", _mesh("behind", v, [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(1, 4) for i in range(n - 1)], mat), col)
+    o.visible_shadow = False
+    _wild(o, (0, 1, 0), 0)
+    return o
+
+
 def _set_stage(col, rnd, seed, color="#8f98a3", radius=2.2):
     """Floor and wall in one curve, no corner, no horizon. For portraits, tests, commercials."""
     y = [-12, 3.0] + [3.0 + radius * math.sin(a) for a in np.linspace(.1, PI / 2, 14)] + [3.0 + radius] * 2
@@ -3528,6 +3892,7 @@ def _set_stage(col, rnd, seed, color="#8f98a3", radius=2.2):
     v = [(x, a, b) for a, b in zip(y, z) for x in (-16, 16)]
     f = [(i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2) for i in range(len(y) - 1)]
     _obj("sweep", _mesh("sweep", v, f, material("matte", color, "pic.sweep")), col)
+    _bowl(col, material("matte", color, "pic.sweep"), 9, 5.2)
     return None
 
 
@@ -3579,6 +3944,31 @@ def _set_theatre(col, rnd, seed, colors=("#1f3352", "#3c5a78", "#7f8fa0", "#d99a
         x, z = rnd.uniform(-7.5, 7.5), rnd.uniform(1.8, 4.6)
         r = rnd.uniform(.02, .045)
         _plane_cut("star", [((r if q % 2 else r * .42) * math.sin(PI * q / 5), (r if q % 2 else r * .42) * math.cos(PI * q / 5)) for q in range(10)], material("paper", "#fff3d6", "pic.paper.moon", glow=.35), col, (x, 3.30, z), .008)
+    for x in (-3.4, 0, 3.4):                         # lamps in the flies: the sky of paper is the brightest thing
+        _point("sky light", col, (x, 2.3, 4.4), 3600, -.7, 2.2, .3)
+    # the other side: who sits there and looks
+    _obj("floor", _box("floor", (24, 9, .02), material("paper", "#2c1218", "pic.paper.stalls", glow=.3)), col, (0, -9.5, -.10))
+    _bowl(col, material("paper", "#5a2230", "pic.paper.hall", glow=1.1), 10, 3.3)
+    hall = []
+    lamps = material("glow", "#ffc56e", "pic.footlight", glow=7.0)
+    for i in range(17):
+        hall.append(_obj("footlight", _lathe("footlight", [(.035 * math.sin(PI * j / 6) + 1e-4, -.035 * math.cos(PI * j / 6)) for j in range(7)], lamps, 12, cap=False), col, ((i - 8) * .55, -4.9, .03)))
+    for k in range(4):
+        m = material("paper", ("#2c2438", "#3a2c42", "#4c3546", "#5c3c44")[k], None, glow=.35)
+        for i in range(-7, 8):
+            q, top = rnd.uniform(.8, 1.15), rnd.choice(("", "", "ears", "bun", "hat"))
+            half = [(.055, .27), (.15, .235), (.25, .17), (.29, .05), (.29, -.7)]
+            head = [(.125 * math.cos(a), .40 + .14 * math.sin(a)) for a in np.linspace(-1.1, PI + 1.1, 26)]
+            if top == "hat":
+                head = head[:9] + [(.19, .46), (.19, .485), (.10, .49), (.085, .66), (-.085, .66), (-.10, .49), (-.19, .485), (-.19, .46)] + head[17:]
+            pts = [(x * q, z * q) for x, z in [p for p in reversed(half)] + head + [(-x, z) for x, z in half]]
+            at = ((i + .5 * (k % 2)) * .74 + rnd.uniform(-.08, .08), -5.6 - .72 * k, .12 + .24 * k)
+            hall.append(_plane_cut("guest", pts, m, col, at, .014, (PI / 2, 0, -.10 * (i + .5 * (k % 2)) + rnd.uniform(-.1, .1))))
+            for s in {"ears": (-1, 1), "bun": (0,)}.get(top, ()):
+                hall.append(_plane_cut("guest", [((s * .11 + .055 * math.cos(a)) * q, (.53 + .055 * math.sin(a)) * q) for a in np.linspace(0, 2 * PI, 17)[:-1]], m, col, at, .014, (PI / 2, 0, 0)))
+    for o in hall:
+        o.visible_shadow = False
+        _wild(o, (0, 1, 0), 0)
     return None
 
 
@@ -3641,6 +4031,7 @@ def air(kind, much=1.0, at=(0, 0, 0), size=None, color=None, wind=1.0, seed=0):
             part = _lathe(kind, [(.02, -1), (.75, -.6), (1, 0), (.75, .6), (.02, 1)], m, 7)
     src = _coll("air." + kind + ".parts", _coll("pic.parts", clear=False))
     one = bpy.data.objects.new(kind + ".one", part)
+    one.visible_shadow = kind in {"leaves", "petals"}        # near flakes made stars on the coat
     one["pic_made"] = one["pic_keep"] = True
     src.objects.link(one)
     bpy.data.collections["pic.parts"].hide_render = bpy.data.collections["pic.parts"].hide_viewport = True
@@ -3711,13 +4102,13 @@ def _shafts(much, at, size, color):
     sec = g("ShaderNodeValue")
     sec.name = sec.label = "seconds"
     _secs(sec.outputs[0])
-    live = g.range(g("ShaderNodeTexNoise", {"noise_dimensions": "4D"}, Vector=g.v("SCALE", flat(geo.outputs["Position"]), scale=.9), W=g.m("MULTIPLY", sec.outputs[0], .10), Scale=1.0, Detail=2.0).outputs[0], .30, .70, .25, 1.0)
+    live = g.range(g("ShaderNodeTexNoise", {"noise_dimensions": "4D"}, Vector=g.v("ADD", g.v("SCALE", flat(geo.outputs["Position"]), scale=.9), g.v("SCALE", geo.outputs["Position"], scale=.22)), W=g.m("MULTIPLY", sec.outputs[0], .10), Scale=1.0, Detail=3.0).outputs[0], .36, .66, .06, 1.0)
     near = g.range(g("ShaderNodeCameraData").outputs["View Distance"], .4, 2.5)
-    k = g.m("MULTIPLY", g.m("MULTIPLY", g.m("MULTIPLY", g.m("POWER", f, 2.6), along), g.m("MULTIPLY", live, uv.outputs[0])), near)
+    k = g.m("MULTIPLY", g.m("MULTIPLY", g.m("MULTIPLY", g.m("POWER", f, 3.6), along), g.m("MULTIPLY", live, uv.outputs[0])), near)
     k = g.m("MULTIPLY", k, g.range(g.v("LENGTH", flat(geo.outputs["Incoming"]), out=1), .22, .6))       # not into the open end
     add = g("ShaderNodeAddShader")
     g.t.links.new(g("ShaderNodeBsdfTransparent").outputs[0], add.inputs[0])
-    g.t.links.new(g("ShaderNodeEmission", Color=_rgb(color), Strength=g.m("MULTIPLY", k, .62 * much)).outputs[0], add.inputs[1])
+    g.t.links.new(g("ShaderNodeEmission", Color=_rgb(color), Strength=g.m("MULTIPLY", k, .95 * much)).outputs[0], add.inputs[1])
     g("ShaderNodeOutputMaterial", Surface=add)
     m.surface_render_method = "BLENDED"
     m["pic_nohaze"] = m["pic_keep"] = True
@@ -3735,23 +4126,23 @@ def _shafts(much, at, size, color):
             if hit and h.z < at[2] + .55 * size[2]:
                 return False
         return True
-    win = _S().get("pic_window") if _S().get("pic_set") == "room" else None
+    win = _S().get("pic_window") if _S().get("pic_set") in {"room", "workshop"} else None
     if win:                                          # through the panes, down to the floor. Only when the sun looks in
         into = Vector(win[3:6])
         across = Vector((0, 0, 1)).cross(into).normalized()
         for i in range(34 if a.dot(into) < -.15 else 0):
             r = rnd.uniform(.05, .15)
             p = Vector(win[:3]) + across * rnd.uniform(-.5, .5) * (win[6] - .2) + Vector((0, 0, rnd.uniform(-.5, .5) * (win[7] - .2))) - Vector(at)
-            tubes.append((p - a * ((p.z + .1) / a.z), (p.z + .1) / a.z, r, rnd.uniform(.25, .7) * .42))
-    for grp in range(0 if win else 20):              # holes in the leaves come in groups
-        cx, cy = rnd.uniform(-.5, .5) * size[0], rnd.uniform(.05, .95) * size[1]
+            tubes.append((p - a * ((p.z + .1) / a.z), (p.z + .1) / a.z, r, rnd.uniform(.25, .7) * .26))
+    for grp in range(0 if win else 15):              # holes in the leaves come in groups: a few strong, most of them faint
+        cx, cy, st = rnd.uniform(-.5, .5) * size[0], rnd.uniform(.05, .95) * size[1], .3 + 1.1 * rnd.random() ** 2.5
         for _ in range(rnd.randint(2, 6)):
             r = rnd.uniform(.05, .20) * (3 if rnd.random() < .25 else 1)
             foot = Vector((cx + rnd.gauss(0, .9), cy + rnd.gauss(0, .9), -.3))
             if free(foot, r):
                 for _ in range(3):                       # one hole, several overlapping beams: soft inside, never a pipe
                     q = r * rnd.uniform(.6, 1.7)
-                    tubes.append((foot + (u * rnd.gauss(0, 1) + w * rnd.gauss(0, 1)) * r * .8, size[2] / a.z, q, rnd.uniform(.2, .8) / (1.6 + q * 2)))
+                    tubes.append((foot + (u * rnd.gauss(0, 1) + w * rnd.gauss(0, 1)) * r * .8, size[2] / a.z, q, st * rnd.uniform(.3, .8) / (1.6 + q * 2)))
     for foot, L, r, st in tubes:
         i = len(v)
         for j in range(20):

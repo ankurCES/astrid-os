@@ -1,0 +1,15 @@
+<!doctype html><meta name="film" content="seconds=5 fps=60 size=1920x1080 blur=6"><title>5 s, moving words and a small change one understands without sound: only HTML and CSS, renders fastest</title>
+<style>
+:root { --go: cubic-bezier(.16, 1, .3, 1) } body { height: 100vh; background: #f3efe6; color: #16181d; font: 600 148px/1 "Schibsted Grotesk"; letter-spacing: -.035em }
+.line { position: absolute; left: 50%; top: 47%; translate: -50% -50%; white-space: nowrap; display: flex; gap: .24em; align-items: center }
+.w { display: inline-block; animation: in .5s var(--go) both, out .3s cubic-bezier(.7, 0, .9, .4) both } @keyframes in { from { transform: translateY(.9em); opacity: 0; filter: blur(8px) } } @keyframes out { to { transform: translateY(-1.1em); opacity: 0 } }
+.a .w { animation-delay: calc(.1s + var(--i) * .07s), calc(2s + var(--i) * .03s) } .b .w { animation-delay: calc(2.25s + var(--i) * .06s), 99s }
+.slot { display: inline-block; height: .78em; width: 0; border-radius: .16em; overflow: hidden; vertical-align: -.06em; background: #0e1118; position: relative; animation: open .55s var(--go) 1.05s both, out .3s cubic-bezier(.7, 0, .9, .4) 2.06s both } @keyframes open { to { width: 1.5em } }
+.slot i { position: absolute; bottom: 0; width: 12%; border-radius: 4px 4px 0 0; background: #e3b341; animation: bar .5s var(--go) both; animation-delay: calc(1.25s + var(--i) * .05s); left: calc(6% + var(--i) * 15.2%) } @keyframes bar { from { height: 0 } }
+.card { position: absolute; left: 50%; top: 100%; width: 1180px; height: 480px; margin-left: -590px; border-radius: 30px; background: #0e1118; animation: rise .7s var(--go) 2.9s both; box-shadow: 0 40px 90px #0e111840 } @keyframes rise { from { transform: translateY(0) } to { transform: translateY(-560px) } }
+.card i { position: absolute; bottom: 60px; width: 110px; border-radius: 10px 10px 0 0; background: #e3b341; left: calc(70px + var(--i) * 188px); animation: bar .7s var(--go) both; animation-delay: calc(3.2s + var(--i) * .06s) } .card i:nth-child(4) { background: #fff }
+.b { animation: lift .7s var(--go) 2.9s both } @keyframes lift { to { top: 24% } }
+</style>
+<div class="line a"><span class="w" style="--i:0">Ask</span><span class="w" style="--i:1">for</span><span class="slot"><i style="--i:0;height:34%"></i><i style="--i:1;height:52%"></i><i style="--i:2;height:44%"></i><i style="--i:3;height:82%"></i><i style="--i:4;height:60%"></i><i style="--i:5;height:70%"></i></span><span class="w" style="--i:2">a</span><span class="w" style="--i:3">chart</span></div>
+<div class="line b"><span class="w" style="--i:0">It</span><span class="w" style="--i:1">is</span><span class="w" style="--i:2">there.</span></div>
+<div class="card"><i style="--i:0;height:120px"></i><i style="--i:1;height:185px"></i><i style="--i:2;height:150px"></i><i style="--i:3;height:330px"></i><i style="--i:4;height:220px"></i><i style="--i:5;height:255px"></i></div>

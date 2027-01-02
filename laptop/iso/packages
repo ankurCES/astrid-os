@@ -1,7 +1,7 @@
 # the base every Astrid laptop starts with. Official Arch repositories only
 base linux linux-lts linux-firmware intel-ucode amd-ucode mkinitcpio mkinitcpio-archiso
 # disk and boot
-btrfs-progs cryptsetup dosfstools e2fsprogs exfatprogs ntfs-3g gptfdisk parted efibootmgr tpm2-tss tpm2-tools snapper zram-generator squashfs-tools rsync arch-install-scripts
+btrfs-progs cryptsetup dosfstools e2fsprogs exfatprogs ntfs-3g gptfdisk parted efibootmgr sbctl systemd-ukify tpm2-tss tpm2-tools snapper zram-generator squashfs-tools rsync arch-install-scripts
 # graphics
 mesa vulkan-intel vulkan-radeon intel-media-driver libva-nvidia-driver nvidia-open nvidia-open-lts nvidia-utils nvidia-prime
 # sound, radios, power

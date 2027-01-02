@@ -1,0 +1,11 @@
+# The kernel and its first files come through etc/initcpio/post/astrid. This is for the loader that starts them
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/systemd/boot/efi/*
+
+[Action]
+Description = Signing what the menu starts, if Secure Boot is set up...
+When = PostTransaction
+Exec = /usr/lib/astrid/root/seal

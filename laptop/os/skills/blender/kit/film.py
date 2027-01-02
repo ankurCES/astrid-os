@@ -30,7 +30,7 @@ class Others(Exception): """Another Blender waits for its turn. cut starts this 
 
 SIZES = {'distance': (9, 28), 'wide': (3.4, 32), 'full': (1.35, 40), 'medium': (0, 50), 'close': (0, 70), 'detail': (0, 85)}      # height of the picture in heights of the figure, lens
 KNOWN = dict(film='title logline look fps size key cast sets music shots font final end poster grain subtitles speak motif paper keys crf voice_space',
-    shot='id set seconds size see why light cast camera join trim sound lines bed bed_db lead tail text card crop ground bare frames mood', cast='at turn to face is act mood scale from_t to_t how',
+    shot='id set seconds size see why light cast camera join trim sound lines bed bed_db lead tail text card crop ground bare frames mood page from', cast='at turn to face is act mood scale from_t to_t how',
     camera='on around above lens place to push follow at look span fstop focus up size t how')
 
 def typos(film):
@@ -80,6 +80,7 @@ def load(d):
         if not re.fullmatch(r'[\w-]+', s['id']) or s['id'] in seen: raise Wrong(f'Every shot needs its own "id" of letters and digits, such as "030". Not good: "{s["id"]}"')
         if not isinstance(s.get('seconds'), (int, float)) or s['seconds'] <= 0: raise Wrong(f'Shot {s["id"]} needs "seconds", a number')
         seen.add(s['id']); s['frames'] = max(2, round(s['seconds'] * film['fps']))
+        if s.get('page') and not (str(s['page']).endswith('.html') and os.path.isfile(f'{d}/{s["page"]}')): raise Wrong(f'Shot {s["id"]}: there is no page {d}/{s["page"]}')
         if s.get('set') and s['set'] not in film['sets']: raise Wrong(f'Shot {s["id"]} is in the set "{s["set"]}", which is not in "sets"')
         if isinstance(s.get('cast'), list): s['cast'] = {n: {} for n in s['cast']}
         for n, c in s.setdefault('cast', {}).items():
@@ -135,8 +136,17 @@ def digest(*parts):
 def thing_key(d, film, what, name):
     f = file_of(d, film, what, name); return digest(film[what][name], *(['@' + f] if f else []), *(['@' + g for g in sorted(glob.glob(f'{d}/{what}/*.py')) if os.path.basename(g).startswith('_')]))
 
+def beside(f):
+    """A page and everything it names that lies in its folder: pictures, models, scripts, and what these name."""
+    home = os.path.dirname(f); all = {os.path.join(a, n): n for a, _, l in os.walk(home) for n in l} if os.path.basename(home) == 'pages' else {p: os.path.basename(p) for p in glob.glob(f'{glob.escape(home)}/*.*')}; out = [f]
+    for p in out:
+        if p.endswith(('.html', '.js', '.mjs', '.css', '.svg', '.json')): t = open(p, errors='replace').read(); out += [q for q, n in sorted(all.items()) if q not in out and n in t]
+    return out
+def page_key(d, film, s): return digest({k: v for k, v in s.items() if k not in CUT_ONLY}, film['fps'], film['size'], *[[os.path.basename(p), os.path.getsize(p), os.path.getmtime(p)] if os.path.getsize(p) > 2e6 else '@' + p for p in beside(f'{d}/{s["page"]}')])
+
 def shot_key(d, film, s):
     """Changes when something changes that this shot is made of."""
+    if s.get('page'): return page_key(d, film, s)
     names = {c.get('is', n) for n, c in s['cast'].items()}; parts = [{k: v for k, v in s.items() if k not in CUT_ONLY}, film['fps'], film['size'], sorted(names)]
     parts += [thing_key(d, film, 'cast', n) for n in sorted(names)] + ([thing_key(d, film, 'sets', s['set'])] if s.get('set') else [])
     if s.get('lines'): parts += [film.get('speak'), *sorted('@' + f for f in glob.glob(f'{d}/sound/lines/{s["id"]}-*'))]        # the mouth follows the voice
@@ -419,35 +429,51 @@ class Shot:
 
     def steps(s, who):
         """The frames in which a foot comes down, out of the movement itself, however it was made: (second, 'L' or 'R', how hard 0..1.5, place)."""
-        o = s.cast[who]; feet = {k: role(o, f'foot.{k}') for k in 'LR'}; feet = {k: b.name for k, b in feet.items() if b}; h = s.height(o); way = {k: [] for k in feet}; out = []
+        o = s.cast[who]; feet = {k: b.name for k in 'LR' if (b := role(o, f'foot.{k}'))}; h = s.height(o); way = {k: [] for k in feet}; out = []; k9 = max(3, round(9 * s.fps / 24))
         if o.type != 'ARMATURE' or not feet: return out
+        inv = o.matrix_world.inverted(); size = h / abs(o.matrix_world.to_scale().z); sole = {k: [] for k in feet}; bone = o.data.bones; side = {k: bone[n].head_local.x for k, n in feet.items()}
+        for m in s.scene.objects:        # points of the skin or the shoe that stand on the ground, and the bones that carry them: who sneaks comes down with the toes, who walks with the heel
+            if m.type != 'MESH' or not any(q.type == 'ARMATURE' and q.object == o for q in m.modifiers): continue
+            to = inv @ m.matrix_world; low = [(p, v) for v in m.data.vertices for p in [to @ v.co] if abs(p.z) < .03 * size]; name = {g.index: g.name for g in m.vertex_groups if g.name in bone}
+            for k in feet:
+                own = sorted(((p, v) for p, v in low if p.x * side[k] > 0), key=lambda q: q[0].y)
+                for p, v in own[::max(1, len(own) // 12)] + own[-1:]: g = [(name[w.group], w.weight, bone[name[w.group]].matrix_local.inverted() @ p) for w in v.groups if w.group in name and w.weight > .01]; g and sole[k].append(g)
+        for k, n in feet.items(): sole[k] = sole[k] or [[(n, 1, bone[n].matrix_local.inverted() @ bone[n].head_local)]]
         with light_feet():
             for f in range(1, s.frames + 1):
-                s.scene.frame_set(f); e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
-                for k, n in feet.items(): way[k].append(e.matrix_world @ e.pose.bones[n].head)
-        for k, p in way.items():
-            speed = [0] + [(p[i] - p[i - 1]).length / h for i in range(1, len(p))]; still = [v < .012 for v in speed]; last = -9
-            for i in range(2, len(p)):
-                if not still[i] or still[i - 1] or i - last < 5: continue
-                fall = [(p[j - 1].z - p[j].z) / h for j in range(max(1, i - 5), i + 1)]; low = min(q.z for q in p[max(0, i - 14):i + 6])
-                if max(fall) < .012 or p[i].z > low + .03 * h: continue        # it only stopped, or is held in the air
-                j = i
-                while j > 1 and p[j - 1].z - p[i].z < .012 * h and speed[j] < .05: j -= 1       # the frame it touched, not the one it came to rest
-                out.append(((j) / s.fps, k, min(1.5, .35 + 6 * max(fall)), [round(v, 3) for v in p[i]])); last = i
+                s.scene.frame_set(f); e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); M = {b: e.matrix_world @ e.pose.bones[b].matrix for b in {b for l in sole.values() for g in l for b, *_ in g} | set(feet.values())}
+                for k, n in feet.items(): way[k].append((min(sum(w * (M[b] @ p).z for b, w, p in g) / sum(w for _, w, _ in g) for g in sole[k]), M[n].translation))
+        for k, way_ in way.items():
+            up = [u for u, _ in way_]; last = -9
+            for i in range(1, len(up)):
+                floor = min(up[i:i + 1 + k9 // 2])
+                if up[i] - floor > .009 * h or up[i - 1] - floor <= .009 * h or i - last < k9 or max(up[max(0, i - k9):i]) - floor < .02 * h or floor > min(up[max(0, i - 2 * k9):i + k9]) + .05 * h: continue        # not down yet, down already, or it only stopped in the air
+                fall = max((up[j - 1] - up[j]) / h * s.fps / 24 for j in range(max(1, i - k9 // 2), i + 1))
+                if fall > .009: out.append((i / s.fps, k, min(1.5, .35 + 6 * fall), [round(v, 3) for v in way_[i][1]])); last = i
         return sorted(out)
 
-    def walk(s, who, ground):
-        """Puts a step under each of them."""
-        s.cues += [dict(do='step', at=round(t, 4), ground=ground, hard=round(v, 2), who=who, where=p) for t, _, v, p in s.steps(who)]
+    def walk(s, who, ground, **more):
+        """Puts a step under each of them. more: db=6 when the steps are the story."""
+        s.cues += [dict(do='step', at=round(t, 4), ground=ground, hard=round(v, 2), who=who, where=p, **more) for t, _, v, p in s.steps(who)]
 
+    def across(s, o, cam):
+        """The left and the right end of somebody in the picture, with the hands."""
+        e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); h = s.height(o); m = cam.matrix_world.normalized().inverted() @ e.matrix_world
+        if o.type == 'ARMATURE': b = [(b.head, .06) for b in e.pose.bones if b.bone.use_deform] + [(b.tail, .15 if b.name == getattr(role(o, 'head'), 'name', '') else .06) for b in e.pose.bones if b.bone.use_deform]
+        else: b = [(__import__('mathutils').Vector(c), 0) for c in o.bound_box]
+        x = [(p.x + k * w * h, max(.01, -p.z)) for v, w in b for p in [m @ v] for k in (-1, 1)]; wide = 2 * math.tan(cam.data.angle_x / 2); x = [a / (z * wide) + .5 for a, z in x]; return min(x), max(x)
+    def face(s, o):
+        """The point between the eyes, or the head."""
+        e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); b = [e.pose.bones[k].head for k in ('eye.L', 'eye.R') if k in e.pose.bones] if o.type == 'ARMATURE' else []
+        return e.matrix_world @ ((b[0] + b[1]) / 2) if len(b) == 2 else s.place(o, 'head')
     def watch(s):
-        """Where everybody is in the picture, every second frame: for the upright version, for left and right in the sound, and for the check of the cuts. [frame, x, y of the head, y of the foot, distance, how much of the face one sees]"""
+        """Where everybody is in the picture, every second frame: for the upright version, for left and right in the sound, and for the check of the cuts. [frame, x, y of the face, y of the foot, distance, how much of the face one sees, left end, right end]"""
         from bpy_extras.object_utils import world_to_camera_view as see
         out = {n: [] for n in s.cast}
         with light_feet():
           for f in range(1, s.frames + 1, 2):
             s.scene.frame_set(f); cam = s.scene.camera.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            for n, o in s.cast.items(): a, b = see(s.scene, cam, s.place(n, 'head')), see(s.scene, cam, s.place(n, 'foot')); out[n].append([f, *(round(v, 3) for v in (a.x, a.y, b.y, a.z)), s.seen(o, cam)])
+            for n, o in s.cast.items(): a, b = see(s.scene, cam, s.face(o)), see(s.scene, cam, s.place(n, 'foot')); out[n].append([f, *(round(v, 3) for v in (a.x, a.y, b.y, a.z)), s.seen(o, cam), *(round(v, 3) for v in s.across(o, cam))])
         return out
     def heard(s, p, t):
         """A fixed point as left/right and distance."""
@@ -609,6 +635,7 @@ def set_stage(scene, o, stage):
         if o.get('samples'): scene.cycles.samples = o['samples']
         t = device(); scene.cycles.device = 'CPU' if t == 'CPU' else 'GPU'; r.use_persistent_data = True
         if scene.cycles.use_denoising: scene.cycles.denoising_use_gpu = t != 'CPU'
+        scene.cycles_curves.shape = 'THICK_LINEAR'        # hair: the chip has a part of its own for these. As ribbons a beard of 15 000 hairs took three quarters of the frame
     if o['step'] == 2: r.use_motion_blur = False
     if stage == 'anim': r.use_motion_blur = False
     return r.engine
@@ -634,15 +661,21 @@ def runs(l):
         else: out.append([n])
     return out
 
+def begin(d, film, s, stage):
+    """An empty folder for the frames of a shot, when those in it belong to an older version. That one stays, to compare."""
+    o = stage_of(film, stage); q = frames_dir(d, stage, s['id']); key = digest(source_key(d, film, s), o); note = f'{q}/made.json'
+    if read(note, {}).get('key') != key:
+        if os.path.isdir(q): import shutil; shutil.rmtree(q + '.before', ignore_errors=True); os.rename(q, q + '.before')
+        write(note, dict(key=key, secs={}))
+    return o, q, note
+
 def frames(d, id, stage, only=None, until=None):
     """Renders what is still missing of a shot, one file per frame. Can be stopped at any moment and goes on from there."""
-    alone(); film = load(d); s = shot_of(film, id); o = stage_of(film, stage); q = frames_dir(d, stage, id); key = digest(source_key(d, film, s), o); note = f'{q}/made.json'
-    if read(note, {}).get('key') != key:
-        if os.path.isdir(q): import shutil; shutil.rmtree(q + '.before', ignore_errors=True); os.rename(q, q + '.before')      # one version back stays, to compare
-        write(note, dict(key=key, secs={}))
+    alone(); film = load(d); s = shot_of(film, id); o, q, note = begin(d, film, s, stage)
     [os.unlink(f) for f in glob.glob(glob.escape(q) + '/part-*')]; missing = lambda: [n for n in (only or wanted(s, o)) if not whole(f'{q}/{n:04}.png')]; todo = missing()
     if not todo: return 0
     bpy.ops.wm.open_mainfile(filepath=f'{d}/blend/{id}.blend'); scene = bpy.context.scene; r = scene.render; engine = set_stage(scene, o, stage); m = read(note); m['engine'] = engine; did = 0
+    if engine == 'BLENDER_EEVEE' and s.get('size') in ('distance', 'wide'): [setattr(x, 'visible_shadow', False) for x in scene.objects if x.type == 'CURVES']        # the skin throws the same shadow. That of every hair took 4 of 5.8 s a frame, and in a wide picture nobody sees it
     last = [0.]; r.filepath = plain_path(f'{q}/part-####.png'); r.use_overwrite = True; r.use_placeholder = False
     def kept(*_):
         """Each frame gets its real name when it is complete."""
@@ -661,24 +694,25 @@ def frames(d, id, stage, only=None, until=None):
         if not new and scene.cycles.device != 'CPU': raise Wrong(f'Frame {l[0]} of shot {id} was not written. Is the disk full?')
         todo = left; each = sorted(m['secs'].get(str(n), 0) for n in l)[len(l) // 2]; many = max(4, int((45 if turn and turn.wanted() else 90) / max(.05, each)))
         if until and each: many = max(1, min(many, int((until - time.time()) / each)))
-        if todo and turn and time.time() - turn.since > 40 and turn.wanted(): raise Others()        # an end, not a pause: a Blender that waits still holds its memory
+        if todo and turn and time.time() - turn.since > 120 and turn.wanted(): raise Others()        # an end, not a pause: a Blender that waits still holds its memory. Not sooner: to begin again costs 20 s
     return did
 
 
 # ---------------------------------------------------------------- titles
 
-def font_file(name):
-    if os.path.exists(os.path.expanduser(name)): return os.path.expanduser(name)
+def font_of(name):
+    """(file, family) for a title. The family tells when it is another one than wanted."""
+    if os.path.isfile(os.path.expanduser(name)): return os.path.expanduser(name), name
     for n in (name, 'Schibsted Grotesk', 'Adwaita Sans', 'Noto Sans'):
-        r = subprocess.run(['fc-match', '-f', '%{family}|%{file}', n], capture_output=True, text=True).stdout.partition('|')
-        if n.lower() in r[0].lower(): return r[2]
-    return r[2]
+        family, _, f = subprocess.run(['fc-match', '-f', '%{family}|%{file}', n], capture_output=True, text=True).stdout.partition('|')
+        if n.lower() in family.lower(): break
+    return f, family
 
 def card(d, film, out, size, spec):
     """A line of type, or several, as a picture: on a color, or on nothing to lie over a shot. spec: text, under, size (.13 of the height), ink, paper, place (middle low high corner) or x and y from the left and from above."""
     alone(); bpy.ops.wm.read_factory_settings(use_empty=True); D = bpy.data; s = bpy.context.scene; r = s.render; w, h = size; ratio = w / h
     r.engine = 'BLENDER_EEVEE'; s.eevee.taa_render_samples = 32; r.resolution_x, r.resolution_y = w, h; r.film_transparent = True; s.view_settings.view_transform = 'Standard'; i = r.image_settings; i.media_type = 'IMAGE'; i.file_format = 'PNG'; i.color_mode = 'RGBA'; r.dither_intensity = 1
-    cam = D.objects.new('Camera', D.cameras.new('Camera')); s.collection.objects.link(cam); s.camera = cam; cam.location.z = 5; cam.data.type = 'ORTHO'; cam.data.ortho_scale = max(1, ratio); face = D.fonts.load(font_file(spec.get('font') or film['font']))
+    cam = D.objects.new('Camera', D.cameras.new('Camera')); s.collection.objects.link(cam); s.camera = cam; cam.location.z = 5; cam.data.type = 'ORTHO'; cam.data.ortho_scale = max(1, ratio); face = D.fonts.load(font_of(spec.get('font') or film['font'])[0])
     def ink(color, much=1):
         m = D.materials.new('Ink'); n = m.node_tree.nodes; l = m.node_tree.links; n.clear(); e = n.new('ShaderNodeEmission'); t = n.new('ShaderNodeBsdfTransparent'); x = n.new('ShaderNodeMixShader'); o = n.new('ShaderNodeOutputMaterial')
         e.inputs[0].default_value = paint('_', color).diffuse_color; x.inputs[0].default_value = much; l.new(t.outputs[0], x.inputs[1]); l.new(e.outputs[0], x.inputs[2]); l.new(x.outputs[0], o.inputs[0]); m.surface_render_method = 'BLENDED'; return m
@@ -726,6 +760,9 @@ def grains(sec, many, lo, hi, long, r, shape=lambda u: 1 - u):
     for u in r.random(many):
         m = N(long * r.uniform(.4, 1.6)); c = 2 ** r.uniform(np.log2(lo), np.log2(hi)); i = int(u * (n - 8)); g = noise(m, c * .7, c * 1.4, r, 2) * np.exp(-T(m) * 5 / (m / SR)); y[i:i + m] += (g * r.uniform(.2, 1) * shape(u))[:len(y) - i]
     return y / (np.abs(y).max() + 1e-9)
+def heard(y, sec=.1):
+    """How loud it seems, in dB: the loudest tenth of a second, weighted as the ear does (EBU R128). Peaks say nothing about that: a crack and a hum with the same peak are 15 dB apart."""
+    m = len(y) + N(sec); f = np.fft.rfftfreq(m, 1 / SR) + 1e-9; g = np.sqrt((1 + 2.5 * (f / 1500) ** 4) / (1 + (f / 1500) ** 4)) / np.sqrt(1 + (38 / f) ** 4); y = np.fft.irfft(np.fft.rfft(y, m) * g, m); c = np.cumsum(np.concatenate(([0], y ** 2))); return 10 * math.log10((c[N(sec):] - c[:-N(sec)]).max() / N(sec) + 1e-12)
 def lay(n, *parts):
     """Puts sounds over each other: (second, loudness, sound)."""
     y = np.zeros(N(n))
@@ -755,11 +792,12 @@ def whoosh(size=1, seconds=None, r=None, **_):
     """Something goes past. Loudest at its time."""
     sec = seconds or .32 + .25 * size; hi = 1500 / size ** .7; peak = .55; bump = lambda u: np.where(u < peak, (u / peak) ** 2.2, np.clip((1 - u) / (1 - peak), 0, 1) ** 1.6)
     return sweep(sec, lambda u: hi * (.35 + .9 * bump(u)), bump, r, .75) + .35 * sweep(sec, lambda u: hi * .28 * (1 + .4 * bump(u)), bump, r, .5), peak * sec
+def drive(y): return (y * .4 + np.tanh(8 * y) * .4) * np.linspace(1, 0, len(y)) ** .5        # overtones: the speaker of a laptop plays nothing under 200 Hz, and the ear adds the low note by itself
 def thud(size=1, matter='soft', r=None, **_):
     """Something lands or hits. size 1 is a person, .2 a cup, 5 a car."""
     base = {'soft': 95, 'wood': 170, 'metal': 230, 'glass': 1500, 'stone': 210, 'plastic': 420}.get(matter, 95) * size ** -.4; n = N(.4 + min(1.6, .5 * size ** .5) + (1.2 if matter == 'metal' else 0)); t = T(n); low = 62 * size ** -.25
     deep = np.sin(2 * np.pi * (low * t + low * 1.1 * .035 * (1 - np.exp(-t / .035)))) * np.exp(-t / (.05 + .07 * size ** .4)); m = N(.05)
-    return lay(n / SR, (0, .75 * min(1.2, size ** .35), deep), (0, .5, ring(n, [(base * f * r.uniform(.98, 1.02), a, d * (1 + .3 * size ** .4)) for f, a, d in MATTER.get(matter, MATTER['soft'])], r)), (0, .22, noise(m, 200, 1800 if matter == 'soft' else 7000, r) * np.exp(-T(m) / .008) * .35)), 0
+    return lay(n / SR, (0, .75 * min(1.2, size ** .35), drive(deep)), (0, .5, ring(n, [(base * f * r.uniform(.98, 1.02), a, d * (1 + .3 * size ** .4)) for f, a, d in MATTER.get(matter, MATTER['soft'])], r)), (0, .22, noise(m, 200, 1800 if matter == 'soft' else 7000, r) * np.exp(-T(m) / .012) * .9)), 0
 def pop(size=.3, r=None, **_): n = N(.09); t = T(n); f = 420 / (size + .4); return soft(np.sin(2 * np.pi * (f * t + f * 6 * t ** 2)) * np.exp(-t / .022), .001), .004
 def boing(size=.5, r=None, **_):
     n = N(.75); t = T(n); f = 150 / (size + .3); w = f * t + f * .32 / (2 * np.pi * 11) * (1 - np.cos(2 * np.pi * 11 * t)) * np.exp(-t * 3); return soft(sum(np.sin(2 * np.pi * w * k) * a for k, a in ((1, 1), (2, .5), (3.01, .3), (5.02, .12))) * np.exp(-t * 5.5) * .5, .002), 0
@@ -777,9 +815,9 @@ def creak(seconds=.8, size=1, r=None, **_):
     return y / (np.abs(y).max() + 1e-9), seconds / 2
 def splash(size=1, r=None, **_): s = .5 + .5 * size; return lay(s + .3, (0, .6, sweep(s, lambda u: 2600 * (1 - .6 * u), lambda u: np.minimum(1, u * 25) * (1 - u) ** 2.4, r, 1.1)), (.02, .5, grains(s, int(30 * size + 8), 500, 2600, .03, r)), (0, .5, thud(size * .6, r=r)[0])), .01
 def drip(r=None, **_): n = N(.12); t = T(n); f = r.uniform(700, 1100); return soft(np.sin(2 * np.pi * (f * t + 2600 * t ** 2)) * np.exp(-t / .025), .002), 0
-def beat(r=None, size=1, **_): n = N(.6); t = T(n); one = np.sin(2 * np.pi * (52 * t + .8 * (1 - np.exp(-t / .02)))) * np.exp(-t / .055); return lay(.6, (0, 1, one), (.17, .7, one)), 0
+def beat(r=None, size=1, **_): n = N(.6); t = T(n); one = drive(np.sin(2 * np.pi * (52 * t + .8 * (1 - np.exp(-t / .02)))) * np.exp(-t / .055)); return lay(.6, (0, 1, one), (.17, .7, one)), 0
 def rise(seconds=2, r=None, **_): return soft(sweep(seconds, lambda u: 160 * 2 ** (4.3 * u), lambda u: u ** 2.4 * np.minimum(1, (1 - u) * 60), r, .7) + .3 * np.sin(2 * np.pi * np.cumsum(110 * 2 ** np.linspace(0, 1.6, N(seconds))) / SR) * np.linspace(0, 1, N(seconds)) ** 3, .01, .012), seconds
-def boom(size=2, r=None, **_): n = N(2.6); t = T(n); return lay(2.6, (0, 1, np.sin(2 * np.pi * (36 * t + 2.2 * (1 - np.exp(-t / .06)))) * np.exp(-t / .55)), (0, .25, noise(n, 40, 240, r) * np.exp(-t / .35) * .4), (0, .3, thud(size, r=r)[0])), 0
+def boom(size=2, r=None, **_): n = N(2.6); t = T(n); return lay(2.6, (0, 1, drive(np.sin(2 * np.pi * (36 * t + 2.2 * (1 - np.exp(-t / .06)))) * np.exp(-t / .55))), (0, .25, noise(n, 40, 900, r) * np.exp(-t / .35)), (0, .5, thud(size, r=r)[0])), 0
 def crack(seconds=.4, r=None, **_): return grains(seconds, int(40 * seconds) + 4, 900, 6000, .006, r), 0
 
 # Voices without words. (part of the time, half tones over the voice's own height, mouth, loudness); breath
@@ -834,15 +872,15 @@ def bed(kind, sec, r):
 # Music: a small theme that belongs to the film, chords under it, and a tempo that meets the cuts
 KEYS = {k: i for i, l in enumerate(('C', 'C#/Db', 'D', 'D#/Eb', 'E', 'F', 'F#/Gb', 'G', 'G#/Ab', 'A', 'A#/Bb', 'B')) for k in l.split('/')}
 SCALE = dict(major=(0, 2, 4, 5, 7, 9, 11), minor=(0, 2, 3, 5, 7, 8, 10), dorian=(0, 2, 3, 5, 7, 9, 10), lydian=(0, 2, 4, 6, 7, 9, 11), phrygian=(0, 1, 3, 5, 7, 8, 10))
-MOODS = {'tender': dict(bpm=(62, 88), beats=3, scale='major', chords=(0, 5, 3, 4), lead='felt', layers=('arp', 'pad')), 'wonder': dict(bpm=(58, 80), beats=4, scale='lydian', chords=(0, 1, 5, 1), lead='celesta', layers=('pad', 'high')), 'sad': dict(bpm=(52, 70), beats=4, scale='minor', chords=(0, 5, 2, 6), lead='felt', layers=('low', 'pad')),
-         'warm': dict(bpm=(66, 92), beats=4, scale='major', chords=(0, 3, 5, 4), lead='felt', layers=('arp', 'strings', 'bass')), 'playful': dict(bpm=(100, 136), beats=4, scale='major', chords=(0, 5, 1, 4), lead='marimba', layers=('oompah', 'shaker')), 'sneaky': dict(bpm=(88, 116), beats=4, scale='minor', chords=(0, 0, 3, 4), lead='pizz', layers=('bassline',)),
-         'tense': dict(bpm=(84, 112), beats=4, scale='phrygian', chords=(0, 1, 0, 6), lead=None, layers=('pulse', 'pad')), 'chase': dict(bpm=(138, 168), beats=4, scale='minor', chords=(0, 5, 6, 4), lead='marimba', layers=('pulse', 'bassline', 'shaker')), 'night': dict(bpm=(54, 70), beats=4, scale='dorian', chords=(0, 3, 0, 6), lead='celesta', layers=('pad',), rare=True)}
+MOODS = {'tender': dict(bpm=(62, 88), beats=3, scale='major', chords=(0, 5, 3, 4), lead='felt', reply='celesta', layers=('arp', 'pad', 'bass')), 'wonder': dict(bpm=(58, 80), beats=4, scale='lydian', chords=(0, 1, 5, 1), lead='celesta', reply='flute', layers=('pad', 'high', 'low')), 'sad': dict(bpm=(52, 70), beats=4, scale='minor', chords=(0, 5, 2, 6), lead='felt', layers=('low', 'pad', 'strings')),
+         'warm': dict(bpm=(66, 92), beats=4, scale='major', chords=(0, 3, 5, 4), lead='felt', reply='flute', layers=('arp', 'strings', 'bass')), 'playful': dict(bpm=(100, 136), beats=4, scale='major', chords=(0, 5, 1, 4), lead='marimba', reply='flute', layers=('oompah', 'shaker', 'bass')), 'sneaky': dict(bpm=(88, 116), beats=4, scale='minor', chords=(0, 5, 3, 4), lead='pizz', reply='flute', layers=('bassline', 'offbeat')),
+         'tense': dict(bpm=(84, 112), beats=4, scale='phrygian', chords=(0, 1, 0, 6), lead=None, layers=('pulse', 'pad', 'low')), 'chase': dict(bpm=(138, 168), beats=4, scale='minor', chords=(0, 5, 6, 4), lead='marimba', reply='flute', layers=('pulse', 'bassline', 'shaker', 'strings')), 'night': dict(bpm=(54, 70), beats=4, scale='dorian', chords=(0, 3, 0, 6), lead='celesta', layers=('pad', 'low'), rare=True)}
 
 def play(kind, midi, sec, vel):
     """One note. Answers with the sound, longer than sec by its ringing."""
     f = 440 * 2 ** ((midi - 69) / 12); r = rng(kind, midi)
     if kind in ('felt', 'pizz', 'marimba', 'celesta', 'bass'):
-        if kind == 'felt': long = min(7, 5.5 * (220 / f) ** .5); m = [(f * k * math.sqrt(1 + .00035 * k * k), k ** -1.5 * math.exp(-(k - 1) * (.62 - .4 * vel)), long / (1 + .4 * k)) for k in range(1, 11)]; m += [(a * 1.0011, b * .5, c * .8) for a, b, c in m[:4]]
+        if kind == 'felt': long = min(7, 5.5 * (220 / f) ** .5); m = [(f * k * math.sqrt(1 + .00035 * k * k), k ** -1.3 * math.exp(-(k - 1) * (.5 - .35 * vel)), long * .45 / (1 + .3 * k)) for k in range(1, 13)]; m += [(a * 1.0011, b * .45, c * 2.4) for a, b, c in m[:6]]        # two strings: one gives the stroke, the other sings on
         elif kind == 'celesta': m = [(f, 1, 1.9), (2.003 * f, .16, .9), (4.02 * f, .1, .35), (6.8 * f, .03, .1)]
         elif kind == 'marimba': m = [(f, 1, .55), (3.93 * f, .28 * vel, .14), (9.2 * f, .08 * vel, .05)]
         elif kind == 'pizz': m = [(f * k, k ** -1.25 * math.exp(-(k - 1) * .22), .62 / k ** .7) for k in range(1, 12)]
@@ -853,50 +891,70 @@ def play(kind, midi, sec, vel):
         return y * vel * .3
     slow, off = {'pad': (.9, 1.4), 'strings': (.38, .7), 'flute': (.07, .16)}[kind]; n = N(sec + off); t = T(n); env = np.clip(t / min(slow, sec * .7), 0, 1) ** 1.3 * np.clip((sec + off - t) / off, 0, 1) ** 1.6; y = np.zeros((n, 2))
     for v, det in enumerate((-.0035, 0, .0038) if kind != 'flute' else (0,)):
-        vib = .0035 * np.sin(2 * np.pi * (4.9 + .3 * v) * t + v) * np.clip(t - .5, 0, 1) * (0 if kind == 'pad' else 1); ph = 2 * np.pi * np.cumsum(f * (1 + det + vib)) / SR + v * 2; cut = {'pad': 900, 'strings': 2400, 'flute': 2600}[kind]; w = sum(np.sin(ph * k) * k ** (-1.0 if kind == 'strings' else -1.6) / math.sqrt(1 + (f * k / cut) ** 4) for k in range(1, 15) if f * k < 12000); p = .5 + (v - 1) * .32 if kind != 'flute' else .5; y += np.stack((w * math.cos(p * math.pi / 2), w * math.sin(p * math.pi / 2)), 1)
+        vib = .0035 * np.sin(2 * np.pi * (4.9 + .3 * v) * t + v) * np.clip(t - .5, 0, 1) * (0 if kind == 'pad' else 1); ph = 2 * np.pi * np.cumsum(f * (1 + det + vib)) / SR + v * 2; cut = {'pad': 1400, 'strings': 2400, 'flute': 2600}[kind]; w = sum(np.sin(ph * k) * k ** (-1.0 if kind == 'strings' else -1.6) / math.sqrt(1 + (f * k / cut) ** 4) for k in range(1, 15) if f * k < 12000); p = .5 + (v - 1) * .32 if kind != 'flute' else .5; y += np.stack((w * math.cos(p * math.pi / 2), w * math.sin(p * math.pi / 2)), 1)
     return y * env[:, None] * vel * {'pad': .1, 'strings': .09, 'flute': .25}[kind]
 
-def tempo(sec, bpm, marks):
-    """So many whole beats that the last chord falls on its second, and the cuts near a beat."""
+def tempo(land, bpm, marks):
+    """So many beats up to the last chord that every cut can fall on one, if the tempo gives way a little between two cuts, as a conductor would do it. (how many, [(beat, second)] of the cuts it meets, how many it misses, the biggest change of tempo)"""
     best = None
-    for n in range(1, 2000):
-        b = n * 60 / sec; far = max(0, bpm[0] / b - 1, b / bpm[1] - 1)
-        if b > bpm[1] * 1.5 and best: break
-        off = [abs((m * b / 60 + .5) % 1 - .5) * 60 / b for m in marks]; bad = sum(min(o, .2) for o in off) / max(1, len(off)) + (.15 * far if far < .12 else 1 + far)
-        if not best or bad < best[0]: best = (bad, n, b, off)
+    for n in range(2, 2000):
+        b = n / land; far = max(0, bpm[0] / 60 / b - 1, b * 60 / bpm[1] - 1); way = [(0, 0.)]; bad = missed = most = 0
+        if b * 60 > bpm[1] * 1.5 and best: break
+        for m in sorted(marks) + [land]:
+            k = n if m == land else round(way[-1][0] + (m - way[-1][1]) * b); off = abs((k - way[-1][0]) / max(.01, (m - way[-1][1]) * b) - 1)
+            if m < land and (off > .14 or k <= way[-1][0] or k >= n): bad += .3; missed += 1
+            else: way.append((k, m)); bad += off + (off > .2); most = max(most, off)
+        bad = bad / (len(marks) + 1) + (.15 * far if far < .12 else 1 + far)
+        if not best or bad < best[0]: best = (bad, n, way, missed, most)
     return best[1:]
+def bars(many, beats, cuts):
+    """(first beat, how many) of every bar. A new one begins at each cut, so that the harmony changes with the picture; for that a bar may be longer or shorter than the others."""
+    edges = [0]
+    for c in sorted(cuts): c - edges[-1] >= 2 and many - c >= 2 and edges.append(c)
+    out = []
+    for a, b in zip(edges, edges[1:] + [many]): k = max(1, round((b - a) / beats)); at = [a + round((b - a) * i / k) for i in range(k + 1)]; out += [(x, y - x) for x, y in zip(at, at[1:])]
+    return out
 
 def compose(film, sec, part, marks, last):
-    """One piece from its beginning to its last chord, in stereo. The theme is the same in every mood, so that it can come back changed."""
+    """One piece from its beginning to its last chord, in stereo. The theme is the same in every mood, so that it can come back changed. The last piece slows down into its end and closes, the others stop on a question."""
     mood = MOODS.get(part.get('mood', 'tender'))
     if not mood: raise Wrong(f'There is no mood "{part["mood"]}". There are: {" ".join(MOODS)}')
-    beats = part.get('beats', mood['beats']); land = part['land']; many, bpm, off = tempo(land, part.get('bpm') and [part['bpm']] * 2 or mood['bpm'], marks); q = 60 / bpm; bars = math.ceil(many / beats); first = many - (bars - 1) * beats; root = KEYS.get(film.get('key', 'D'), 2) + 48; scale = SCALE[part.get('scale', mood['scale'])]; r = rng(film['title'], 'theme'); h = rng(film['title'], part.get('mood'), 'hands')
-    note = lambda deg, up=0: root + 12 * up + scale[int(deg) % 7] + 12 * (int(deg) // 7); seq = [mood['chords'][i % len(mood['chords'])] for i in range(bars)]; opens = part.get('open', not last); events = []
-    if bars > 1: seq[-1] = 4 if mood['scale'] in ('major', 'minor') else seq[-1]
-    seq.append(4 if opens and bars > 1 else 0); add = lambda at, midi, long, vel, kind, pan=.5: events.append((max(0, at * q + (h.normal(0, .006) if at else 0)), midi, long * q, vel, kind, pan))
+    beats = part.get('beats', mood['beats']); land = part['land']; many, way, missed, most = tempo(land, part.get('bpm') and [part['bpm']] * 2 or mood['bpm'], marks); q = land / many; bpm = 60 / q; root = KEYS.get(film.get('key', 'D'), 2) + 48; scale = SCALE[part.get('scale', mood['scale'])]; r = rng(film['title'], 'theme'); h = rng(film['title'], part.get('mood'), 'hands')
+    cuts = {k for k, _ in way[1:-1]}; plan = bars(many, beats, cuts) + [(many, 0)]; n = len(plan) - 1
+    if last and way[-2][0] < many - 4: way.insert(-1, (many - 2, land - 2.25 * q))        # slower into the end
+    second = lambda b: float(np.interp(b, *zip(*way))) + max(0, b - many) * q
+    lift = [0]; note = lambda deg, up=0: root + 12 * up + scale[int(deg) % 7] + 12 * (int(deg) // 7) + (lift[0] if int(deg) % 7 == 6 else 0); seq = [mood['chords'][i % len(mood['chords'])] for i in range(n)]; opens = part.get('open', not last); events = []
+    if n > 1: seq[-1] = 4 if mood['scale'] in ('major', 'minor') and not opens else 3 if seq[-1] == 4 else seq[-1]
+    seq.append(4 if opens and n > 1 else 0); add = lambda at, midi, long, vel, kind, pan=.5: events.append((max(0, second(at) + (h.normal(0, .006) if 0 < at < many else 0)), midi, long * q, vel * (1.25 if at in cuts else 1), kind, pan))
     if film.get('motif'): theme = [tuple(m) for m in film['motif']]
     else: theme = [(int(d), l) for d, l in zip(np.cumsum([r.choice([4, 2, 7]), *r.choice([-1, 1, -2, 2, 1, -1, 3], 3)]), [[1.5, .5, 1, 1], [1, 1, .5, 1.5], [2, .5, .5, 1], [1, .5, .5, 2]][r.integers(4)])]
-    whole_ = sum(l for _, l in theme); theme = [(d, l * beats / whole_) for d, l in theme] if part.get('squeeze', True) else theme; prev = [note(0, 1), note(2, 1), note(4, 1)]; layers = part.get('layers', mood['layers']); lead = part.get('lead', mood['lead'])
-    for i, c in enumerate(seq):
-        end = i == bars; at = 0 if i == 0 else first + (i - 1) * beats; full = beats if i else first; long = full if not end else max(1, (sec - land) / q); want = [c, c + 2, c + 4] + ([c + 8] if mood['scale'] in ('lydian', 'dorian') else []); voices = [min((note(d, o) for o in (0, 1, 2)), key=lambda m, p=p: abs(m - p)) for d, p in zip(want, prev + [note(8, 1)])]; prev = voices[:3]; build_up = .75 + .25 * i / max(1, bars)
+    def fit(cell, full):
+        """The same rhythm in a bar of another length, in halves of a beat, and the last note takes the rest."""
+        k = full / sum(l for _, l in cell); out = [(d, max(.5, round(l * k * 2) / 2)) for d, l in cell]; return out[:-1] + [(out[-1][0], max(.5, full - sum(l for _, l in out[:-1])))]
+    prev = [note(4), note(0, 1), note(2, 1)]; layers = part.get('layers', mood['layers']); lead = part.get('lead', mood['lead'])
+    for i, (c, (at, full)) in enumerate(zip(seq, plan)):
+        lift[0] = int(c == 4 and mood['scale'] == 'minor'); end = i == n; long = full if not end else max(1, (sec - land) / q); want = [c, c + 2, c + 4] + ([c + 8] if mood['scale'] in ('lydian', 'dorian') else []); voices = [min((note(d, o) for o in (0, 1, 2)), key=lambda m, p=p: abs(m - p)) for d, p in zip(want, prev + [note(8, 1)])]; prev = voices[:3]; build_up = .75 + .25 * i / max(1, n)
         low = note(c, -1 if note(c) > 50 else 0)
+        if end: [add(at, m, long * .8, .5, 'pad') for m in voices]; add(at, low, long, .7, 'bass')
         for k in layers:
-            if k in ('pad', 'strings'): [add(at, m, long * (1.02 if not end else .8), (.75 if k == 'pad' else .6) * build_up, k) for m in voices]
+            if k in ('pad', 'strings') and not end: [add(at, m, long * 1.02, (.75 if k == 'pad' else .6) * build_up, k) for m in voices]
             if k == 'high' and i % 2 == 0: add(at, note(c + 4, 2), long * 1.8, .22, 'flute')
-            if k == 'low' or (k == 'bass'): add(at, low, long * .95, .55 * build_up, 'felt' if k == 'low' else 'bass')
+            if k == 'low': add(at, low, long * .95, .55 * build_up, 'felt')
+            if k == 'bass' and not end: add(at, low, long * .55, .55 * build_up, 'bass'); full > 2 and add(at + (full + 1) // 2, note(c + 4, -1 if note(c + 4) > 50 else 0), long * .4, .4 * build_up, 'bass')
             if k == 'arp':
                 pat = [low, voices[0], voices[1], voices[2], voices[1], voices[0]] if beats == 3 else [low, voices[0], voices[1], voices[2], voices[1] + 12, voices[2], voices[1], voices[0]]
-                [add(at + j * .5, m, (long - j * .5 if end else 1.2), (.42 if j else .55) * build_up * h.uniform(.85, 1.05), 'felt', .4) for j, m in enumerate(pat[:1 + 3 * end or None] if end else pat[:full * 2])]
-            if k == 'oompah': [add(at + b, low if b % 2 == 0 else m, .4, .6 if b % 2 == 0 else .3, 'pizz', .42) for b in range(full if not end else 1) for m in ([low] if b % 2 == 0 else voices)]
-            if k == 'bassline': [add(at + b, note(c + d, -1), .45, .6, 'pizz', .5) for b, d in ([(0, 0), (1, 4), (2, 2), (3, 4), (3.5, 3)] if not end else [(0, 0)]) if b < full]
+                [add(at + j * (.25 if end else .5), m, (long if end else 1.2), (.42 if j else .55) * build_up * h.uniform(.85, 1.05), 'felt', .4) for j, m in enumerate(pat[:4] if end else (pat * 3)[:full * 2])]
+            if k in ('oompah', 'offbeat'): [add(at + b, low if b % 2 == 0 else m, .4, .6 if b % 2 == 0 else .3, 'pizz', .42) for b in range(full if not end else 1) if k == 'oompah' or b % 2 or end for m in ([low] if b % 2 == 0 else voices)]
+            if k == 'bassline': [add(at + b, note(c + d, -1), .45, .6, 'pizz', .5) for b, d in [(0, 0), (1, 4), (2, 2), (3, 4), (3.5, 3), (4, 0), (5, 4)][:None if not end else 1] if b < full or end]
             if k == 'pulse': [add(at + b * .5, low, .3, (.5 if b % 2 == 0 else .3) * build_up, 'pizz', .5) for b in range(full * 2 if not end else 1)]
             if k == 'shaker' and not end: [add(at + b * .5, 0, .1, .5 if b % 2 else .25, 'shaker', .65) for b in range(full * 2)]
         if not lead or (mood.get('rare') and i % 2) or (part.get('wait') and i < part['wait']): continue
-        if end: add(at, note(0 if not opens else c + 2, 2 if note(0, 1) < 60 else 1), long, .6, lead, .55); continue
-        chord = [d + 7 * o for d in want[:3] for o in (-1, 0, 1)]; x = at; answer = i % 4 == 3; cell = theme if i % 4 != 1 else [(d + (1 if j else 0), l) for j, (d, l) in enumerate(theme)]; cell = [(cell[0][0], beats * .5), (cell[-1][0] + 1, beats * .5)] if answer else cell
+        up = (1 if note(0, 1) >= 60 else 2) + (mood['scale'] not in ('minor', 'phrygian'))
+        if end: add(at, note(0 if not opens else c + 2, up), long, .6, lead, .55); opens or add(at + .5, note(7, up), long, .3, 'celesta', .6); continue
+        chord = [d + 7 * o for d in want[:3] for o in (-1, 0, 1)]; x = at; answer = i % 4 == 3 or (i == n - 1 and n > 2); cell = fit(theme if i % 4 != 1 else [(d + (1 if j else 0), l) for j, (d, l) in enumerate(theme)], full); cell = fit([(cell[0][0], 1), (cell[-1][0] + 1, 1)], full) if answer else cell
         for j, (d, l) in enumerate(cell):
             if x >= at + full - .01: break
-            d = min(chord, key=lambda e: abs(e - d)) if (x - at) % 1 < .01 and (j == 0 or l >= 1) else d; add(x, note(d, 1 if note(0, 1) >= 60 else 2), l * 1.05, (.62 + .12 * math.sin(math.pi * (i % 4 + j / len(cell)) / 4)) * h.uniform(.93, 1.05), lead, .56); x += l
+            d = min(chord, key=lambda e: abs(e - d)) if j == 0 or l >= 1 else d; add(x, note(d, up), l * 1.05, (.62 + .12 * math.sin(math.pi * (i % 4 + j / len(cell)) / 4)) * h.uniform(.93, 1.05), mood.get('reply', lead) if answer and 'lead' not in part else lead, .56); x += l
     y = np.zeros((N(sec + 4), 2)); kept = {}
     for at, midi, long, vel, kind, pan in events:
         k = (kind, midi, round(long, 2), round(vel, 1)); i = int(at * SR)
@@ -904,7 +962,7 @@ def compose(film, sec, part, marks, last):
             if kind == 'shaker': m = N(.07); kept[k] = noise(m, 5000, 12000, rng(at)) * np.sin(np.pi * np.linspace(0, 1, m)) ** 2 * .03 * k[3]
             else: kept[k] = play(kind, midi, max(.05, k[2]), max(.1, k[3]))
         x = kept[k] * vel / max(.1, k[3]); x = x if x.ndim == 2 else np.stack((x * math.cos(pan * math.pi / 2), x * math.sin(pan * math.pi / 2)), 1) * 1.41; x = x[:max(0, len(y) - i)]; y[i:i + len(x)] += x
-    fade = N(part.get('fade', 1.2 if last else .35)); n = N(sec); y[max(0, n - fade):n] *= np.linspace(1, 0, min(fade, n))[:, None] ** 1.5; y[n:] = 0; return y, bpm, many, off
+    fade = min(N(part.get('fade', 1.2 if last else .5)), N(sec)); n = N(sec); y[n - fade:n] *= np.linspace(1, 0, fade)[:, None] ** 1.5; y[n:] = 0; return y, f'{bpm:.0f} a minute, {many} beats, {len(plan)} chords' + f', {len(cuts)} of {len(cuts) + missed} cuts on a beat' * bool(marks) + (f' (the tempo gives way by {most:.0%})' if most > .02 else '')
 
 def space(y, kind):
     """The air of a place: outside almost none, a room short, a hall long."""
@@ -922,16 +980,21 @@ def wav(f, y=None):
 def db(x): return 10 ** (x / 20)
 
 MAKERS = dict(step=step, whoosh=whoosh, thud=thud, pop=pop, boing=boing, sparkle=sparkle, chime=chime, click=click, rustle=rustle, creak=creak, splash=splash, drip=drip, beat=beat, rise=rise, boom=boom, crack=crack)
-LEVEL = dict(step=-21, whoosh=-17, thud=-10, pop=-15, boing=-15, sparkle=-19, chime=-17, click=-22, rustle=-27, creak=-20, splash=-13, drip=-22, beat=-14, rise=-15, boom=-8, crack=-20)
+LEVEL = dict(step=-22, whoosh=-20, thud=-15, pop=-20, boing=-19, sparkle=-24, chime=-21, click=-27, rustle=-29, creak=-24, splash=-18, drip=-27, beat=-21, rise=-20, boom=-13, crack=-23,        # as heard() measures it. Speech has -15, music -27
+    scream=-14, roar=-14, laugh=-18, yay=-18, giggle=-20, growl=-21, sigh=-25, gasp=-22, yawn=-21, snore=-25, whimper=-23, mutter=-17)
 
 def plain(line): return line['text'].replace('*', '')        # *this* word matters: for the mouth and the brows, not for the eye
 def speak(d, film, s, i, line):
     """The sound of a spoken line: a file somebody recorded, the voice program that film.json names in "speak", or none."""
     own = [f for f in glob.glob(f'{d}/sound/lines/{s["id"]}-{i + 1}.*') if not f.endswith('.txt')]
     if own: return own[0]
-    how = film.get('speak') or (__import__('shutil').which('espeak-ng') and ['espeak-ng', '-w', '{out}', '--', '{text}'])
-    if not how or line.get('voice') == 'mutter' or film['cast'].get(line.get('who'), {}).get('voice', {}).get('mutter'): return None
-    out = f'{d}/sound/spoken/{digest([line["text"], line.get("who"), how])}.wav'; os.makedirs(os.path.dirname(out), exist_ok=True); v = film['cast'].get(line.get('who'), {}).get('voice', {}); a = [p.replace('{out}', out).replace('{text}', plain(line)).replace('{voice}', str(v.get('name', ''))) for p in how]
+    how = film.get('speak') or (__import__('shutil').which('espeak-ng') and ['espeak-ng', '-w', '{out}', '--', '{text}']); v = film['cast'].get(line.get('who'), {}).get('voice', {}); mutter = line.get('voice') == 'mutter' or v.get('mutter')
+    if not how and not mutter: return None
+    out = f'{d}/sound/spoken/{digest([line["text"], line.get("who"), line.get("seconds"), v, "mutter" if mutter else how])}.wav'; os.makedirs(os.path.dirname(out), exist_ok=True)
+    if mutter:        # a file like any other, or the mouth would not know of it
+        if not os.path.exists(out): y, _ = say('mutter', seconds=line.get('seconds') or len(line['text'].split()) / 2.6 + .3, r=rng(line['text']), **throat(film, line.get('who'))); wav(out, np.stack((y, y), 1) * .5)
+        return out
+    a = [p.replace('{out}', out).replace('{text}', plain(line)).replace('{voice}', str(v.get('name', ''))) for p in how]
     if not os.path.exists(out) and (p := subprocess.run(a, input=plain(line), capture_output=True, text=True)).returncode: raise Wrong(f'The voice program did not work: {p.stderr.strip()[:200]}')
     return out
 def throat(film, who):
@@ -943,24 +1006,23 @@ def sound(d):
     film = load(d); line, total = timeline(film); fps = film['fps']; end = total / fps; n = N(end) + N(.5); L = {k: np.zeros((n, 2)) for k in ('steps and things', 'places', 'music', 'voices')}; note = []; spoken = []; root = KEYS.get(film.get('key', 'D'), 2); mood = (film['music'] or [{}])[0].get('mood', 'tender'); degrees = SCALE[MOODS.get(mood, MOODS['tender'])['scale']]; scale = [m for m in range(60, 96) if (m - root) % 12 in degrees and (m - root) % 12 not in (5, 11, 6)]
     def put(y, t, pan=.5, gain=0, layer='steps and things'):
         i = int(round(t * SR)); y = y if y.ndim == 2 else np.stack((y * math.cos(pan * math.pi / 2), y * math.sin(pan * math.pi / 2)), 1) * 1.41; j = max(0, -i); y = y[j:j + max(0, n - max(i, 0))]; i = max(0, i); L[layer][i:i + len(y)] += y * db(gain)
-    spaces = {}; marks = []
+    spaces = {}; marks = []; heard_at = []
     for l, s in zip(line, film['shots']):
-        begin = l['at'] / fps - l['head'] / fps; made = read(f'{d}/cues/{s["id"]}.json', {}); stage = film['sets'].get(s.get('set'), {}); cues = made.get('cues', []) + [dict(c, _json=1) for c in s.get('sound', [])]; marks.append((l['at'] / fps, 1)); watch = made.get('watch', {}); tall = made.get('height', {})
+        begin = l['at'] / fps - l['head'] / fps; made = read(f'{d}/cues/{s["id"]}.json', {}); stage = film['sets'].get(s.get('set'), {}); cues = made.get('cues', []) + [dict(c, _json=1) for c in s.get('sound', [])]; marks.append(l['at'] / fps); watch = made.get('watch', {}); tall = made.get('height', {})
         for k, c in enumerate(cues):
             c = dict(c); kind = c.pop('do', None); t = float(c.pop('at', 0)); who = c.pop('where', c.pop('who', None)) if not isinstance(c.get('where'), list) else None; at = begin + t; x, far = c.pop('x', None), c.pop('far', None); who_ = c.get('who') or who
             if watch.get(who) and x is None: w = min(watch[who], key=lambda w: abs(w[0] - 1 - t * fps)); x, far = w[1], w[4]
             pan = .5 + .32 * max(-1, min(1, (x if x is not None else .5) * 2 - 1)); near = 0 if far is None else max(-14, min(3, -6 * math.log2(max(.2, far) / 3.5) * .55)); r = rng(film['title'], s['id'], k, kind); gain = c.pop('db', 0) + near
-            if c.get('hit'): marks.append((at, 3))
+            if c.get('hit'): marks.append(at)
             weight = c.pop('weight', None) or max(.05, (float(tall.get(who_, film['cast'].get(who_, {}).get('height', 1.6) if who_ else 1.6)) / 1.75) ** 2)
-            if c.get('file'): y, sync = wav(f'{d}/{c["file"]}'), 0; level = 0
-            elif kind in SAYS or kind in ('giggle', 'laugh', 'mutter'): v = {**throat(film, who_), **{k: c[k] for k in ('pitch', 'size', 'seconds') if k in c}}; y, sync = say(kind, r=r, **v); level = -14; put(y * .9, at, pan, level + gain, 'voices'); continue
-            elif kind in MAKERS: y, sync = MAKERS[kind](r=r, scale=scale, weight=weight, **{a: b for a, b in c.items() if a not in ('scale', 'weight', 'who', 'hit')}); y = y / (np.abs(y).max() + 1e-9); level = LEVEL[kind] + (6 * math.log2(max(.3, c.get('hard', 1))) if kind == 'step' else 0)
+            if c.get('file'): y, sync = wav(f'{d}/{c["file"]}'), 0; level = 0; heard_at.append((at, s['id'], c['file'], 'steps and things'))
+            elif kind in SAYS or kind in ('giggle', 'laugh', 'mutter'): v = {**throat(film, who_), **{k: c[k] for k in ('pitch', 'size', 'seconds') if k in c}}; y, _ = say(kind, r=r, **v); put(y, at, pan, LEVEL.get(kind, -19) - heard(y) + gain, 'voices'); heard_at.append((at + len(y) / SR * .4, s['id'], kind, 'voices')); continue
+            elif kind in MAKERS: y, sync = MAKERS[kind](r=r, scale=scale, weight=weight, **{a: b for a, b in c.items() if a not in ('scale', 'weight', 'who', 'hit')}); level = LEVEL[kind] - heard(y) + (4 * math.log2(max(.3, c.get('hard', 1))) + 1.5 * math.log2(weight) if kind == 'step' else 0); heard_at.append((at, s['id'], kind, 'steps and things'))
             else: raise Wrong(f'Shot {s["id"]}: there is no sound "{kind}". There are: {" ".join(MAKERS)}, voices {" ".join(SAYS)} giggle laugh mutter, or "file"')
             spaces.setdefault(c.get('space') or stage.get('space', 'outside' if stage.get('bed') in ('wind', 'night', 'forest', 'rain', 'sea', 'city') else 'room'), []).append((y, at - sync, pan, level + gain))
         for i, say_ in enumerate(s.get('lines', [])):
             t = begin + float(say_.get('at', 0)); f = speak(d, film, s, i, say_); words = max(1, len(say_['text'].split())); dur = say_.get('seconds') or words / 2.6 + .3
-            if f: y = wav(f); dur = len(y) / SR; y *= db(-20) / (np.sqrt((y[np.abs(y).max(1) > .01] ** 2).mean()) + 1e-9); put(y, t, .5, say_.get('db', 0), 'voices')
-            elif say_.get('voice') == 'mutter' or film['cast'].get(say_.get('who'), {}).get('voice', {}).get('mutter'): y, _ = say('mutter', seconds=dur, r=rng(say_['text']), **throat(film, say_.get('who'))); put(y, t, .5, -15 + say_.get('db', 0), 'voices')
+            if f: y = wav(f); dur = len(y) / SR; put(y, t, .5, -15 - heard(y.mean(1)) + say_.get('db', 0), 'voices'); heard_at.append((t + dur / 3, s['id'], 'line', 'voices'))
             spoken.append(dict(start=round(t, 3), end=round(max(t + dur + .25, t + 1.0), 3), text=plain(say_), who=say_.get('who')))
     # places: the same place goes on over a cut, another one comes in with "lead" seconds before it (J) or stays "tail" seconds after it (L)
     runs = []
@@ -984,20 +1046,27 @@ def sound(d):
     for i, p in enumerate(film['music']):
         a, z = when(film, p.get('from', 0)), when(film, p.get('to', 'end')); last = i == len(film['music']) - 1
         if z - a < 1: raise Wrong(f'The music from {p.get("from")} to {p.get("to")} is shorter than a second')
-        if p.get('file'): y = wav(f'{d}/{p["file"]}')[N(p.get('skip', 0)):][:N(z - a)]; k = min(N(p.get('fade', 1.2)), len(y)); y[-k:] *= np.linspace(1, 0, k)[:, None]; b = None
+        if p.get('file'): y = wav(f'{d}/{p["file"]}')[N(p.get('skip', 0)):][:N(z - a)]; k = min(N(p.get('fade', 1.2)), len(y)); y[-k:] *= np.linspace(1, 0, k)[:, None]
         else:
-            land = when(film, p['land']) - a if p.get('land') is not None else (z - a - min(2.5, (z - a) * .3) if last else z - a - .02); near = [(m - a) for m, w in marks for _ in range(w) if a + .1 < m < a + land - .05]; y, b, many, off = compose(film, z - a, {**p, 'land': land}, near, last); tempi.append(f'{p.get("mood", "tender")} {b:.0f} a minute, {many} beats, last chord at {a + land:.2f} s, cuts beside a beat by {1000 * sum(off) / max(1, len(off)):.0f} ms')
-        put(y / (np.sqrt((y[np.abs(y).max(1) > .002] ** 2).mean()) + 1e-9), a, .5, -25 + p.get('db', 0), 'music')
+            land = when(film, p['land']) - a if p.get('land') is not None else z - a - (min(2.5, (z - a) * .3) if last else min(.6, (z - a) * .2)); near = sorted({round(m - a, 3) for m in marks if a + .1 < m < a + land - .05}); y, how = compose(film, z - a, {**p, 'land': land}, near, last); tempi.append(f'{p.get("mood", "tender")} {how}, last chord at {a + land:.2f} s')
+        put(y, a, .5, -27 - heard(y.mean(1), min(3, len(y) / SR)) + p.get('db', 0), 'music')
     for k, l in spaces.items():
         keep = L['steps and things']; L['steps and things'] = np.zeros((n, 2)); [put(*x) for x in l]; L['steps and things'] = keep + space(L['steps and things'], k)
     L['music'] = space(L['music'], 'hall') if any(not p.get('file') for p in film['music']) else L['music']; L['voices'] = space(L['voices'], film.get('voice_space', 'room'))
-    # speech pushes the music down by 9 dB and the places by 5, fast down and slowly up
-    hop = 480; loud = np.array([np.abs(L['voices'][i:i + hop]).max() for i in range(0, n, hop)]); env = np.zeros(len(loud)); g = 0
-    for i, v in enumerate(loud > db(-34)): g = g + (1 - g) * .22 if v else g * .975; env[i] = g
-    env = np.interp(np.arange(n), np.arange(len(env)) * hop, env)[:, None]; L['music'] *= db(-9 * env); L['places'] *= db(-5 * env)
+    for l in ('voices', 'steps and things'): L[l] = .63 * np.tanh(L[l] / .63)        # a crack has peaks far above its loudness, and the limiter would press everything else down with them
+    # speech pushes the music down by 9 dB and the places by 5, a step or a thing the music by 4: fast down and slowly up
+    hop = 480
+    for by, floor, back, down in (('voices', -34, .975, dict(music=9, places=5)), ('steps and things', -40, .95, dict(music=4))):
+        env = np.zeros(n // hop + 1); g = 0
+        for i in range(len(env)): x = L[by][i * hop:(i + 6) * hop]; g = g + (1 - g) * .3 if len(x) and np.abs(x).max() > db(floor) else g * back; env[i] = g        # it hears 50 ms ahead, so that the first sound is not swallowed
+        env = np.interp(np.arange(n), np.arange(len(env)) * hop, env)[:, None]
+        for l, much in down.items(): L[l] = L[l] * db(-much * env)
+    third = 100 * 2 ** (np.arange(22) / 3); parts = lambda y, t: (p := np.abs(np.fft.rfft((q := y[N(t) - 9:N(t) + N(.1)].mean(1)) * np.hanning(len(q)), 9600)) ** 2, [p[int(a / 5):int(a * 1.26 / 5) + 1].sum() + 1e-12 for a in third])[1]; lost = []
+    for t, id, kind, own in heard_at:        # heard is what stands out somewhere in the thirds of an octave
+        if .01 < t < end - .1 and max(10 * math.log10(a / b) for a, b in zip(parts(L[own], t), parts(sum(y for l, y in L.items() if l != own), t))) < 4: lost.append(f'{id}: one hardly hears the {kind} at {t:.1f} s of the film')
     k = N(end); mix = sum(L.values())[:k]; f = min(N(.05), k); mix[-f:] *= np.linspace(1, 0, f)[:, None]
     for name, y in L.items(): wav(f'{d}/sound/{name}.wav', y[:k])
-    wav(f'{d}/sound/mix.wav', mix); write(f'{d}/sound/sound.json', dict(spoken=spoken, tempo=tempi, loud={a: round(20 * math.log10(np.sqrt((y ** 2).mean()) + 1e-9), 1) for a, y in L.items()})); return tempi
+    wav(f'{d}/sound/mix.wav', mix); write(f'{d}/sound/sound.json', dict(spoken=spoken, tempo=tempi, lost=lost, loud={a: round(20 * math.log10(np.sqrt((y ** 2).mean()) + 1e-9), 1) for a, y in L.items()})); return tempi
 
 
 # ---------------------------------------------------------------- called by cut

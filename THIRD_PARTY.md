@@ -152,7 +152,23 @@ For the boxes, Astrid's pieces that bring a page of their own (`laptop/os/box/ho
 | [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) and PyQt6-WebEngine | GPL-3.0 or commercial. Our file stays under MIT, but whoever passes on a finished image of the laptop with both in it has to follow the GPL for this program: its text, and the source of both parts |
 | [Qt WebEngine](https://doc.qt.io/qt-6/qtwebengine-licensing.html) with Chromium | LGPL-3.0 or commercial; Chromium BSD-3-Clause, its parts each their own |
 
-Only this one process imports PyQt6. The desktop, the keeper of the pieces and Astrid's core speak with it in lines of JSON.
+Only this process, and the one that draws films, imports PyQt6. The desktop, the keeper of the pieces and Astrid's core speak with it in lines of JSON.
+
+The head that the lock screen of the laptop looks for (`laptop/os/door/head.png`, made by `make-head.py` beside it):
+
+| Part | Licence |
+| --- | --- |
+| The base mesh of [MakeHuman](http://www.makehumancommunity.org) and eight of its shapes, mixed into a head that is nobody's | CC0, released by Data Collection AB, Joel Palmius and Jonas Hauquier |
+
+For films from web pages (`laptop/os/skills/film` and `laptop/os/skills/cinetic-studio`). Its host imports PyQt6 too, as a process of its own:
+
+| Part | Licence |
+| --- | --- |
+| [three.js](https://threejs.org) r188, in `kit/three`: the core and a few of its add-ons, unchanged | MIT, Copyright © 2010-2026 three.js authors |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3, its decoder, comes with three.js | MIT, Copyright (C) 2016-2026 Arseny Kapoulkine |
+| [fflate](https://github.com/101arrowz/fflate) 0.8.4, comes with three.js | MIT |
+| Cinetic v3, a skill for directing launch films and moving words, unchanged | MIT, Copyright (c) 2026 Leonxlnx |
+| The pictures of real places that come with Blender, by Greg Zaal ([Poly Haven](https://polyhaven.com)). Not in the repository, read from Blender when it is installed | CC0 |
 
 How mesh packets are built was learned from the public documentation and source code of [Meshtastic](https://meshtastic.org). None of its code is used. Meshtastic is a trademark of Meshtastic LLC, which has no part in this project.
 

@@ -32,6 +32,11 @@ def _unit(v):
     return v / np.maximum(n, 1e-12)
 
 
+def _dot(a, b):
+    """Row by row. numpy's sum over three columns takes ten times as long."""
+    return np.einsum("ij,ij->i", a, b)
+
+
 def smooth(x, a=0.0, b=1.0):
     """0 below a, 1 above b, soft between. a may be larger than b."""
     t = np.clip((np.asarray(x, float) - a) / (b - a), 0, 1)
@@ -111,8 +116,9 @@ def ball(c, r, rot=None):
         q = P - c
         if R is not None:
             q = q @ R
-        a = np.sqrt(((q / r) ** 2).sum(1))
-        b = np.sqrt(((q / (r * r)) ** 2).sum(1))
+        u = q / r
+        v = u / r
+        a, b = np.sqrt(_dot(u, u)), np.sqrt(_dot(v, v))
         return a * (a - 1) / np.maximum(b, 1e-9)
     ext = np.full(3, m) if R is not None else r
     return Shape(fn, c - ext, c + ext)
@@ -134,7 +140,7 @@ def limb(a, b, ra, rb, flat=1.0, side=(0, 1, 0)):
         w = q - y[:, None] * u
         if flat != 1.0:
             w = w + ((1 / flat - 1) * (w @ s))[:, None] * s
-        x = np.sqrt((w * w).sum(1))
+        x = np.sqrt(_dot(w, w))
         k = y * il - x * rr  # which part: an end ball or the cone between
         d = (x * il + y * rr) / L - ra
         lowend, highend = k < 0, k > il * L
@@ -155,7 +161,8 @@ def block(c, half, r=0.0, rot=None):
         if R is not None:
             q = q @ R
         q = np.abs(q) - half + r
-        return np.sqrt((np.maximum(q, 0) ** 2).sum(1)) + np.minimum(q.max(1), 0) - r
+        o = np.maximum(q, 0)
+        return np.sqrt(_dot(o, o)) + np.minimum(q.max(1), 0) - r
     ext = np.full(3, float(np.linalg.norm(half))) if R is not None else half
     return Shape(fn, c - ext, c + ext)
 
@@ -189,7 +196,7 @@ class Blob(Shape):
         for sign, s, k in self.ops:
             lo, hi = s.lo, s.hi
             q = np.maximum(np.maximum(lo - P, P - hi), 0)
-            far = np.sqrt((q * q).sum(1))
+            far = np.sqrt(_dot(q, q))
             near = far < (d + k if sign > 0 else k - d + 1e-9)
             n = int(near.sum())
             if not n:
@@ -218,7 +225,7 @@ def project(f, P, steps=4, level=0.0):
     for _ in range(steps):
         g = gradient(f, P)
         d = f(P) - level
-        P -= np.clip(d / np.maximum((g * g).sum(1), 0.15), -0.05 * UNIT[0], 0.05 * UNIT[0])[:, None] * g
+        P -= np.clip(d / np.maximum(_dot(g, g), 0.15), -0.05 * UNIT[0], 0.05 * UNIT[0])[:, None] * g
     return P
 
 
@@ -313,7 +320,7 @@ def relax(g, f, steps=8, fixed=None, level=0.0):
     for i in range(steps):
         N = _unit(gradient(f, g.V))
         d = s(g.V) - g.V
-        d -= (d * N).sum(1, keepdims=True) * N
+        d -= _dot(d, N)[:, None] * N
         if fixed is not None:
             d[fixed] = 0
         P = g.V + 0.6 * d
@@ -728,7 +735,7 @@ def lip_loops(g, m, M):
     up = s >= 0
     arch = np.abs(s) ** 0.75
     bow = 1 - m.bow * np.exp(-(c / 0.16) ** 2) + 0.35 * m.bow * np.exp(-((np.abs(c) - 0.33) / 0.2) ** 2)
-    h = np.where(up, m.up * bow, m.lo * (1 - 0.1 * c * c)) * arch
+    h = np.where(up, m.up * bow, m.lo * (1 - 0.25 * c * c)) * arch * (1 - .45 * c ** 4)   # both lips run out thin
     sgn = np.where(up, 1.0, -1.0)
     rings, depth, t_ = [], [], []
 
@@ -818,15 +825,16 @@ def teeth(m, M, n=8, size=1.0, gap=0.35, lower=True, sharp=0.0):
 
 
 HEADS = {  # half widths in head heights: skull, cheeks, jaw corner, chin; how far the chin comes forward
-    "round": (0.42, 0.425, 0.33, 0.15, 0.00), "oval": (0.40, 0.375, 0.28, 0.12, 0.01),
-    "square": (0.40, 0.385, 0.335, 0.20, 0.03), "pear": (0.355, 0.425, 0.40, 0.19, 0.00),
-    "heart": (0.43, 0.395, 0.25, 0.085, 0.01), "long": (0.34, 0.325, 0.265, 0.125, 0.035),
+    "round": (0.42, 0.425, 0.33, 0.13, 0.00), "oval": (0.40, 0.37, 0.27, 0.105, 0.01),
+    "square": (0.39, 0.375, 0.345, 0.20, 0.03), "pear": (0.345, 0.42, 0.41, 0.17, 0.00),
+    "heart": (0.43, 0.385, 0.235, 0.075, 0.01), "long": (0.335, 0.315, 0.255, 0.115, 0.04),
 }
 
 
 def person_head(s, c, H):
     """The head of a person: distance function, eyes, mouth. s: a dict of numbers in head heights."""
     top, cheek, jaw, chin, out = [x * (1 if i == 4 else s["head_wide"]) for i, x in enumerate(HEADS[s["head"]])]
+    jaw, chin, grown = jaw * s["jaw"], chin * s["chin"], float(smooth(s["age"], 7, 20))
     c = _v(c)
     low = {"button": .050, "snub": .036, "bulb": .108, "long": .090, "hook": .108, "broad": .054}[s["nose"]] * s["nose_size"]
     near = .080 - (s["nose_z"] - low - s["mouth_z"])   # the lips need room under the nose
@@ -839,9 +847,11 @@ def person_head(s, c, H):
     b.add(ball(p(0, 0.05, 0.13), H * _v(top, 0.44, 0.37)))
     b.add(ball(p(0, -0.03, -0.13), H * _v(cheek * 0.96, 0.35, 0.33)), 0.20 * H)
     b.add(ball(p(jaw * 0.60, -0.02, -0.29), H * _v(jaw * 0.42, 0.19, 0.13)), 0.18 * H)
-    b.add(ball(p(0, -0.225 - out, -0.40), H * _v(chin, 0.115, 0.095)), 0.15 * H)
+    b.add(ball(p(0, -0.245 - out - .035 * (s["chin"] - 1), -0.395 - .12 * (s["chin"] - 1)), H * _v(chin, 0.105, 0.085)), 0.115 * H)
     ck = s["cheeks"]
-    b.add(ball(p(cheek * 0.60, -0.215, -0.165), H * 0.125 * ck), 0.16 * H)
+    # the apple of a child's cheek hangs low beside the mouth, a grown one sits high on the bone
+    b.add(ball(p(cheek * (.62 + .10 * grown), -.262 + .030 * grown, -.225 + .075 * grown), H * (.112 - .020 * grown) * ck), 0.13 * H)
+    b.add(ball(p(0, -.300, s["mouth_z"] + .015), H * _v(.125, .085, .095)), .12 * H)   # the teeth stand behind the lips
     if s["gaunt"] > 0:
         b.cut(ball(p(cheek * 0.92, -0.26, -0.27), H * 0.10 * s["gaunt"]), 0.17 * H)
     r = s["eye"] * H
@@ -867,40 +877,40 @@ def person_head(s, c, H):
     yb = trace(b, _v(0, c[1] - H, zb)[None], _v(0, 1, 0)[None])[0] + c[1] - H
     q = lambda y_, z_: _v(0, yn - y_ * H * n, zn + z_ * H * n)
     if kind == "button":
-        tip, rt = q(0.028, 0.0), 0.056
-        b.add(ball(tip + _v(0, 0.03 * H, 0.05 * H), H * n * _v(0.05, 0.05, 0.08)), 0.09 * H)
-        b.add(ball(tip, H * n * _v(0.060, 0.052, 0.050)), 0.045 * H)
-        wing = 0.036
+        tip, rt = q(0.040, 0.0), 0.056
+        b.add(limb((0, yb + 0.022 * H, zb), tip + _v(0, .020 * H, .02 * H), 0.030 * H, 0.040 * H * n), 0.07 * H)
+        b.add(ball(tip, H * n * _v(0.058, 0.052, 0.050)), 0.035 * H)
+        wing = 0.040
     elif kind == "snub":
-        tip, rt = q(0.055, 0.015), 0.05
-        b.add(limb((0, yb + 0.012 * H, zb), tip, 0.034 * H, 0.045 * H * n), 0.08 * H)
-        b.add(ball(tip, H * n * _v(0.056, 0.05, 0.047)), 0.04 * H)
-        wing = 0.036
+        tip, rt = q(0.068, 0.018), 0.05
+        b.add(limb((0, yb + 0.014 * H, zb), tip, 0.030 * H, 0.040 * H * n), 0.06 * H)
+        b.add(ball(tip, H * n * _v(0.054, 0.05, 0.047)), 0.03 * H)
+        wing = 0.040
     elif kind == "bulb":
-        tip, rt = q(0.075, -0.01), 0.095
+        tip, rt = q(0.070, -0.01), 0.080
         b.add(limb((0, yb + 0.005 * H, zb), tip + _v(0, 0.02 * H, 0.03 * H), 0.04 * H, 0.055 * H * n), 0.08 * H)
-        b.add(ball(tip, H * n * _v(0.105, 0.095, 0.092)), 0.045 * H)
-        wing = 0.05
+        b.add(ball(tip, H * n * _v(0.084, 0.080, 0.076)), 0.035 * H)
+        wing = 0.046
     elif kind == "long":
         tip, rt = q(0.15, -0.03), 0.052
-        b.add(limb((0, yb, zb + 0.02 * H), tip, 0.042 * H, 0.052 * H * n), 0.07 * H)
-        b.add(ball(tip, H * n * _v(0.060, 0.062, 0.056)), 0.03 * H)
-        wing = 0.044
+        b.add(limb((0, yb, zb + 0.02 * H), tip, 0.034 * H, 0.046 * H * n), 0.05 * H)
+        b.add(ball(tip, H * n * _v(0.056, 0.060, 0.054)), 0.025 * H)
+        wing = 0.046
     elif kind == "hook":
         tip, rt = q(0.12, -0.055), 0.05
         mid = _v(0, 0.5 * (yb + tip[1]) - 0.055 * H * n, 0.55 * zb + 0.45 * tip[2])
-        b.add(limb((0, yb, zb + 0.02 * H), mid, 0.040 * H, 0.046 * H * n), 0.07 * H)
-        b.add(limb(mid, tip, 0.046 * H * n, 0.046 * H * n), 0.03 * H)
-        wing = 0.044
+        b.add(limb((0, yb, zb + 0.02 * H), mid, 0.034 * H, 0.042 * H * n), 0.05 * H)
+        b.add(limb(mid, tip, 0.042 * H * n, 0.044 * H * n), 0.025 * H)
+        wing = 0.046
     else:  # broad
         tip, rt = q(0.055, 0.0), 0.065
-        b.add(limb((0, yb + 0.012 * H, zb), tip, 0.044 * H, 0.055 * H * n), 0.08 * H)
-        b.add(ball(tip, H * n * _v(0.070, 0.052, 0.050)), 0.05 * H)
-        wing = 0.048
-    w = _v(rt * 0.80 * H * n, 0.6 * (yn - tip[1]) * 0 + 0.028 * H * n, -0.014 * H * n)
-    b.add(ball(tip + w, H * n * wing * _v(0.92, 1.05, 0.85)), 0.022 * H)
+        b.add(limb((0, yb + 0.012 * H, zb), tip, 0.040 * H, 0.050 * H * n), 0.06 * H)
+        b.add(ball(tip, H * n * _v(0.068, 0.052, 0.050)), 0.035 * H)
+        wing = 0.054
+    w = _v(rt * 0.90 * H * n, 0.026 * H * n, -0.014 * H * n)
+    b.add(ball(tip + w, H * n * wing * _v(0.90, 1.10, 0.82)), 0.013 * H)
     if s["nostrils"]:
-        b.cut(ball(tip + _v(0.45 * rt * H * n, 0.012 * H * n, -(rt * 0.72) * H * n), H * n * _v(0.016, 0.026, 0.020)), 0.02 * H)
+        b.cut(ball(tip + _v(0.58 * rt * H * n, 0.008 * H * n, -(rt * 0.80) * H * n), H * n * _v(0.019, 0.030, 0.019)), 0.012 * H)
     # ears
     e = s["ears"]
     if e > 0:
@@ -912,9 +922,10 @@ def person_head(s, c, H):
         d = E @ _v(1, 0, 0)
         b.cut(ball(o + H * e * (0.046 * d + E @ _v(0, 0.018, -0.006)), H * e * _v(0.036, 0.078, 0.050), E), 0.018 * H)
         b.add(ball(o + H * e * (0.006 * d + E @ _v(0, -0.02, -0.058)), H * e * 0.022), 0.02 * H)
+        b.add(limb(o + H * e * (.022 * d + E @ _v(0, -.035, .020)), o + H * e * (.022 * d + E @ _v(0, .058, .022)), .012 * H * e, .010 * H * e), .012 * H)   # the inner fold
     skull = b
     f = Blob(sym=True).add(b)
-    f.add(ball(eye, r * (1 + s["lid"])), 0.66 * r)
+    f.add(ball(eye, r * (1 + s["lid"])), 0.85 * r)
     m = Mouth(bare, H, c[2] + s["mouth_z"] * H, s["mouth"] * H, axis=c[1], smile=s["mouth_smile"],
               upper=s["lip_up"], lower=s["lip_low"], thick=s["lip_thick"], skew=.35 * s["crooked"])
     return dict(skull=skull, f=f, eyes=eyes, mouth=m, nose=tip, nose_r=rt * n * H, c=c, H=H,
@@ -960,7 +971,7 @@ def face_relax(g, f, eyes, steps=14):
     for e in eyes:
         m = side * e.side > 0
         d = np.exp(-((lid - 0.36) / 0.085) ** 2) * smooth(g.data["lidup"], 0.05, 0.6) * 0.075 * e.r
-        d -= np.exp(-((lid - 0.16) / 0.10) ** 2) * smooth(g.data["lidup"], 0.0, 0.5) * 0.025 * e.r
+        d -= np.exp(-((lid - 0.16) / 0.10) ** 2) * smooth(g.data["lidup"], 0.0, 0.5) * 0.035 * e.r
         g.V[m & (lid > 0.05)] -= (d[:, None] * N)[m & (lid > 0.05)]
 
 
@@ -971,10 +982,11 @@ def features(g, f, h, s):
     x, au, v, grown = np.abs(q[:, 0]), np.abs(u), (z - m.line(u)) / H, float(np.interp(s["age"], [6, 18], [.45, 1]))
     hump = lambda a, r: np.exp(-(a / r) ** 2)
     on = (D["cave"] == 0) & (D["lip"] == 0) & (q[:, 1] < .12) & (np.abs(f(V)) < .012 * H)
-    d = -.012 * hump(au - 1.17, .12) * hump(v - .006, .022)
-    d -= .008 * hump(u, .62) * hump(v + m.lo / H + .030, .016)
-    d += .016 * grown * hump(u, .55) * hump(v + m.lo / H + .100, .045)
-    d -= .004 * hump(q[:, 0], .013) * smooth(v, m.up / H + .004, m.up / H + .020) * smooth(q[:, 2], (h["nose"][2] - h["c"][2]) / H - .01, (h["nose"][2] - h["c"][2]) / H - .04)
+    d = -.014 * hump(au - 1.17, .12) * hump(v - .006, .022)
+    d -= .014 * hump(u, .62) * hump(v + m.lo / H + .026, .017)
+    d += .018 * (.4 + .6 * grown) * hump(u, .50) * hump(v + m.lo / H + .095, .042)
+    lane = smooth(v, m.up / H - .004, m.up / H + .030) * smooth(q[:, 2], (h["nose"][2] - h["c"][2]) / H - .02, (h["nose"][2] - h["c"][2]) / H - .06)
+    d += (.0035 * hump(x - .026, .012) - .0055 * hump(x, .015)) * lane
     k = .22 * max(0.0, grown - .45) / .55 + w
     if k > .05:   # the fold from the nose past the corner of the mouth
         zm, b = (m.z - h["c"][2]) / H, m.half / H
@@ -988,14 +1000,14 @@ def features(g, f, h, s):
             side, t_ = np.where(r < best, np.sign(dx * -e[1] + dz * e[0]), side), np.where(r < best, (i + t) / 3, t_)
             best = np.minimum(r, best)
         thin = np.sin(np.pi * np.clip(t_ * .86 + .12, 0, 1)) ** .7
-        d -= .014 * k * hump(best, .015) * thin
+        d -= .011 * k * hump(best, .015) * thin
         d += .009 * k * hump(best - .036, .026) * thin * (side > 0)
     if w > 0:
         no = _Noise(int(s["seed"]) + 3)
         for e in h["eyes"]:
             a, el, rho = e.polar(V)
             below, r = e.lids(a)[1] - el, e.r / H * smooth(rho, 2.2 * e.r, 1.6 * e.r)
-            mid = smooth(a, -44, -24) * smooth(a, 48, 26)
+            mid = smooth(a, -44, -24) * smooth(a, 48, 26) * smooth(x - h["nose_r"] / H, .0, .07)
             d += r * w * (.055 * hump(below - 10, 6) - .060 * hump(below - 22, 5)) * mid
             ax, ay = a - e.A - 2, el - e.tilt
             rr, an = np.hypot(ax, ay), np.degrees(np.arctan2(ay, ax))
@@ -1055,6 +1067,31 @@ def brow_mesh(b, thick, M, mat="brow", bushy=0.0, seed=1):
     return g
 
 
+def brow_hairs(b, thick, M, seed=1, n=170):
+    """The brow as single hairs: upright at the nose, then swept outwards and into each other."""
+    rng = np.random.default_rng(seed)
+    s = rng.random(n) ** .9
+    at = lambda A, s: np.stack([np.interp(s, b.s, A[:, i]) for i in range(3)], 1)
+    P, N, T = at(b.path, s), _unit(at(b.n, s)), _unit(at(np.gradient(b.path, axis=0), s))
+    X = np.cross(N, T) * -b.side   # up, across the brow
+    X = X * np.where(X[:, 2:] < 0, -1, 1)
+    r = thick * b.H * (1.05 - .70 * s ** 1.7) * smooth(s, -.16, .20)
+    v = rng.uniform(-1, 1, n)
+    a = np.radians(np.interp(s, [0, .25, .6, 1], [52, 30, 10, -6]) - 34 * v + rng.normal(0, 6, n))
+    D = np.cos(a)[:, None] * T + np.sin(a)[:, None] * X
+    L = thick * b.H * (1.10 + .4 * rng.random(n)) * (1.0 - .2 * s) * (1 - .35 * np.maximum(v, 0))
+    t = np.array([0, .4, .75, 1.0])
+    C = (P + (v * r * .85)[:, None] * X - .3 * L[:, None] * D)[:, None] + (L[:, None] * t)[..., None] * D[:, None] + ((r * .30 + .004 * b.H)[:, None] * np.sin(.35 + t * 2.3) - .001 * b.H)[..., None] * N[:, None]
+    U = np.cross(D, N)
+    w = thick * b.H * .062 * np.array([.8, 1, .7, .12])[None, :, None] * (.8 + .5 * rng.random((n, 1, 1)))
+    V = np.stack([C + w * (math.cos(k) * U[:, None] + math.sin(k) * N[:, None]) for k in (0, TAU / 3, 2 * TAU / 3)], 2).reshape(-1, 3)
+    o = (np.arange(n) * 12)[:, None, None]
+    j, k = np.meshgrid(np.arange(3), np.arange(3), indexing="ij")
+    q = np.stack([j * 3 + k, j * 3 + (k + 1) % 3, j * 3 + 3 + (k + 1) % 3, j * 3 + 3 + k], -1).reshape(1, 9, 4)
+    g = Geo(V, (o + q).reshape(-1, 4), (o + np.array([[[2, 1, 0], [9, 10, 11]]])).reshape(-1, 3), mat=M["brow"])
+    return g.set("brow", np.repeat(.02 + .98 * s, 12)).set("browside", float(b.side))
+
+
 def lash_mesh(eye, M, length=0.13, count=3, thick=0.042):
     """A dark line on the upper lid, with a few long lashes towards the outside."""
     out = Geo()
@@ -1090,9 +1127,9 @@ SOUNDS = {  # jaw in degrees, the rest in head heights or as a factor of the mou
     "L": dict(jaw=11, up=.013, low=.004, wide=1.02, tongue=(.05, 1.0)),
     "SS": dict(jaw=1.8, up=.022, low=.022, wide=1.20),
     "smile": dict(wide=1.36, corner=.088, cheek=1.15, up=.004, low=.003, press=.95),
-    "frown": dict(wide=.96, corner=-.076, up=-.002, low=-.006, chin=1.0, lowout=.006),
+    "frown": dict(wide=1.02, corner=-.072, up=-.002, low=-.005, chin=1.0, lowout=.005),
     "mouth_wide": dict(wide=1.32, press=.85), "mouth_narrow": dict(wide=.55, out=.020, press=1.05),
-    "sneer": dict(up=.034, corner=.016, wide=1.03, nose=1.0, pw=.35),
+    "sneer": dict(up=.044, corner=.012, wide=1.03, nose=1.0, pw=.35),
     "cheek_puff": dict(puff=1.0, press=.72, wide=.93, jaw=0.5),
     "jaw_side": dict(shift=.030),
 }
@@ -1180,12 +1217,13 @@ def face_keys(g, f, eyes, mouth, brows, H, pivot, chin_z, nose, nose_r, loose=1.
 
         def move(dx, dz_, out=0.0):
             K = V.copy()
-            K[j] = project(f, V[j] + w[j, None] * np.stack([dx * side * H, 0 * T, dz_ * H], 1), 3, d0[j] + out * H * w[j])
+            dx = dx * np.where(on[j], 1, .4)   # skin that slides as far as the brow folds over itself between the eyes
+            K[j] = project(f, V[j] + w[j, None] * (np.stack([dx * side * H, 0 * T, dz_ * H], 1) + (.07 if loose >= 1 else 0) * H * nb), 4, d0[j] + out * H * w[j])   # it comes down from outside: from inside, the forehead tears it in two. Not with animals (loose < 1): there it comes down on the nose and pulls it into a spike
             return K
-        L = loose
+        L, nb = loose, _unit(gradient(f, V[j]))
         keys["brow_up" + s] = move(0 * T, L * (0.080 + 0.028 * np.sin(np.pi * T)))
-        keys["brow_down" + s] = move(-0.050 * (1 - T) * L, -L * (0.112 * (1 - T) ** 0.9 - 0.016 * T), 0.012 * (1 - T))
-        keys["brow_sad" + s] = move(-0.020 * (1 - T), L * (0.100 * (1 - T) ** 1.2 - 0.055 * T))
+        keys["brow_down" + s] = move(-0.060 * (1 - T) * L, -L * (0.155 * (1 - T) ** 0.9 - 0.030 * T), 0.018 * (1 - T))
+        keys["brow_sad" + s] = move(-0.026 * (1 - T), L * (0.118 * (1 - T) ** 1.2 - 0.066 * T), 0.008 * (1 - T))
     # ---------------- mouth
     m = mouth
     u, z = m.where(V)
@@ -1236,9 +1274,9 @@ def face_keys(g, f, eyes, mouth, brows, H, pivot, chin_z, nose, nose_r, loose=1.
         if snout:
             wide = 1 + .55 * (wide - 1)
         if furry and (corner > .03 or cheek):   # more pushes the skin of the cheek over its own fur
-            wide, corner, cheek = 1 + .6 * (wide - 1), .58 * corner, .10 * cheek
-        elif furry and corner < 0:
-            corner *= .42
+            wide, corner, cheek = 1 + .7 * (wide - 1), .90 * corner, .10 * cheek
+        elif furry and corner < 0:   # a beast smiles at rest: the frown has further to go
+            corner *= 1.5
         elif corner > .05:
             corner *= float(np.clip(apple / (.075 * H), .72, 1))
         P = V.copy()
@@ -1276,7 +1314,8 @@ def face_keys(g, f, eyes, mouth, brows, H, pivot, chin_z, nose, nose_r, loose=1.
         if nose_:
             q = np.abs(V[:, 0]) - 0.9 * nose_r
             w = np.exp(-(q / (0.05 * H)) ** 2 - ((V[:, 2] - nose[2]) / (0.05 * H)) ** 2) * face * (V[:, 1] < nose[1] + .12 * H)
-            dz += nose_ * 0.016 * H * w
+            dz += nose_ * 0.026 * H * w
+            bulge += nose_ * .013 * H * np.exp(-((np.abs(V[:, 0]) - 1.75 * nose_r) / (.035 * H)) ** 2 - ((V[:, 2] - nose[2] - .010 * H) / (.040 * H)) ** 2) * (V[:, 1] < nose[1] + .16 * H)   # the fold beside the nose
         dz, du, bulge, push = dz * tied, du * tied, bulge * tied, push * tied
         i = np.nonzero(actv & (np.abs(dz) + np.abs(du) * b + np.abs(push) + np.abs(bulge) + np.abs(lift - d0) > 1e-6))[0]
         q = i[~cave[i]]
@@ -1327,13 +1366,13 @@ def rgb(c, names=None):
     return _v(c)[:3]
 
 
-SKINS = {"porcelain": "#F6D9C9", "fair": "#F0C4A8", "peach": "#EDB592", "olive": "#D2A07A", "tan": "#BF8560",
-         "brown": "#9C6546", "deep": "#80503C", "ebony": "#6A4334"}
+SKINS = {  # as much light as skin gives back. Lighter looks right in this table and like chalk in every lamp
+         "porcelain": "#DAAE95", "fair": "#D09D7C", "peach": "#C58F6A", "olive": "#AD815B", "tan": "#9D6E4C", "brown": "#80573E", "deep": "#684432", "ebony": "#52362A"}
 HAIRS = {"black": "#17120F", "dark": "#2E1D15", "brown": "#5A3622", "chestnut": "#7A3E22", "ginger": "#C4551E",
          "blond": "#D9A95B", "straw": "#EBCB88", "grey": "#9A9692", "white": "#E9E4DC", "blue": "#2A5DA8",
          "pink": "#E0709A", "teal": "#1E8C8A", "red": "#A8201F", "green": "#4B8B3B"}
-IRISES = {"brown": "#6B3A17", "hazel": "#8C6424", "green": "#4C8A3F", "blue": "#2F78B8", "grey": "#6E8796",
-          "amber": "#D08A1E", "violet": "#7A50B0", "black": "#2A1A12", "ice": "#8FC7E8", "gold": "#F0B428"}
+IRISES = {"brown": "#5A2F14", "hazel": "#7A5522", "green": "#437A3A", "blue": "#2E6CA3", "grey": "#647A88",
+          "amber": "#B87818", "violet": "#7A50B0", "black": "#2A1A12", "ice": "#8FC7E8", "gold": "#F0B428"}
 
 
 class _Nodes:
@@ -1421,8 +1460,9 @@ def skin_material(name, size=1.0, style="film", rough=0.50, pores=0.35, freckles
         c = n.mix(n.ramp(f, 0.3, 0.7), n.mix(1.0, col, (0.72, 0.70, 0.70), "MULTIPLY"), col)
         return n.done(n.principled(Base_Color=c, Roughness=0.95, Normal=b, Sheen_Weight=0.7, Sheen_Roughness=0.4,
                                    Specular_IOR_Level=0.1, Subsurface_Weight=0.2, Subsurface_Scale=0.02 * size))
-    blot = n.noise(p, 5 * k, 3, 0.55)
-    c = n.mix(n.ramp(blot, 0.42, 0.75, 0, 0.35), col, n.mix(1.0, col, (1.0, 0.80, 0.74), "MULTIPLY"))
+    # nobody has one color: red patches, small ones that are deeper between them
+    c = n.mix(n.ramp(n.noise(p, 5 * k, 3, 0.55), 0.42, 0.75, 0, 0.45), col, n.mix(1.0, col, (1.0, 0.78, 0.70), "MULTIPLY"))
+    c = n.mix(n.ramp(n.noise(p, 17 * k, 3, 0.6), 0.48, 0.72, 0, 0.30), c, n.mix(1.0, c, (.94, .84, .78), "MULTIPLY"))
     if freckles:
         f = n("TexVoronoi", 0, {"feature": "F1"}, Vector=p, Scale=42 * k, Randomness=1.0)
         dots = n.m("MULTIPLY", n.ramp(f, 0.27, 0.12), n.ramp(n.noise(p, 20 * k, 1), 0.42, 0.56))
@@ -1430,12 +1470,14 @@ def skin_material(name, size=1.0, style="film", rough=0.50, pores=0.35, freckles
                   n.mix(1.0, col, (0.62, 0.36, 0.24), "MULTIPLY"))
     b = n.bump(n.m("ADD", n.noise(p, 95 * k, 2, 0.6), n.m("MULTIPLY", n.noise(p, 24 * k, 2), 0.6)), pores, 0.0016 * size)
     r = n.m("ADD", rough - 0.07, n.m("MULTIPLY", n.noise(p, 11 * k, 2), 0.14))
-    r = n("Mix", 0, None, _0=n.attr("wet"), _2=r, _3=0.16)   # a wet nose
-    return n.done(n.principled(Base_Color=c, Roughness=r, Normal=b, Subsurface_Weight=1.0 if sss is None else sss,
-                               Subsurface_Radius=n("Mix", 1, {"data_type": "VECTOR"}, _0=n.ramp(n.attr("sss"), 0.25, 1.0), _4=(.62, .55, .50), _5=(1.0, 0.42, 0.28)),
-                               Subsurface_Scale=n.m("MULTIPLY", n.attr("sss"), 0.011 * size),
-                               Specular_IOR_Level=0.36, Coat_Weight=0.05, Coat_Roughness=0.35,
-                               Sheen_Weight=0.08, Sheen_Roughness=0.35, Sheen_Tint=(1, .85, .78)))
+    r = n("Mix", 0, None, _0=n.attr("wet"), _2=r, _3=0.16)   # a wet nose, lips
+    m = n.done(n.principled(Base_Color=c, Roughness=r, Normal=b, Subsurface_Weight=1.0 if sss is None else sss,
+                            Subsurface_Radius=n("Mix", 1, {"data_type": "VECTOR"}, _0=n.ramp(n.attr("sss"), 0.25, 1.0), _4=(.60, .52, .46), _5=(1.0, 0.46, 0.30)),   # more red than this, and what is lost in the hollow of the mouth leaves green lips
+                            Subsurface_Scale=n.m("MULTIPLY", n.attr("sss"), 0.016 * size),
+                            Specular_IOR_Level=n.m("ADD", .45, n.m("MULTIPLY", n.m("MINIMUM", n.attr("wet"), 0), .45)), Coat_Weight=0.06, Coat_Roughness=0.30,   # wet -1: inside the mouth nothing shines
+                            Sheen_Weight=0.10, Sheen_Roughness=0.35, Sheen_Tint=(1, .80, .70)))
+    m.use_sss_translucency = m.use_thickness_from_shadow = True   # EEVEE: ears against the light
+    return m
 
 
 def _dial(n, arm, prop, default):
@@ -1452,7 +1494,7 @@ def _dial(n, arm, prop, default):
     return v
 
 
-def eye_material(name, iris, arm=None, ring=None, white="#F4EFEA", slit=0.0, glow=0.10):
+def eye_material(name, iris, arm=None, ring=None, white="#DDD3CB", slit=0.0, glow=0.06):
     """The ball with its iris. slit: 0 round pupil, 1 upright cat's slit, -1 lying goat's slit."""
     n = _Nodes(name)
     iris = rgb(iris, IRISES)
@@ -1474,8 +1516,8 @@ def eye_material(name, iris, arm=None, ring=None, white="#F4EFEA", slit=0.0, glo
     c = n.mix(n.ramp(n.m("ADD", r, n.m("MULTIPLY", n.m("SUBTRACT", fib, 0.5), 0.5)), 0.42, 0.78), ring, iris)
     c = n.mix(n.ramp(fine, 0.35, 0.72, 0, 0.6), c, n.mix(1.0, c, (0.45, 0.42, 0.42), "MULTIPLY"))
     # light falls through the cornea and collects on the far side: the lower half is brighter
-    c = n.mix(1.0, c, n("CombineColor", 0, None, Red=n.ramp(y, 0.75, -0.7, 0.42, 1.65), Green=n.ramp(y, 0.75, -0.7, 0.42, 1.65),
-                        Blue=n.ramp(y, 0.75, -0.7, 0.42, 1.65)), "MULTIPLY")
+    c = n.mix(1.0, c, n("CombineColor", 0, None, Red=n.ramp(y, 0.75, -0.7, 0.42, 1.40), Green=n.ramp(y, 0.75, -0.7, 0.42, 1.40),
+                        Blue=n.ramp(y, 0.75, -0.7, 0.42, 1.40)), "MULTIPLY")
     c.node.clamp_result = False
     c = n.mix(n.ramp(r, 0.74, 0.99), c, tuple(iris * 0.10))
     c = n.mix(n.ramp(pr, n.m("ADD", pup, 0.045), n.m("SUBTRACT", pup, 0.03)), c, (0.004, 0.004, 0.005))
@@ -1483,7 +1525,7 @@ def eye_material(name, iris, arm=None, ring=None, white="#F4EFEA", slit=0.0, glo
     p = _rest(n)
     wc = n.mix(n.ramp(r, 1.35, 2.4), w, w * _v(0.92, 0.70, 0.64))
     isw = n.ramp(r, 0.985, 1.05)
-    col = n.mix(isw, c, wc)
+    col = n.mix(n.ramp(y, 1.0, .40, .62, 0), n.mix(isw, c, wc), (.05, .035, .04))   # the shadow of the upper lid
     glowc = n.mix(isw, c, (0, 0, 0))
     sh = n.principled(Base_Color=col, Roughness=n.mix(isw, (.55, .55, .55), (.12, .12, .12)), Specular_IOR_Level=n.m("MULTIPLY", isw, 0.4),
                       Subsurface_Weight=n.m("MULTIPLY", isw, 0.25), Subsurface_Scale=0.003, Emission_Color=glowc, Emission_Strength=glow)
@@ -1503,7 +1545,7 @@ def cornea_material(name, arm=None):
     def spot(x, y, a, b):
         d = n("VectorMath", 1, {"operation": "DOT_PRODUCT"}, _0=nrm, _1=_unit(_v(x, y, -1.0)))
         return n.ramp(d, math.cos(math.radians(b)), math.cos(math.radians(a)))
-    k = n.m("ADD", spot(-0.30, 0.36, 5.5, 8.5), n.m("MULTIPLY", spot(0.26, -0.30, 1.5, 6.5), 0.30))
+    k = n.m("ADD", spot(-0.29, 0.25, 1.0, 5.0), n.m("MULTIPLY", spot(0.26, -0.30, 1.5, 6.5), 0.30))
     lp = n("LightPath", 0)
     e = n("Emission", 0, None, Color=(1, 1, 1), Strength=n.m("MULTIPLY", n.m("MULTIPLY", k, lp), n.m("MULTIPLY", _dial(n, arm, "catchlight", 1.0), 2.2)))
     m = n.done(n("AddShader", 0, None, _0=sh, _1=e))
@@ -1541,7 +1583,9 @@ def hair_material(name, color, var=0.25, gloss=0.35, mesh=False, size=1.0):
     hs = n("BsdfHairPrincipled", 0, {"model": "CHIANG", "parametrization": "COLOR"}, Color=col, Roughness=gloss, Radial_Roughness=0.45,
            Coat=0.05, IOR=1.5)
     n.done(hs, "CYCLES")
-    return n.done(n.principled(Base_Color=col, Roughness=0.45, Specular_IOR_Level=0.4), "EEVEE")
+    col = n("Gamma", 0, None, Color=col, Gamma=.80)   # light does not go from hair to hair here: dark hair would be much darker than in Cycles
+    col = n.mix(1.0, col, n("CombineColor", 0, None, **{k: n.ramp(along, 0, .45, .62, 1.0) for k in ("Red", "Green", "Blue")}), "MULTIPLY")   # nor does one hair darken the next: near the skin it has to be painted
+    return n.done(n.principled(Base_Color=col, Roughness=0.46, Specular_IOR_Level=0.15, Specular_Tint=n.mix(.6, (1, 1, 1), col)), "EEVEE")
 
 
 # ------------------------------------------------------------------ from numbers to Blender objects
@@ -1881,15 +1925,19 @@ def hand_shape(n=4, fat=1.0, length=1.0):
         o = i - (n - 1) / 2
         k = _v(o * gap, 0.475 - 0.018 * o * o - (0.02 if i == n - 1 else 0), 0)
         b.add(limb((o * gap * 0.55, 0.05, 0), k, 0.105 * fat, 0.088 * fat, 0.80, (0, 0, 1)), 0.075)
-        th, c, p, f = math.radians(6.5 * o), 0.10, k - _v(0, 0.03, 0), Blob()
+        th, c, p, f = math.radians(6.5 * o), .10 + .05 * i, k - _v(0, 0.03, 0), Blob()   # a hand at rest is a little closed, most at the small finger
+        b.add(ball(k + _v(0, -.02, -.052 * fat), rf * _v(.95, 1.15, .80)), .035)   # knuckles
         pts = [p]
         for j, L in enumerate((0.215, 0.145, 0.105)):
             d = _v(math.sin(th) * math.cos(c), math.cos(th) * math.cos(c), math.sin(c))
             q = p + d * L * long[i] * length
             r0, r1 = rf * (1.02 - 0.07 * j), rf * (0.97 - 0.07 * j)
             f.add(limb(p, q, r0, r1), 0.02)
-            bones["f_%d_%d" % (i + 1, j + 1)] = (p, q, _basis(d, (0, 0, 1))[:, 2])
-            p, c = q, c + 0.17
+            z = _basis(d, (0, 0, 1))[:, 2]
+            if j:
+                f.add(ball(p - z * .22 * rf, r0 * .90), .015)
+            bones["f_%d_%d" % (i + 1, j + 1)] = (p, q, z)
+            p, c = q, c + 0.22 + .02 * i
             pts.append(p)
         F.add(f)
     b.add(F, 0.045)
@@ -1906,17 +1954,33 @@ def hand_shape(n=4, fat=1.0, length=1.0):
     return b, bones
 
 
+def nails(bones, n, fat):
+    """One nail on every last finger bone, sunk into the skin at its edges."""
+    out, rf = Geo(), (.060 if n == 4 else .078) * fat
+    u, v = [x.ravel() for x in np.meshgrid(np.linspace(-1, 1, 7), np.linspace(-1, 1, 7), indexing="ij")]
+    q = (np.arange(6)[:, None] * 7 + np.arange(6)).ravel()
+    for name, (a, b, up) in bones.items():
+        if name[-1] != "3":
+            continue
+        d, r = _unit(b - a), rf * (.92 if name[0] == "t" else .83)
+        edge = np.maximum(np.abs(u), np.abs(v))
+        w = u * (1 - .10 * v * v) * 0.95
+        R = r * (1.07 - .16 * smooth(edge, .70, 1) - .05 * smooth(v, .3, 1))
+        out.join(Geo(b + (v * .62 - .02)[:, None] * r * d + R[:, None] * (np.sin(w)[:, None] * np.cross(d, up) - np.cos(w)[:, None] * up), np.stack([q, q + 7, q + 8, q + 1], 1)))
+    return out
+
+
 AGE = [2, 5, 8, 13, 18, 30, 55, 75, 90]
 BY_AGE = dict(height=[.88, 1.05, 1.24, 1.52, 1.72, 1.76, 1.74, 1.66, 1.58], heads=[2.9, 3.2, 3.7, 4.7, 5.4, 5.6, 5.4, 5.0, 4.7],
               eye=[.172, .170, .162, .150, .143, .138, .130, .120, .112], eye_z=[-.075, -.055, -.040, -.015, 0, .01, .01, .01, .01],
               eye_x=[.198, .197, .192, .180, .172, .168, .165, .162, .160], iris=[.60, .59, .57, .53, .50, .49, .48, .47, .46],
-              lid_up=[31.5, 31, 30, 28.5, 27, 25.5, 24, 21, 18.5], lid_low=[34, 34, 33, 31, 29, 27, 25, 23, 21],
-              cheeks=[1.25, 1.2, 1.1, 1.0, .95, .9, .9, .85, .8], socket=[0, 0, 0, .10, .22, .32, .42, .65, .9],
-              ears=[.95, .98, 1, 1, .98, 1, 1.06, 1.18, 1.28], nose_size=[.72, .80, .88, .95, 1, 1.05, 1.12, 1.22, 1.3],
-              neck=[.00, .02, .05, .13, .18, .18, .16, .13, .10], leg=[.34, .36, .395, .44, .47, .475, .47, .455, .44],
+              lid_up=[35, 34.5, 33, 30, 27, 25.5, 24, 21, 18.5], lid_low=[34, 34, 33, 31, 29, 27, 25, 23, 21],
+              cheeks=[1.25, 1.2, 1.1, 1.0, .95, .9, .9, .85, .8], socket=[.25, .28, .32, .38, .45, .52, .60, .78, .95],
+              ears=[.95, .98, 1, 1, .98, 1, 1.06, 1.18, 1.28], nose_size=[.72, .80, .86, .86, .84, .86, .98, 1.14, 1.25],
+              neck=[.06, .09, .12, .17, .21, .21, .19, .16, .13], leg=[.34, .36, .395, .44, .47, .475, .47, .455, .44],
               shoulder=[.108, .108, .108, .112, .118, .122, .122, .115, .108], limb=[1.35, 1.2, 1.02, .92, .95, 1, 1.02, .92, .85],
               hands=[1.10, 1.10, 1.08, 1.06, 1.04, 1.04, 1.06, 1.10, 1.12], stoop=[0, 0, 0, .1, 0, 0, .1, .55, 1.0],
-              gaunt=[0, 0, 0, 0, 0, .05, .2, .5, .8], brow_bone=[0, 0, 0, .1, .2, .3, .45, .6, .7])
+              gaunt=[0, 0, 0, 0, 0, .05, .2, .45, .75], brow_bone=[.12, .12, .14, .2, .3, .4, .5, .62, .72])
 BUILDS = {  # factors for: girth of the trunk, belly, shoulders, limbs, hips
     "thin": (.78, 0, .92, .74, .86), "average": (1, .10, 1, 1, 1), "stocky": (1.24, .30, 1.10, 1.24, 1.12),
     "round": (1.36, 1.0, 1.02, 1.16, 1.30), "strong": (1.18, 0, 1.38, 1.38, .98), "pear": (.98, .35, .88, 1.04, 1.40),
@@ -2058,7 +2122,7 @@ def person_bones(J, T, H, hand_len, hand_bones, eyes):
         par = "hand" if j == "1" else "%s_%d" % (i, int(j) - 1)
         B.add(n, hand(a), hand(c), R @ up, par, both=True)
         th = n.startswith("thumb")
-        amount = {"1": 1.10, "2": 1.28, "3": 0.80}[j] if not th else {"1": 0.42, "2": 0.55, "3": 0.80}[j]
+        amount = {"1": 1.05, "2": 1.18, "3": 0.72}[j] if not th else {"1": 0.42, "2": 0.55, "3": 0.80}[j]
         for sd in (".L", ".R"):
             fingers.append((n + sd, "ctl_fingers" + sd, amount, 0))
     B.fingers = fingers
@@ -2201,10 +2265,10 @@ def cloth(f, cuts, step, sym=True, rounds=8, fine=((), (), ())):
 
 
 def folds(g, bones, amp, size, seed=0, still=None):
-    """Creases across the limbs, more at the joints. bones: (a, b, radius, how much at a, middle, b)."""
+    """Creases: across a limb and more at its joints, or along a body that hangs. size: from one to the next. bones: (a, b, radius, how much at a, middle, b, across 1 or along 0)."""
     k, V, N = _Noise(seed), g.V, g.normals()
     best, H = np.full(len(V), 1e9), np.zeros(len(V))
-    for a, b, r, m0, m1, m2 in bones:
+    for a, b, r, m0, m1, m2, over in bones:
         a, b = _v(a), _v(b)
         L = np.linalg.norm(b - a)
         d = (b - a) / L
@@ -2214,10 +2278,10 @@ def folds(g, bones, amp, size, seed=0, still=None):
         X = _basis(d, (0.1, 1, 0.2))
         an = np.arctan2(q @ X[:, 0], q @ X[:, 2])
         t = np.clip(s / L, 0, 1)
-        P = np.stack([s / size + 0.55 * np.cos(an * 1.0 + s / size * 0.45), 1.15 * np.cos(an), 1.15 * np.sin(an)], 1)
+        turn = 1.15 + 1.5 * (1 - over)
+        P = np.stack([s / size * (.25 + .75 * over) + .9 * np.cos(an + 7 * r + s / size * .35), turn * np.cos(an), turn * np.sin(an)], 1)
         n = k(P + 11.3 * m0 + 5 * r) + 0.45 * k(P * 1.9 + 3)
-        ridge = (1 - np.abs(n) * 2.1).clip(-0.4, 1)
-        ridge = np.sign(ridge) * np.abs(ridge) ** 1.6
+        ridge = (1 - np.abs(n) * 2.4).clip(-.3, 1)   # it rises over the skin and never dives into it
         m = np.where(t < 0.5, m0 + (m1 - m0) * smooth(t, 0, 0.45), m1 + (m2 - m1) * smooth(t, 0.55, 1))
         near = dist < best
         best = np.where(near, dist, best)
@@ -2279,9 +2343,13 @@ def cloth_material(name, color, kind="cotton", second=None, pattern=None, size=1
     c = n.mix(n.ramp(big, 0.3, 0.75, 0, 0.22), c, n.mix(1.0, c, (0.62, 0.62, 0.66), "MULTIPLY"))
     k = dict(Roughness=0.86, Sheen_Weight=0.25, Sheen_Roughness=0.4, Specular_IOR_Level=0.2)
     f = 1 / size
-    if kind in ("knit", "wool"):
+    if kind == "wool":   # a thick felted weave
+        h = n.m("ADD", n.noise(p, 330 * f, 3, .7), n.m("MULTIPLY", n.noise(p, 60 * f, 3), 1.2))
+        k.update(Normal=n.bump(h, .55, .0030 * size), Sheen_Weight=.7, Sheen_Roughness=.5, Roughness=.95)
+        c = n.mix(n.ramp(n.noise(p, 420 * f, 2), .35, .7), n.mix(1.0, c, (.66, .66, .70), "MULTIPLY"), c)
+    elif kind == "knit":
         x = n("SeparateXYZ", 0, None, Vector=p)
-        g = 150 * f if kind == "knit" else 110 * f
+        g = 180 * f
         y = n.m("ADD", n.m("MULTIPLY", x.node.outputs[1], 0.8), x)
         u = n.m("ABSOLUTE", n.m("SINE", n.m("MULTIPLY", y, g * math.pi)))
         v = n.m("ABSOLUTE", n.m("SINE", n.m("ADD", n.m("MULTIPLY", x.node.outputs[2], g * math.pi * 1.25), n.m("MULTIPLY", u, 1.5))))
@@ -2436,21 +2504,26 @@ def clump(S, rng, guides, amount=0.7, spread=0.2, start=0.15):
     t = np.linspace(0, 1, k)
     c = (amount * smooth(t, start, 1.0) + (1 - amount) * 0.85 * t ** 5)[None, :, None]   # every lock ends in a point
     off = (R - G[:, 0])[:, None] * spread
-    return S * (1 - c) + (G + off) * c, near
+    S = S * (1 - c) + (G + off) * c
+    d = np.linalg.norm(off[:, 0], axis=1)   # the outer hairs of a lock are shorter, or it ends like a broom
+    x = t[None] * (1 - .42 * rng.random((m, 1)) ** .6 * np.clip(d / (2.2 * d.mean() + 1e-12), .15, 1)[:, None]) * (k - 1)
+    i = np.minimum(x.astype(int), k - 2)
+    w, r = (x - i)[..., None], np.arange(m)[:, None]
+    return S[r, i] * (1 - w) + S[r, i + 1] * w, near
 
 
 HAIR = {  # vol: height over the skull, clump, curl: (radius, turns), count
-    "bob": dict(vol=.075, clump=.62, curl=0, count=17000, to=-.40, locks=110),
-    "long": dict(vol=.075, clump=.60, curl=0, count=19000, to=-.72, locks=110),
-    "short": dict(vol=.055, clump=.72, curl=0, count=15000, length=.24, locks=150),
-    "messy": dict(vol=.085, clump=.86, curl=0, count=16000, length=.33, locks=95, wild=.55),
+    "bob": dict(vol=.075, clump=.58, curl=0, count=21000, to=-.40, locks=260),
+    "long": dict(vol=.075, clump=.56, curl=0, count=23000, to=-.72, locks=240),
+    "short": dict(vol=.055, clump=.52, curl=0, count=24000, length=.24, locks=520),
+    "messy": dict(vol=.085, clump=.74, curl=0, count=24000, length=.30, locks=260, wild=.34),
     "curly": dict(vol=.10, clump=.80, curl=(.042, 2.6), count=15000, length=.50, locks=230, wild=.3),
     "afro": dict(vol=.0, clump=.35, curl=(.012, 7), count=30000, length=.26, locks=700, out=1.0),
-    "slick": dict(vol=.045, clump=.55, curl=0, count=15000, length=.55, locks=130),
+    "slick": dict(vol=.045, clump=.50, curl=0, count=20000, length=.55, locks=240),
     "sides": dict(vol=.040, clump=.80, curl=(.010, 1.2), count=6500, length=.17, locks=70, wild=.5),
-    "bun": dict(vol=.030, clump=.40, curl=0, count=15000, locks=120, tie=(0, .30, .46)),
-    "ponytail": dict(vol=.030, clump=.40, curl=0, count=14000, locks=120, tie=(0, .47, .24)),
-    "pigtails": dict(vol=.030, clump=.40, curl=0, count=15000, locks=120, tie=(.43, .16, .04)),
+    "bun": dict(vol=.046, clump=.45, curl=0, count=20000, locks=170, tie=(0, .30, .46)),
+    "ponytail": dict(vol=.044, clump=.45, curl=0, count=19000, locks=170, tie=(0, .47, .24)),
+    "pigtails": dict(vol=.044, clump=.45, curl=0, count=20000, locks=170, tie=(.43, .16, .04)),
     "mohawk": dict(vol=.0, clump=.75, curl=0, count=9000, length=.34, locks=60, wild=.2),
 }
 
@@ -2461,7 +2534,8 @@ def scalp_mask(P, h, style, line=None):
     az = np.degrees(np.arctan2(np.abs(q[:, 0]), -q[:, 1]))
     hl = (h["hair_line"] if line is None else line) + (.05 if HAIR.get(style, {}).get("tie") else 0)
     z = np.interp(az, [0, 25, 48, 66, 84, 100, 125, 180], [hl, hl - .005, hl - .05, .06, -.10, -.04, -.20, -.33])
-    m = smooth(q[:, 2] - z, -0.015, 0.02)
+    z = z + .016 * _Noise(3)(q * _v(13, 13, 5))   # no hairline is drawn with a ruler
+    m = smooth(q[:, 2] - z, -0.022, 0.026)
     if style == "sides":
         m *= smooth(q[:, 2] - np.interp(az, [0, 70, 110, 180], [-1, .10, .20, .16]), .04, -.02) * smooth(az, 62, 76)
     if style == "mohawk":
@@ -2488,7 +2562,7 @@ def grow_hair(h, g, style, rng, amount=1.0, length=1.0, part=0.35, fringe=True, 
     side = np.where(q[:, 0] > part * 0.30, 1.0, -1.0)
     front = (az < 62) & (q[:, 2] > h["hair_line"] - 0.06) & (q[:, 1] < -0.02)
     tie = k.get("tie")
-    vol = k["vol"] * H * (0.65 + 0.35 * rng.random(n))
+    vol = k["vol"] * H * (0.65 + 0.35 * rng.random(n)) * (1 + .45 * no(q * 10 + 3))   # it lies in waves, some locks higher than others
     top = smooth(q[:, 2], 0.10, 0.42)
     down = _v(0, 0, -1)
     if tie is not None:
@@ -2568,7 +2642,11 @@ def grow_hair(h, g, style, rng, amount=1.0, length=1.0, part=0.35, fringe=True, 
         ok = ~((np.abs(e[..., 0]) < .30) & (e[..., 1] < -.15) & (e[..., 2] < h["hair_line"] - (.13 if not fringe else .30)) & (e[..., 2] > -.55)).any(1)
         S, n, front, side = S[ok], int(ok.sum()), front[ok], side[ok]
     S = _resample(S, 15)
-    near = np.zeros(n, int)
+    if tie is None and "to" not in k and style != "sides":   # hair that falls forward ends over the brows: they act
+        e = (S - c) / H
+        hit = (np.abs(e[..., 0]) < .34) & (e[..., 1] < -.15) & (e[..., 2] < h["brow_top"] + .022) & (e[..., 2] > -.3)
+        S = S[:, :1] + (S - S[:, :1]) * np.where(hit.any(1), np.maximum(hit.argmax(1) - 1, 3) / 14, 1.0)[:, None, None]
+    loose, near = S.copy(), np.zeros(n, int)
     group = (side > 0) + 2 * (front & fringe) if "to" in k else near   # a lock never joins hair from both sides of the parting, or fringe and side
     for j in np.unique(group):
         w = np.nonzero(group == j)[0]
@@ -2591,12 +2669,25 @@ def grow_hair(h, g, style, rng, amount=1.0, length=1.0, part=0.35, fringe=True, 
         S = S + (r * H * smooth(t, 0.05, 0.5))[None, :, None] * (np.cos(a)[..., None] * U + np.sin(a)[..., None] * W)
     frizz = 0.006 * H * smooth(t, 0.2, 1.0)
     S = S + frizz[None, :, None] * rng.normal(size=(n, 1, 3))
+    fine = np.ones(n)
+    if style not in ("afro", "curly", "sides", "mohawk"):   # single hairs that go their own way, and a thin soft edge at the forehead
+        a, lock = rng.random(n) < .010, near
+        b = (scalp_mask(P[ok] if "to" in k and tie is None else P, h, style) < .8) & (rng.random(n) < .5)
+        for sel, lo, hi, up in ((a, .55, .95, .030 if tie is not None or "to" in k else .015), (b, .16, .42, .020)):
+            x = loose[sel]
+            m_, z = len(x), len(t) - 1
+            q_ = t[None] * (lo + (hi - lo) * rng.random((m_, 1))) * z
+            i = np.minimum(q_.astype(int), z - 1)
+            w, r = (q_ - i)[..., None], np.arange(m_)[:, None]
+            x = x[r, i] * (1 - w) + x[r, i + 1] * w
+            x = x + (t ** 1.4)[None, :, None] * H * up * rng.random((m_, 1, 1)) * (_unit(x - c) + .7 * rng.normal(size=(m_, 1, 3)))
+            S, near, fine = np.concatenate([S, x]), np.concatenate([near, lock[sel]]), np.concatenate([fine, np.full(m_, .5)])
     e = (S - c) / H   # nothing hangs before the eyes and the mouth
     wide = max(.33, (h["eyes"][0].c[0] + .95 * h["eyes"][0].r) / H)
     ok = ~((np.abs(e[..., 0]) < wide - .12 * (e[..., 2] < -.1)) & (e[..., 1] < -.17) & (e[..., 2] < h["eye_top"]) & (e[..., 2] > -.55)).any(1)
-    S, near = S[ok], near[ok]
+    S, near, fine = S[ok], near[ok], fine[ok]
     ties = [] if tie is None else [project(f, (c + H * _v(tie) * _v(sd, 1, 1))[None], 6, 0.03 * H)[0] for sd in ((1, -1) if tie[0] else (1,))]
-    return S, near, ties
+    return S, near, ties, fine
 
 
 # ------------------------------------------------------------------ putting a person together
@@ -2856,24 +2947,34 @@ def _defaults(s, seed):
     d = {k: float(np.interp(age, AGE, v)) for k, v in BY_AGE.items()}
     pick = lambda *a: a[int(rng.integers(len(a)))]
     wob = lambda x, by: x * float(1 + by * rng.uniform(-1, 1))
-    for k, by in dict(eye=.07, eye_x=.03, ears=.12, nose_size=.12, cheeks=.10, iris=.04, heads=.05, height=.04).items():
+    for k, by in dict(eye=.09, eye_x=.05, ears=.18, nose_size=.14, cheeks=.14, iris=.05, heads=.05, height=.04).items():
         d[k] = wob(d[k], by)
+    face = np.random.default_rng(seed + 501)   # a second die: what is thrown with the first one stays as it is
+    near, vary = lambda x, by: float(x + by * face.uniform(-1, 1)), lambda x, by: float(x * (1 + by * face.uniform(-1, 1)))
+    d["lid_up"], d["lid_low"] = vary(d["lid_up"], .10), vary(d["lid_low"], .10)
+    kid = float(smooth(age, 16, 9))   # round young faces need larger differences, or they are all siblings
+    for k, by in dict(eye=.12, eye_x=.06, cheeks=.22, nose_size=.18, ears=.15).items():
+        d[k] = vary(d[k], by * kid)
+    d["eye_z"] = near(d["eye_z"], .010 + .014 * kid)
+    d["lid_up"] -= 6.0 * kid
+    d["lid_low"] -= 2.5 * kid
+    d["nose_size"] *= 1 - .22 * kid
     old = age > 58
-    d.update(age=age, head=pick("round", "oval", "heart", "square", "pear", "long") if age > 11 else pick("round", "round", "oval", "heart", "pear"),
-             nose=pick("button", "snub", "button") if age < 13 else pick("snub", "broad", "long", "hook", "bulb") if age < 58 else pick("bulb", "long", "hook", "broad"),
+    d.update(age=age, head=pick("round", "oval", "heart", "square", "pear", "long") if age > 11 else pick("round", "square", "oval", "heart", "pear"),
+             nose=pick("button", "snub", "broad") if age < 13 else pick("snub", "broad", "long", "hook", "bulb") if age < 58 else pick("bulb", "long", "hook", "broad"),
              build="average" if age < 13 else pick(*BUILDS), skin=pick(*SKINS), mood=pick("cheerful", "gentle", "neutral"),
-             head_wide=wob(1.0, .05), eye_out=.26, eye_turn=4, lid_wide=52, eye_tilt=float(rng.uniform(-2, 7)), almond=float(rng.uniform(.15, .40)) + .25 * (age > 13), lid=.052, crooked=float(rng.choice([-1, 1]) * rng.uniform(.04, .10)),
-             nose_z=-.165 + .02 * (age > 13), nostrils=True, mouth=.125 + .02 * (age > 13), mouth_z=-.285 + .01 * (age > 13), mouth_smile=.10,
-             lip_up=.024, lip_low=.038, lip_thick=.020, hair_line=float(np.interp(age, [3, 12, 30, 80], [.285, .275, .265, .275])), girth=1.0, shoulders=1.0, limbs=1.0, hips=1.0, belly=1.0, bust=0.0, arms=1.0,
-             feet=1.12 if age < 13 else 1.05, neck_wide=1.0, fingers=4, finger_fat=1.12 if age < 13 else 1.0, brow_thick=.026, brow_height=.006,
-             brow_angle=0.0, brow_arch=.35, brow_long=1.0, bushy=.15 if not old else .5, lashes=0, freckles=0.0, blush=.75, wrinkles=float(np.interp(age, [35, 60, 85], [0, .5, 1])),
+             head_wide=vary(wob(1.0, .05), .05 * kid), jaw=vary(1.0, .09 + .06 * kid), chin=vary(1.0, .20), eye_out=.20, eye_turn=4, lid_wide=near(52, 3), eye_tilt=float(rng.uniform(-4, 9)) + 1.5, almond=float(rng.uniform(.10, .50)) + .25 * (age > 13), lid=.052, crooked=float(rng.choice([-1, 1]) * rng.uniform(.04, .10)),
+             nose_z=near(-.165 + .02 * (age > 13), .014), nostrils=True, mouth=vary(.125 + .02 * (age > 13), .17 + .06 * kid) * (1 - .15 * kid), mouth_z=near(-.285 + .01 * (age > 13), .012), mouth_smile=near(.08, .05),
+             lip_up=vary(.024 - .005 * (age < 13), .28), lip_low=vary(.038 - .004 * (age < 13), .24), lip_thick=vary(.023, .15), hair_line=near(float(np.interp(age, [3, 12, 30, 80], [.318, .298, .268, .275])), .018), girth=1.0, shoulders=1.0, limbs=1.0, hips=1.0, belly=1.0, bust=0.0, arms=1.0,
+             feet=1.12 if age < 13 else 1.05, neck_wide=1.0, fingers=4, finger_fat=1.12 if age < 13 else 1.0, brow_thick=vary(.027, .24) * (1 + .25 * kid), brow_height=near(.004 + .003 * kid, .010),
+             brow_angle=near(4 * kid, 4), brow_arch=near(.34 - .06 * kid, .18), brow_long=vary(1.0, .10), bushy=.15 if not old else .5, lashes=0, freckles=0.0, blush=float(np.interp(age, [8, 20, 60], [.75, .50, .55])), wrinkles=float(np.interp(age, [35, 60, 85], [0, .5, 1])),
              style="film", pupil=.44, catchlight=1.0, teeth=8, tooth_gap=.35, tooth_size=1.0, part=float(rng.choice([-1, 1])) * .5, fringe=bool(rng.random() < .6),
              hair_length=1.0, hair_amount=1.0, wild=None, beard="none", glasses="none", hat="none", scarf=False, pattern=None, layers=None,
              palette=int(rng.integers(len(PALETTES))), quality=1.0, seed=seed, skirt=0.0, species=None, slit=0.0, sharp=0.0, legs=2, wings=False, ears_=None, tail=None,
              eyes=pick("brown", "hazel", "green", "blue", "grey", "amber"))
     skin = s.get("skin", d["skin"])
     if skin in ("brown", "deep", "ebony"):
-        d["eyes"] = pick("brown", "hazel", "amber")
+        d["eyes"] = pick("brown", "brown", "hazel")
     d["hair_color"] = pick("grey", "white") if old else pick("black", "dark", "black") if skin in ("deep", "ebony") else pick("black", "dark", "brown") if skin in ("brown", "tan") else pick("dark", "brown", "chestnut", "ginger", "blond")
     d["hair"] = pick("sides", "slick", "short", "bun") if old else pick("bob", "short", "messy", "curly", "pigtails", "ponytail")
     d["top"] = pick("sweater", "shirt", "vest") if old else pick("hoodie", "tee", "sweater", "shirt")
@@ -2886,8 +2987,8 @@ def _defaults(s, seed):
         for k, by in dict(eye=.08, eye_x=.04).items():
             d[k] = float({"eye": .150, "eye_x": .195}[k] * (1 + by * rng.uniform(-1, 1)))
         d.update(age=9, heads=1.86 if four else 2.5, height=.62 if four else 1.0, eye_z=.045, eye_turn=11, lid_up=32, lid_low=35, lid=.075, crooked=0.0, iris=.62, almond=.45, eye_tilt=6, ears=1.0,
-                 build="average", hair="none", top="none", bottom="none", shoes="bare", feet=1.45, hands=1.15, fingers=3, finger_fat=1.25, cheeks=1.0, mouth=.20, mouth_smile=.16, eye_out=.40,
-                 teeth=8, tooth_size=.55, tooth_gap=.5, sharp=.35, wrinkles=0, gaunt=0, nostrils=True, leg=.29, limb=1.25, neck=-.05, neck_wide=1.35, stoop=0, blush=0, brow_height=.004, brow_thick=.024, lip_thick=.012,
+                 build="average", hair="none", top="none", bottom="none", shoes="bare", feet=1.45, hands=1.15, fingers=3, finger_fat=1.25, cheeks=1.0, jaw=1.0, chin=1.0, brow_arch=.35, brow_long=1.0, mouth=.20, mouth_smile=.16, eye_out=.40,
+                 teeth=8, tooth_size=.55, tooth_gap=.5, sharp=.35, wrinkles=0, gaunt=0, nostrils=True, leg=.29, limb=1.25, neck=-.05, neck_wide=1.35, stoop=0, blush=0, brow_height=.004, brow_thick=.022, lip_thick=.012,
                  slit=0.0, mood="cheerful", pupil=.46, shoulder=.105, brow_angle=4)
         d.update(BEAST)
         d.update(SPECIES[s["species"]])
@@ -2895,7 +2996,7 @@ def _defaults(s, seed):
         d["species"], d["legs"] = s["species"], 2
         if four:   # small animals on four legs live from a big head
             d["heads"] = 1.86 + .3 * max(d["heads"] - 2.35, 0)
-        d["hair_color"] = d["marks"] if sum(rgb(d["marks"])) < .35 * sum(rgb(d["coat"])) else _shift(d["coat"], .22)   # the brows: always well darker than the coat
+        d["hair_color"] = _shift(s.get("coat", d["coat"]), .40)   # the brows: the coat again, darker, or they look glued on
     bad = set(s) - set(d) - {"colors", "name"}
     if bad:
         raise ValueError("unknown: %s. There are: %s" % (", ".join(sorted(bad)), ", ".join(sorted(d))))
@@ -2930,10 +3031,11 @@ def _paint(P, base, spots):
     return col
 
 
-def _blush(base, much=1.0):
-    """A warmer, redder tone of the same skin."""
+def _blush(base):
+    """A redder tone of the same skin. On dark skin blood shows as depth, not as red."""
     b = rgb(base)
-    return np.clip(b * _v(1.04, 0.60, 0.54) + _v(0.05, .004, .004) * much, 0, 1)
+    k = float(np.interp(b @ _v(.21, .72, .07), [.04, .45], [.45, 1]))
+    return np.clip(b * (1 + k * _v(.02, -.46, -.50)) + k * _v(.05, 0, .004), 0, 1)
 
 
 def _shift(c, light=1.0, warm=0.0):
@@ -2966,7 +3068,8 @@ def person(name="Person", seed=None, coll=None, **say):
         egg = Blob(sym=True, soft=.012 * T).add(ball((0, -.004 * T, zm_), T * _v(.158, .150, 0) + _v(0, 0, .66 * J["tor"]))).add(ball((0, -.020 * T, zm_ - .20 * J["tor"]), T * _v(.150, .150, 0) + _v(0, 0, .48 * J["tor"])), .06 * T)
         egg.add(limb(J["neck"] - _v(0, 0, .05 * T), J["head"] + _v(0, 0, .06 * H), .10 * T, .11 * T), .06 * T)
         trunk = egg
-    h["fringe_z"], h["eye_top"] = s["eye_z"] + s["eye"] * 1.25 + 0.060, s["eye_z"] + s["eye"] * 1.02
+    h["brow_top"] = s["eye_z"] + s["eye"] * (1.15 + .8 * s["brow_arch"]) + s["brow_height"] + s["brow_thick"]
+    h["fringe_z"], h["eye_top"] = min(h["brow_top"] + .035, s["hair_line"] - .04), s["eye_z"] + s["eye"] * 1.02
     f = Blob(sym=True).add(trunk).add(A, 0.040 * T).add(L, 0.030 * T)
     tail = None
     if s["tail"]:
@@ -2985,7 +3088,12 @@ def person(name="Person", seed=None, coll=None, **say):
     q = s["quality"]
     sh = H / ((38 if four else 46 + 12 * min(1.0, 1.5 * s["wrinkles"])) * q)   # folds need a finer net
     xh = 0.50 * H
-    fx, fy, fz = [(-xh, xh, sh)], [(J["headc"][1] - 0.6 * H, J["headc"][1] + 0.1 * H, sh * 1.1)], [(T - 1.02 * H, T + 0.02 * H, sh), (0, 0.07 * T, T / 190)]
+    fx, fy, fz = [(-xh, xh, sh)], [(J["headc"][1] - 0.6 * H, J["headc"][1] + (.1 if beast else .2) * H, sh * 1.1)], [(T - 1.02 * H, T + 0.02 * H, sh), (0, 0.07 * T, T / 190)]
+    if beast:   # the marks of the brows, the line under the nose
+        z = J["headc"][2] + (s["eye_z"] + 1.05 * s["eye"]) * H
+        fz.append((z, z + .16 * H, sh * .62)), fx.append((-.03 * H, .03 * H, sh * .5))
+    else:   # wings of the nose, lips and chin
+        fx.append((-.13 * H, .13 * H, sh * .62)), fz.append((h["mouth"].z - .07 * H, h["nose"][2] + .06 * H, sh * .62))
     if not (four or wings):   # thin arms need a net that is finer than they are
         ar = [float(-A((J["elbow"] + (J["wrist"] - J["elbow"]) * k)[None])[0]) for k in (.5, .95)]
         fs = max(min(ar) / 2.6, T / 260)
@@ -3024,6 +3132,9 @@ def person(name="Person", seed=None, coll=None, **say):
         g.drop_faces(best[1][g.Q].any(1))
         Q = hg.Q if sd > 0 else hg.Q[:, ::-1]
         o = Geo((J["wrist"] + (hg.V * hl) @ R.T) * m, Q)
+        nl = nails(hbones, s["fingers"], s["finger_fat"])
+        nl = Geo((J["wrist"] + (nl.V * hl) @ R.T) * m, nl.Q if sd > 0 else nl.Q[:, ::-1]).set("nail", 1.0)
+        o.join(nl)
         o.data["hand"] = np.full(len(o.V), float(sd))
         g.join(o)
         ends = sorted(sorted([l for l in open_edges(g) if near(l, g.V)], key=len)[-2:], key=lambda l: (g.V[l].mean(0) * m) @ d)
@@ -3067,8 +3178,12 @@ def person(name="Person", seed=None, coll=None, **say):
         o = eyeball(e, M, s["iris"], detail=32)
         g.join(o.set("eye", 1.0).set("eyeside", float(e.side)))
     brows = [Brow(f, e, H, s["brow_height"] + .10 * s["crooked"] * e.side, s["brow_long"], s["brow_angle"], s["brow_arch"] * (1 + 1.5 * s["crooked"] * e.side)) for e in h["eyes"]]
-    for b in brows:
-        g.join(brow_mesh(b, s["brow_thick"], M, bushy=s["bushy"], seed=seed))
+    h["brows"] = brows
+    for b in brows if not beast else ():
+        hairy = s["style"] == "film"
+        g.join(brow_mesh(b, s["brow_thick"] * (.45 if hairy else 1), M, bushy=s["bushy"], seed=seed))
+        if hairy:
+            g.join(brow_hairs(b, s["brow_thick"], M, seed, int(330 * (1 + s["bushy"]))))
     for e in h["eyes"]:
         g.join(lash_mesh(e, M, count=int(s["lashes"]), thick=(.050 if s["lashes"] else .042) if not beast else .034))
     # ---- clothes first decide which skin nobody will ever see
@@ -3117,7 +3232,8 @@ def person(name="Person", seed=None, coll=None, **say):
     # ---- weights
     E = g.edges()
     net = Spread(len(g.V), E)
-    g.data.setdefault("hand", np.zeros(len(g.V)))
+    for k in ("hand", "brow"):
+        g.data.setdefault(k, np.zeros(len(g.V)))
     onhand = g.data["hand"] != 0
     W, names = B.weights(g.V, only={"trunk", "head", "arm", "leg", "tail", "ear"})
     if onhand.any():
@@ -3134,41 +3250,68 @@ def person(name="Person", seed=None, coll=None, **say):
         k = g.data["eyeside"] == sd
         W[k] = 0
         W[k, ix[n]] = 1
+    if beast and h["ears"]:   # a big ear reaches the nose by distance alone, and would pull it along: it gets only its own side of the head
+        for sd, e_ in ((1, ".L"), (-1, ".R")):
+            own = smooth(g.V[:, 0] * sd / h["ears"]["line"][0][0], .35, .70)
+            for n in ne:
+                lost = W[:, ix[n + e_]] * (1 - own)
+                W[:, ix[n + e_]] -= lost
+                W[:, ix["head"]] += lost
     # ---- expressions, only where the face is
     lo = h["c"][2] - 0.80 * H
     fi = np.nonzero((g.V[:, 2] > lo) & (np.abs(g.V[:, 0]) < 0.75 * H) & (g.data["hand"] == 0) & (W[:, ix["head"]] + W[:, ix["eye.L"]] + W[:, ix["eye.R"]] > .05))[0]
     sub = Geo(g.V[fi])
     sub.data = {k: v[fi] for k, v in g.data.items()}
     piv = h["c"] + H * _v(0, 0.03, -0.18)
-    fk = face_keys(sub, f, h["eyes"], m, brows, H, piv, h["c"][2] - 0.49 * H, h["nose"], h["nose_r"], jaws=float(np.interp(s["muzzle"][0], [.10, .30], [1, .62])) * (.75 if h["beak"] else 1) if beast else 1.0, snout=beast and not h["beak"] and s["muzzle"][0] > .14, furry=beast and not h["beak"])
+    fk = face_keys(sub, f, h["eyes"], m, brows, H, piv, h["c"][2] - 0.49 * H, h["nose"], h["nose_r"], loose=.8 if beast else 1.0, jaws=float(np.interp(s["muzzle"][0], [.10, .30], [1, .62])) * (.75 if h["beak"] else 1) if beast else 1.0, snout=beast and not h["beak"] and s["muzzle"][0] > .14, furry=beast and not h["beak"])
     keys = {}
     much = smooth(W[fi, ix["head"]] + W[fi, ix["eye.L"]] + W[fi, ix["eye.R"]], .38, .92)[:, None]   # the face ends where the neck begins
     for k, P in fk.items():
         X = g.V.copy()
         X[fi] += (P - X[fi]) * much
         keys[k] = X
+    if beast and h["ears"]:   # the ears say it too: outwards and back in degrees. Part of the keys, so whoever moves the face moves them
+        l = h["ears"]["line"]
+        for k, (a, b) in dict(brow_sad=(32, 14), brow_down=(18, 44), brow_up=(-9, -14), squint=(6, 8), smile=(12, 6), frown=(12, 10), sneer=(8, 22)).items():
+            for sd in (1, -1):
+                key = k if k in keys else k + (".L" if sd > 0 else ".R")
+                w = sum(W[:, ix[n + (".L" if sd > 0 else ".R")]] for n in ne)
+                i = np.nonzero(w > .01)[0]
+                o = l[0] * _v(sd, 1, 1)
+                x = g.V[i] - o
+                for deg, ax in ((a, _v(0, 1, 0)), (b, _v(-1, 0, 0))):
+                    t = math.radians(deg) * (sd if ax[1] else 1)
+                    x = x * math.cos(t) + np.cross(ax, x) * math.sin(t) + np.outer(x @ ax, ax) * (1 - math.cos(t))
+                keys[key][i] += w[i, None] * (x + o - g.V[i])
     # ---- color
     c, blush = h["c"], _blush(SKINS.get(s["skin"], s["skin"]))
     skin = SKINS.get(s["skin"], s["skin"])
     hz = lambda *p: tuple(c + H * _v(p))
     b = s["blush"]
     e0 = h["eyes"][0]
-    spots = [(hz(.25, -.30, -.17), H * _v(.12, .2, .09), blush, b), (tuple(h["nose"]), H * _v(.07, .10, .06), blush, b * .55),
-             (hz(.43, .07, -.06), H * _v(.08, .2, .14), blush, .55), (hz(0, -.3, -.42), H * .09, blush, b * .4),
-             (tuple(e0.c + _v(0, -e0.r, 0)), e0.r * _v(1.5, 1.6, 1.3), _shift(blush, .92), .09 + .30 * s["wrinkles"]),
+    base = rgb(skin)
+    spots = [(hz(0, -.35, .22), H * _v(.30, .3, .16), base * _v(1.04, 1.0, .88), .40), (hz(0, -.1, -.46), H * _v(.42, .4, .13), base * _v(.90, .84, .82), .55),   # the forehead golden, the jaw deeper
+             (hz(.25, -.30, e0.c[2] / H - c[2] / H - 1.0 * s["eye"] - .035), H * _v(.12, .2, .085), blush, b), (tuple(h["nose"]), H * _v(.075, .10, .06), blush, b * .80),
+             (tuple(h["ear"]), H * _v(.10, .2, .16), blush, .85), (hz(0, -.3, -.42), H * .09, blush, b * .45),
+             (tuple(e0.c + _v(0, -e0.r, 0)), e0.r * _v(1.5, 1.6, 1.3), _shift(blush, .92), .14 + .30 * s["wrinkles"]),
              (tuple(J["elbow"] + _v(0, .02 * T, 0)), .03 * T, blush, .4), (tuple(J["knee"] + _v(0, -.03 * T, 0)), .035 * T, blush, .45)]
     for n, (a, z, _) in hbones.items():
         if n.endswith("3"):
-            spots.append((tuple(J["wrist"] + R @ (_v(z) * hl)), .10 * hl, blush, .55))
-        if n.endswith("1"):
-            spots.append((tuple(J["wrist"] + R @ (_v(a) * hl + _v(0, 0.05, -0.08) * hl)), .07 * hl, blush, .35))
+            spots.append((tuple(J["wrist"] + R @ (_v(z) * hl)), .07 * hl, blush, .45))
+        elif n.endswith("1"):
+            spots.append((tuple(J["wrist"] + R @ (_v(a) * hl + _v(0, 0.03, -0.07) * hl)), .065 * hl, blush, .40))
     col = _paint(g.V, skin, spots)
     lip = (g.data["lip"] * np.clip(1.2 - np.abs(g.data["lipt"] - 0.42) * 1.2, 0, 1))[:, None]
-    lip *= float(np.interp(s["age"], [4, 14, 40, 80], [.62, .80, .82, .55]))
-    col = col * (1 - lip) + lip * np.clip(blush * _v(.94, .64, .66), 0, 1)
+    lip *= float(np.interp(s["age"], [4, 14, 40, 80], [.80, .85, .85, .60]))
+    k = float(np.interp(base @ _v(.21, .72, .07), [.06, .45], [0, 1]))   # dark lips are plum, light ones rose
+    col = col * (1 - lip) + lip * np.clip(base * (_v(.78, .58, .66) * (1 - k) + _v(.96, .46, .50) * k) + _v(.012, 0, .004), 0, 1)
+    nl = g.data.get("nail", np.zeros(len(g.V)))
+    col = np.where(nl[:, None] > 0, np.clip(.86 * base + .06 + .06 * blush, 0, 1), col)
+    if not beast:
+        g.data["wet"] = .5 * nl + np.where(g.data["cave"] > 0, -1, .55 * lip[:, 0] * (1 - np.clip(np.abs(g.data["lipt"]), 0, 1) ** 6)) + .45 * ((g.data["lidside"] != 0) & (g.data["lid"] < .05) & (g.data["lidup"] < 0))
     rim = ((g.data["lidside"] != 0) & (g.data["lid"] < .05) & (g.data["lash"] == 0)).astype(float)[:, None]
     over = smooth(g.data["lidup"], -.05, .30)[:, None]   # the edge of the upper lid belongs to the lashes, the lower one is skin that is a little wet
-    col = col * (1 - rim) + rim * (over * (.12 * col + _v(.012, .006, .004)) + (1 - over) * (.60 * col + .28 * blush))
+    col = col * (1 - rim) + rim * (over * (.12 * col + _v(.012, .006, .004)) + (1 - over) * (.52 * col + .44 * blush))
     hair_c = rgb(s["hair_color"], HAIRS)
     if s["hair"] != "none" and not beast:
         hm = scalp_mask(g.V, h, s["hair"]) * (np.abs(h["skull"](g.V)) < 0.03 * H)
@@ -3186,10 +3329,10 @@ def person(name="Person", seed=None, coll=None, **say):
     thin = np.minimum(thin, np.where(g.data["lipt"] != 0, .35 + .65 * smooth(g.data["lipt"], 1.0, 2.0), 1.0))
     # near the openings light must not leak into the hollow behind the skin: it comes back green
     q = (g.V - _v(0, m.axis, m.z)) / H
-    thin = np.minimum(thin, 1 - .75 * np.exp(-(q[:, 0] / .20) ** 2 - (q[:, 2] / .13) ** 2) * (q[:, 1] < 0.1))
+    thin = np.minimum(thin, 1 - .75 * np.exp(-(q[:, 0] / .24) ** 2 - ((q[:, 2] + (0 if beast else .03)) / (.13 if beast else .18)) ** 2) * (q[:, 1] < 0.1))
     for e in h["eyes"]:
-        thin = np.minimum(thin, 1 - .6 * np.exp(-(((g.V - e.c) / (1.7 * e.r)) ** 2).sum(1)))
-    g.data["sss"] = thin * (.55 if beast else 1)
+        thin = np.minimum(thin, 1 - .7 * np.exp(-(((g.V - e.c) / (1.8 * e.r)) ** 2).sum(1)))
+    g.data["sss"] = thin * (.55 if beast else 1) * np.where(g.data["hand"] != 0, .5, 1) * (nl == 0)   # a nail is an open sheet, light would get lost under it
     # ---- leave out what the clothes cover
     dead = hide
     g.drop_faces(dead[g.Q].all(1))
@@ -3291,10 +3434,10 @@ BEAST = dict(skull=(.42, .40, .37), cheek=(.22, .24, .22), muzzle=(.20, .13, .11
              pattern=None, marks="#3A2A20", tip=None, toes=3, legs=2, wings=False, naked=False, lip="#3A211D",
              quad=dict(leg=.47, long=.62, chest=.150, waist=.120, limb=.036, paw=.046, neck=.085))
 SPECIES = {
-    "fox": dict(snout=(.060, .050, .046), coat="#D8672A", under="#F6EBDD", socks="#33211B", tip="#F6EBDD", muzzle=(.27, .105, .085, -.19, .05), skull=(.41, .39, .34), cheek=(.25, .22, .19), eyes="amber",
-                ears_=("point", .44, .17, .27, .27, 16), tail=(.62, .088, "sweep"), fluff=1.5, mood="sly", quad=dict(leg=.47, long=.62, chest=.142, waist=.112, limb=.031, paw=.043, neck=.092)),
-    "cat": dict(coat="#8D8A88", under="#F3EEE7", muzzle=(.09, .13, .085, -.17, .01), snout=(.034, .028, .024), nose_color="#C97F7B", skull=(.45, .39, .35), cheek=(.27, .22, .19),
-                ears_=("point", .30, .16, .29, .29, 14), eyes="green", pattern="stripes", tail=(.70, .036, "up"), pupil=.40, fur=.055, quad=dict(leg=.46, long=.66, chest=.118, waist=.105, limb=.031, paw=.043, neck=.090)),
+    "fox": dict(snout=(.056, .048, .043), coat="#D8672A", under="#F6EBDD", socks="#33211B", tip="#F6EBDD", muzzle=(.25, .130, .100, -.19, .045), skull=(.41, .39, .34), cheek=(.23, .22, .17), eyes="amber",
+                ears_=("point", .44, .18, .27, .27, 16), tail=(.62, .088, "sweep"), fluff=1.0, mood="sly", quad=dict(leg=.47, long=.62, chest=.142, waist=.112, limb=.031, paw=.043, neck=.092)),
+    "cat": dict(coat="#8D8A88", under="#F3EEE7", mouth=.165, muzzle=(.10, .135, .085, -.17, .01), snout=(.046, .034, .030), nose_color="#C97F7B", skull=(.44, .39, .35), cheek=(.23, .21, .17),
+                ears_=("point", .37, .18, .28, .29, 14), eyes="green", pattern="stripes", tail=(.70, .036, "up"), pupil=.40, fur=.055, quad=dict(leg=.46, long=.66, chest=.118, waist=.105, limb=.031, paw=.043, neck=.090)),
     "dog": dict(coat="#C99457", under="#F5E8D2", muzzle=(.24, .155, .125, -.18, .03), snout=(.075, .055, .052), ears_=("flop", .42, .15, .34, .27, 20), eyes="brown", tail=(.40, .040, "up"),
                 quad=dict(leg=.48, long=.62, chest=.150, waist=.118, limb=.038, paw=.054, neck=.108)),
     "wolf": dict(coat="#6F7680", under="#E4E2DD", marks="#3E434B", muzzle=(.30, .125, .105, -.18, .04), snout=(.058, .046, .042), ears_=("point", .36, .14, .26, .30, 12), eyes="gold", tail=(.55, .075, "low"), fluff=1.6, fur=.09, mood="grumpy",
@@ -3347,6 +3490,8 @@ def beast_head(s, c, H):
     front = lambda x, z, f: trace(f, _v(x, c[1] - 1.5 * H, z)[None], _v(0, 1, 0)[None])[0] + c[1] - 1.5 * H
     y = front(ex, ez, b)
     b.cut(ball((ex * 1.02, y - .80 * r, ez + .05 * r), r * _v(1.05, 1, .95)), .7 * r)
+    if not beak:   # the bone the brows ride on
+        b.add(limb((ex * .35, y - .012 * H, ez + 1.10 * r), (ex * 1.35, y + .05 * H, ez + 1.12 * r), .030 * H, .016 * H), .11 * H)
     eye = _v(ex, y + r * (1 - s["eye_out"]), ez)
     k = dict(turn=s["eye_turn"], A=s["lid_wide"], U=s["lid_up"], L=s["lid_low"], tilt=s["eye_tilt"], almond=s["almond"], lid=s["lid"])
     eyes = [Eye(eye * _v(sd, 1, 1), r, sd, **k) for sd in (1, -1)]
@@ -3378,8 +3523,8 @@ def beast_head(s, c, H):
         E, line = Blob(), None
         if kind == "point":
             q = o + up * L * H
-            E.add(limb(o, q, H * ew, H * .022, .36, fwd))
-            hol = limb(o + up * .05 * H + fwd * .070 * H * ew / .15, q + fwd * .012 * H, H * ew * .74, H * .010, .42, fwd)
+            E.add(limb(o, q, H * ew, H * .022, .42, fwd))
+            hol = limb(o + up * .05 * H + fwd * .066 * H * ew / .15, q + fwd * .010 * H, H * ew * .78, H * .010, .56, fwd)
             line = [o, q]
         elif kind == "round":
             q = o + up * L * H * .9
@@ -3577,8 +3722,11 @@ def coat(g, s, J, h, W, names, T, H):
     lay(under, s["under"])
     ey, er = s["eye_z"], s["eye"]
     if not s["beak"]:
-        face = head * smooth(q[:, 2], ey - er * .55 + .02, ey - er * 1.05 - .02) * smooth(q[:, 1], .12, -.06)
+        edge = .13 * smooth(np.abs(q[:, 0]), .22, .50) * (s["muzzle"][0] > .2)   # on a fox the white runs down at the sides
+        face = head * smooth(q[:, 2] + edge, ey - er * .55 + .02, ey - er * 1.05 - .02) * smooth(q[:, 1], .12, -.06)
         face = np.maximum(face, head * smooth(q[:, 2], ey - .02, ey - .10) * np.exp(-(np.abs(q[:, 0]) / (s["muzzle"][1] * 1.0)) ** 4) * smooth(q[:, 1], -.30, -.42))
+        if s["muzzle"][0] > .2:   # on a long nose the coat runs down to its tip, the white stays at the sides
+            face *= 1 - np.exp(-(q[:, 0] / (.62 * s["muzzle"][1])) ** 4) * smooth(q[:, 2] - (h["tip"][2] - h["c"][2]) / H, s["muzzle"][2] * .25, s["muzzle"][2] * .75)
         lay(face, s["under"])
     elif pat == "flecks" or pat == "face":   # the face disc of an owl, the cheeks of a penguin
         for e in h["eyes"]:
@@ -3608,10 +3756,17 @@ def coat(g, s, J, h, W, names, T, H):
         o, z = e["line"][0], _unit(e["line"][-1] - e["line"][0])
         if s["socks"] and not s["mask"]:
             lay(isear * smooth((P - o) @ z, .55 * s["ears_"][1] * H, .85 * s["ears_"][1] * H) * (1 - inn), s["socks"])
-        lay(inn, s["inner"])
-        D["inner"] = inn
+        up = (P - o) @ z / (s["ears_"][1] * s["ears"] * H)
+        lay(inn, rgb(s["inner"]) * (.30 + .70 * smooth(up, .15, .75))[:, None])   # dark where it goes into the head
+        D["inner"], D["tuft"] = inn, inn * smooth(up, .62, .08) * (s["ears_"][0] in ("point", "long"))
     if s["tip"] and "tail" in D:
         lay(smooth(D["tail"], .66 + .05 * 0, .74), s["tip"])
+    for b in h["brows"]:   # brows are fur of another color on the ridge over the eye
+        t, dz = b.near(V)
+        m = smooth(np.abs(dz) / (s["brow_thick"] * 1.35 * H * (1.05 - .62 * np.clip(t, 0, 1) ** 1.4)), 1.25, .75) * smooth(t, -.12, .02) * smooth(t, 1.10, .90)
+        m *= head * (V[:, 0] * b.side > 0) * (q[:, 1] < -.05) * (np.abs(D["lidside"]) * (D["lid"] < .3) == 0)
+        lay(m, rgb(s["hair_color"], HAIRS))
+        D["mark"] = np.maximum(D.get("mark", 0), m)
     # bare parts: nose, lips, lids, soles, beak
     bare = np.zeros(len(V))
     if s["snout"]:
@@ -3628,6 +3783,10 @@ def coat(g, s, J, h, W, names, T, H):
     lip = np.clip(D["lip"] * (np.abs(D["lipt"]) < 1.1), 0, 1)
     if not s["beak"]:
         lay(lip * .9, s["lip"])
+        if s["snout"]:   # the line from the nose down to the mouth
+            m = head * np.exp(-(q[:, 0] / .013) ** 2) * (V[:, 2] < h["nose"][2]) * (V[:, 2] > h["mouth"].line(0) - .004 * H) * (q[:, 1] < -.3)
+            lay(m, s["lip"])
+            bare = np.maximum(bare, m)
     rim = ((D["lidside"] != 0) & (D["lid"] < .10)).astype(float)
     lay(rim * .92, _v(.030, .018, .015) if not s["naked"] else base * .4)
     D["bare"] = np.clip(np.maximum.reduce([bare, lip, rim, D["cave"], (D["lidside"] != 0) * smooth(D["lid"], .34, .16)]), 0, 1)
@@ -3689,19 +3848,20 @@ def pelt(K, ob, g, s, J, h, W, names, B, rng, T, H, cover=None, under=None):
     chest = np.exp(-(np.linalg.norm((V - (J["neck"] + _v(0, -.05 * T, -.05 * T))) / (T * _v(.10, .10, .13)), axis=1)) ** 2)
     L *= 1 + .9 * fl * chest * (1 - head)
     if "inner" in D:
-        L *= 1 - .55 * D["inner"]
+        L *= 1 - .55 * D["inner"] + 1.9 * D["tuft"]
+    L *= 1 + .5 * D["mark"]
     if "hand" in D:
         L *= np.where(D["hand"] != 0, .30, 1)
     no = _Noise(int(s["seed"]) + 9)
     L = f * L * (1 + .22 * no(V * 26 / T))
-    ok = (1 - smooth(D["bare"], .1, .6)) * (D["eye"] == 0) * (D["cave"] == 0) * (D["teeth"] == 0) * (D["tongue"] == 0) * (D["brow"] == 0) * (D["lash"] == 0)
-    for e in h["eyes"]:   # short around the eyes, or they drown
-        L *= .18 + .82 * smooth(np.linalg.norm(V - e.c, axis=1), 1.15 * e.r, 1.9 * e.r)
-    br = V[D["brow"] > 0][::4]
-    if len(br):   # and short around the brows, or long fur swallows them
-        k = np.nonzero(np.linalg.norm(V - br.mean(0), axis=1) < .5 * H)[0]
-        near = np.concatenate([np.sqrt(((p[:, None] - br[None]) ** 2).sum(2).min(1)) for p in np.array_split(V[k], max(1, len(k) // 512))])
-        L[k] *= .16 + .84 * smooth(near, .025 * H, .110 * H)
+    ok = (1 - smooth(D["bare"], .1, .6)) * (D["eye"] == 0) * (D["cave"] == 0) * (D["teeth"] == 0) * (D["tongue"] == 0) * (D["lash"] == 0)
+    for e in h["eyes"]:   # short around the eyes and combed away from them, or they drown
+        x = V - e.c
+        n = np.linalg.norm(x, axis=1)
+        L *= .30 + .70 * smooth(n, 1.15 * e.r, 2.1 * e.r)
+        flow += (head * 1.6 * smooth(n, 1.9 * e.r, 1.2 * e.r))[:, None] * x / n[:, None]
+    for b in h["brows"]:   # the brow sweeps up and outwards
+        flow += (D["mark"] * (V[:, 0] * b.side > 0))[:, None] * _v(1.5 * b.side, 0, .9)
     lp = np.exp(-(np.abs((V[:, 2] - h["mouth"].z) / (.06 * H))) ** 2) * (q[:, 1] < -.2) * head
     L *= 1 - .45 * lp
     sole = smooth(-N[:, 2], .75, .95) * (V[:, 2] < .012 * T)
@@ -3723,10 +3883,22 @@ def pelt(K, ob, g, s, J, h, W, names, B, rng, T, H, cover=None, under=None):
         S = S[:, :1] + (S - S[:, :1]) * k[:, None, None]
     S, cell = _cells(S, max(.030 * H, .22 * f), rng, .62)
     tone = 1 + .20 * no(cell[:, None] * _v(1.7, 3.1, 5.3)) + .10 * rng.normal(size=n)
-    col = np.clip(get(D["Col"]) * tone[:, None], 0, 1)
+    col = get(D["Col"])
+    if "tuft" in D:
+        tf = (get(D["tuft"]) > rng.random(n))[:, None] * .9
+        col = col * (1 - tf) + tf * rgb(s["under"])
+    col = np.clip(col * tone[:, None], 0, 1)
     mat = hair_material(K.name + " fur", s["coat"], .16, .42)
-    uv = add_face_uv(ob, g)
-    return hair_object(K.name + ".fur", S, .0030 * H, col, mat, K.coll, ob, uv(face, ab), .22)
+    uv, rad = add_face_uv(ob, g), np.full(n, .0030 * H)
+    if s["species"] in ("cat", "fox", "mouse", "rabbit"):   # whiskers: a few hairs beside the nose grow long
+        for sd in (1, -1):
+            for i in range(7):
+                p = h["tip"] + H * _v(sd * s["muzzle"][1] * (.80 + .12 * (i % 2)), .03 + .022 * (i % 4), .004 - .024 * (i // 3))
+                k = int(np.linalg.norm(P - p, axis=1).argmin())
+                d, t = _unit(_v(sd, -.12 + .10 * (i % 4), .20 - .17 * (i // 3))), np.linspace(0, 1, 6)[:, None]
+                S[k] = P[k] + H * (.30 + .05 * (i % 3)) * (d * t + _v(0, .12, -.16) * t * t)
+                col[k], rad[k] = (.85, .82, .78), .0032 * H
+    return hair_object(K.name + ".fur", S, rad, col, mat, K.coll, ob, uv(face, ab), .22)
 
 
 def feathers(K, s, J, T, W_of, mat):
@@ -3830,7 +4002,7 @@ def hanging_hair(name, S, radius, color, mat, coll, W, names, taper=0.35):
     me.edges.foreach_set("vertices", np.stack([i, i + 1], 1).astype(np.int32).ravel())
     t = np.linspace(0, 1, k)
     w = me.attributes.new("width", "FLOAT", "POINT")
-    w.data.foreach_set("value", np.tile(radius * (1 - (1 - taper) * t ** 2.5), m).astype(np.float32))
+    w.data.foreach_set("value", (np.broadcast_to(np.asarray(radius, float).reshape(-1, 1), (m, 1)) * (1 - (1 - taper) * t ** 2.5)).astype(np.float32).ravel())
     c = me.attributes.new("Col", "FLOAT_COLOR", "POINT")
     c.data.foreach_set("color", np.concatenate([np.repeat(np.broadcast_to(color, (m, 3)), k, 0), np.ones((m * k, 1))], 1).astype(np.float32).ravel())
     me.materials.append(mat)
@@ -3903,7 +4075,7 @@ def strands(P, N, D, L, k=7, lift=0.5, bend=0.8):
 TOPS = {  # ease (room between skin and cloth) in body heights, sleeve 0..1, hem in trunk lengths above the crotch
     "tee": dict(ease=.0065, sleeve=.40, hem=.02, kind="cotton", amp=.0038), "shirt": dict(ease=.0075, sleeve=1, hem=.00, kind="cotton", amp=.0046, collar=1, buttons=5),
     "sweater": dict(ease=.0120, sleeve=1, hem=.10, kind="knit", amp=.0062, ribs=1), "hoodie": dict(ease=.0130, sleeve=1, hem=.08, kind="cotton", amp=.0066, ribs=1, hood=1),
-    "coat": dict(ease=.0165, sleeve=1, hem=-.62, kind="wool", amp=.0055, collar=1.7, buttons=4), "raincoat": dict(ease=.0170, sleeve=1, hem=-.50, kind="rain", amp=.0060, hood=1, buttons=4),
+    "coat": dict(ease=.0165, sleeve=1, hem=-.62, kind="wool", amp=.0055, collar=1.7, buttons=4), "raincoat": dict(ease=.0170, sleeve=1, hem=-.50, kind="rain", amp=.0075, hood=1, collar=1.35, buttons=4, flare=.045),
     "vest": dict(ease=.0135, sleeve=0, hem=.10, kind="knit", amp=.0045, ribs=1), "dress": dict(ease=.0070, sleeve=.30, hem=-.72, kind="cotton", amp=.0040, flare=.055),
     "tank": dict(ease=.0055, sleeve=0, hem=.02, kind="cotton", amp=.0032)}
 
@@ -3939,7 +4111,7 @@ class Wardrobe:
         if shape:
             g.V = shape(g.V)
         if amp:
-            folds(g, bones, amp * T, 0.95, w.seed, still(g.V) if still else None)
+            folds(g, bones, amp * T, .050 * T, w.seed, still(g.V) if still else None)
         N, first = g.normals(), len(w.trim)
         for l in open_edges(g):
             mid = g.V[l].mean(0)
@@ -4030,8 +4202,8 @@ class Wardrobe:
             raise ValueError("top: %r. There are: %s" % (kind, ", ".join(TOPS)))
         e = k["ease"] * T * (1 + 0.2 * layer)
         f = Blob(sym=True).add(w.swell(w.trunk, e))
-        if s["bottom"] != "none" and k["hem"] > 0:
-            f.add(w.swell(w.trousers()[0], 0.0045 * T + 0.3 * e), 0.02 * T)
+        if s["bottom"] != "none" and k["hem"] >= 0:
+            f.add(w.swell(w.trousers()[0], 0.0085 * T + 0.3 * e), 0.02 * T)
         la, a, b, c = J["la"], J["shoulder"], J["elbow"], J["wrist"]
         sl = k["sleeve"]
         r = (0.0290 * la + 1.3 * e, 0.0230 * la + 1.35 * e, 0.0165 * la + (1.15 if k.get("ribs") else 1.7) * e)
@@ -4053,7 +4225,7 @@ class Wardrobe:
             throat.add(ball((0, J["neck"][1] - .030 * T, J["zs"] + .004 * T), .026 * T), .02 * T)
         if kind == "vest":
             throat.add(limb((0, -.10 * T, J["zs"] - 0.115 * T), (0, -.10 * T, J["zs"]), .001 * T, .034 * T, 5.0, (0, 1, 0)), .012 * T)
-        cuts = [Hole(throat, (.020 if kind in ("tee", "tank", "dress") else .012) * T, (0, J["neck"][1], J["zs"]), (0, -.3, 1))]
+        cuts = [Hole(throat, e + .0135 * T, (0, J["neck"][1], J["zs"]), (0, -.3, 1))]   # less, and the cloth climbs up the neck
         cuts.append(Cut((0, 0, zh), (0, 0, -1), lambda P: (np.abs(P[:, 0]) < (0.62 if long else 0.70) * wx + 0.04 * T * long) & (P[:, 2] < J["zc"] + 0.3 * J["tor"])))
         if sl > 0:
             q = c - J["arm_dir"] * 0.020 * T if sl >= 1 else a + (b - a) * (sl / 0.52)
@@ -4070,13 +4242,11 @@ class Wardrobe:
         m0 = w.mat(cloth_material("%s %s" % (w.K.name, kind), color, k["kind"], second, pat, T, 0.045 * T))
         dark = _shift(color, 0.82)
         m1 = w.mat(cloth_material("%s %s edge" % (w.K.name, kind), dark, k["kind"] if k["kind"] != "knit" else "cotton", size=T))
-        bones = [(_v(0, 0, J["zs"]), _v(0, 0, zh), 0.085 * T, 0.10, 0.30, 0.75)]
+        bones = [(_v(0, 0, J["zs"]), _v(0, 0, J["zc"] + .2 * J["tor"]), .085 * T, .15, .80, .55, .35) if long else (_v(0, 0, J["zs"]), _v(0, 0, zh), .085 * T, .15, .75, 1.1, .6)]
         if sl >= 1:
-            bones = [(a * m, b * m, r[0], .25, .45, 1.0) for m in (1, mir)] + [(b * m, c * m, r[1], 1.0, .55, 1.0) for m in (1, mir)] + bones
+            bones = [(a * m, b * m, r[0], .25, .50, 1.0, .8) for m in (1, mir)] + [(b * m, c * m, r[1], 1.0, .60, 1.1, 1) for m in (1, mir)] + bones
         elif sl > 0:
-            bones = [(a * m, b * m, r[0], .4, .7, .6) for m in (1, mir)] + bones
-        if long:
-            bones = [x for x in bones if x[2] != 0.085 * T] + [(_v(0, 0, J["zs"]), _v(0, 0, J["zc"] + .2 * J["tor"]), 0.085 * T, 0.10, 0.45, 0.35)]
+            bones = [(a * m, b * m, r[0], .4, .7, .6, .5) for m in (1, mir)] + bones
         rib = dict(width=.030, thick=.0052, ribs=26, mat=m1, back=.002)
         thin = dict(width=.0085, thick=.0026, mat=m1 if kind in ("tee", "tank", "dress") else m0, back=.004)
         if k.get("ribs"):
@@ -4085,20 +4255,25 @@ class Wardrobe:
                 bands[0] = dict(rib, width=.016, ribs=60, back=.012, lay=True)
         else:
             bands = [dict(thin, lay=True, back=.006), thin, thin, thin]
+        if kind in ("coat", "raincoat"):   # the cuff is turned up, the hem is heavy
+            bands = [None, dict(thin, width=.012, thick=.0036, back=.008)] + [dict(width=.030, thick=.0046, mat=m0, back=.030, roll=.10)] * 2
         if k.get("collar"):
             bands[0] = None
+        ph = np.random.default_rng(w.seed + 11).uniform(0, TAU, 3)
         def shape(P):
-            if long:   # pleats that open towards the hem
-                t = smooth(P[:, 2], J["zc"] + 0.35 * J["tor"], zh)
-                an = np.arctan2(P[:, 0], -P[:, 1])
-                on = np.abs(P[:, 0]) < (0.62 * wx + 0.04 * T)
-                q = np.cos(an * (9 if kind == "dress" else 5) + 0.6 * np.sin(2 * an)) * t * on
-                P = P * np.stack([1 + (0.085 if kind == "dress" else 0.035) * q, 1 + (0.085 if kind == "dress" else 0.035) * q, np.ones(len(P))], 1)
-            return P
+            """Cloth that hangs from the hips falls into folds, each one of another width, and it is taken in a little at the waist."""
+            t = smooth(P[:, 2], J["zc"] + 0.30 * J["tor"], zh) ** 1.3
+            an = np.arctan2(P[:, 0], -P[:, 1])
+            on = np.abs(P[:, 0]) < (0.62 * wx + 0.04 * T)
+            q = np.cos(9 * an + .6 * np.sin(2 * an)) if kind == "dress" else .55 * np.cos(4 * an + ph[0] + .7 * np.sin(an)) + .42 * np.cos(7 * an + ph[1]) + .22 * np.cos(11 * an + ph[2])
+            q = (q - .35 * q * q) * (1 - .8 * np.exp(-(P[:, 0] / (.05 * T)) ** 2) * (P[:, 1] < 0) * (kind != "dress"))
+            m = 1 + ((.10 if kind == "dress" else .105) * q * t - .055 * np.exp(-((P[:, 2] - J["zc"] - .42 * J["tor"]) / (.05 * T)) ** 2)) * on
+            return P * np.stack([m, m, np.ones(len(P))], 1)
         line = lambda P: P[:, 2]
         g = w.shell(kind, f, cuts, m0, .0032 if k["kind"] != "cotton" else .0024, k["amp"], bones, kinds=("trunk", "arm", "leg") if long else ("trunk", "arm"),
                     bands=bands, line=line, skirt=J["zc"] + 0.10 * J["tor"] if long else None, shape=shape if long else None)
-        f0 = lambda x, z: _v(x, -0.5 * T + trace(f, _v(x, -0.5 * T, z)[None], _v(0, 1, 0)[None])[0], z)
+        fall = shape if long else lambda P: P
+        f0 = lambda x, z: fall(_v(x, -0.5 * T + trace(f, _v(x, -0.5 * T, z)[None], _v(0, 1, 0)[None])[0], z)[None])[0]
         if k.get("collar"):
             w.collar(g, cuts[0], m0 if kind == "coat" else m0, k["collar"])
         if k.get("hood"):
@@ -4111,29 +4286,19 @@ class Wardrobe:
                 for x in ((0,) if kind != "coat" else (-.028 * T, .028 * T)):
                     p = f0(x, z)
                     w.button(p, _unit(gradient(f, p[None]))[0], (0.0062 if kind == "shirt" else 0.011) * T, mb)
-            # the edge where the front closes
-            z = np.linspace(J["zs"] - 0.006 * T, zh + 0.012 * T, 26)
-            x = 0.016 * T if kind != "coat" else 0.050 * T
-            pth = np.array([f0(x, a) for a in z])
-            w.part(tube(pth, 0.0020 * T, 6, flat=.8, up=_unit(gradient(f, pth)), mat=m0), ("trunk", "leg") if long else ("trunk",))
+            # the strip where the front closes
+            x = 0 if kind != "coat" else .046 * T
+            wide = (.011 if kind == "shirt" else .021 if kind == "raincoat" else .006) * T
+            w.patch(f, fall, lambda u, v: (x + wide * u, zh + .010 * T + (J["zs"] - .008 * T - zh - .010 * T) * v), 7, 40, (.0012 if kind == "shirt" else .0030) * T, m0, ("trunk", "leg") if long else ("trunk",))
+        if long and kind != "dress":   # pockets with a lid
+            zp = J["zc"] + (.02 if kind == "coat" else .06) * J["tor"]
+            for sx in (1, -1):
+                x, pw = sx * .060 * T * J["girth"] ** .7, .025 * T
+                w.patch(f, fall, lambda u, v: (x + pw * u, zp - .064 * T * (1 - v) + .006 * T * u * u * (v < .5)), 11, 11, .0016 * T, m0, ("trunk", "leg"))
+                w.patch(f, fall, lambda u, v: (x + 1.10 * pw * u, zp - .022 * T * (1 - v) * (1 - .25 * u * u) + .004 * T), 11, 7, .0050 * T, m0, ("trunk", "leg"))
         if kind == "hoodie":   # the pocket in front
             z0, z1 = J["zc"] + 0.17 * J["tor"], J["zc"] + 0.48 * J["tor"]
-            u, v = np.meshgrid(np.linspace(-1, 1, 15), np.linspace(0, 1, 9), indexing="ij")
-            X = 0.052 * T * J["girth"] * u * (1 - 0.36 * v ** 1.5)
-            Z = z0 + (z1 - z0) * v
-            O = np.stack([X.ravel(), np.full(X.size, -0.5 * T), Z.ravel()], 1)
-            P = O + trace(f, O, np.broadcast_to(_v(0, 1, 0), O.shape))[:, None] * _v(0, 1, 0)
-            N = _unit(gradient(f, P))
-            edge = np.minimum(np.minimum(1 - np.abs(u), v), 1 - v).ravel()
-            P = P + N * (0.0018 * T + 0.0045 * T * smooth(edge, 0, 0.12))[:, None]
-            i = (np.arange(14)[:, None] * 9 + np.arange(8)[None]).ravel()
-            back = P - N * 0.006 * T
-            q = np.stack([i, i + 9, i + 10, i + 1], 1)
-            g2 = Geo(np.concatenate([P, back]), np.concatenate([q, q[:, ::-1] + len(P)]), mat=m0)
-            rimi = np.concatenate([np.arange(0, 135, 9), np.arange(127, 135), np.arange(125, -1, -9), np.arange(7, 0, -1)])
-            g2.Q = np.concatenate([g2.Q, np.stack([rimi, np.roll(rimi, -1), np.roll(rimi, -1) + 135, rimi + 135], 1)[:, ::-1]])
-            g2.mq = np.full(len(g2.Q), m0)
-            w.part(g2, ("trunk",))
+            w.patch(f, fall, lambda u, v: (.052 * T * J["girth"] * u * (1 - .36 * v ** 1.5), z0 + (z1 - z0) * v), 15, 9, .0050 * T, m0, ("trunk",))
             ms = w.mat(cloth_material(w.K.name + " string", "#EFE7D6", size=T))
             for sx in (1, -1):
                 z = np.linspace(J["zs"] - 0.006 * T, J["zs"] - 0.085 * T, 12)
@@ -4141,6 +4306,22 @@ class Wardrobe:
                 pth += _unit(gradient(f, pth)) * 0.004 * T
                 w.part(tube(pth, 0.0030 * T, 7, mat=ms), ("trunk",))
         w.ride(first)
+
+    def patch(w, f, fall, at, nu, nv, lift, mat, kinds):
+        """A piece of cloth sewn on the front of the shape f. at(u, v) -> x, z with u from -1 to 1 and v from 0 to 1."""
+        u, v = np.meshgrid(np.linspace(-1, 1, nu), np.linspace(0, 1, nv), indexing="ij")
+        X, Z = at(u, v)
+        O = np.stack([(X + 0 * u).ravel(), np.full(u.size, -.5 * w.T), (Z + 0 * u).ravel()], 1)
+        P = O + trace(f, O, np.broadcast_to(_v(0, 1, 0), O.shape))[:, None] * _v(0, 1, 0)
+        N = _unit(gradient(f, P))
+        i = np.arange(nu * nv).reshape(nu, nv)
+        rim = np.concatenate([i[:, 0], i[-1, 1:], i[-2::-1, -1], i[0, -2:0:-1]])
+        up = np.full(len(P), lift + .0030 * w.T)
+        up[rim] = .55 * lift + .0022 * w.T
+        P, m = fall(P), len(P)
+        q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4)
+        g = Geo(np.concatenate([P + N * up[:, None], P - N * .003 * w.T]), np.concatenate([q, q[:, ::-1] + m, np.stack([rim, np.roll(rim, -1), np.roll(rim, -1) + m, rim + m], 1)[:, ::-1]]), mat=mat)
+        w.part(g, kinds)
 
     def button(w, p, n, r, mat):
         g = lathe([(r * .02, .55 * r), (.55 * r, .5 * r), (.62 * r, .62 * r), (.92 * r, .60 * r), (r, .3 * r), (.9 * r, -.1 * r)], 18, mat=mat)
@@ -4180,12 +4361,12 @@ class Wardrobe:
     def hood(w, mat, e):
         """A hood that lies on the back."""
         T, J = w.T, w.J
-        an = np.linspace(-2.75, 2.75, 34)
-        back = smooth(np.abs(an), 2.9, 0.4)
+        an = np.linspace(-2.2, 2.2, 34)
+        back = smooth(np.abs(an), 2.2, 0.4)
         x = np.sin(an) * (0.050 * T * w.s["shoulders"] ** 0.3 + e)
         y = J["neck"][1] + np.cos(an) * (0.050 * T + e) + 0.006 * T
         z = J["zs"] + 0.012 * T - 0.004 * T * back + 0.012 * T * np.cos(an)
-        r = 0.013 * T + 0.022 * T * back
+        r = 0.006 * T + 0.029 * T * back
         g = tube(np.stack([x, y, z], 1), r, 18, flat=0.80, up=(0, 0, 1), mat=mat)
         q = g.V - np.concatenate([np.repeat(np.stack([x, y, z], 1), 18, 0), np.stack([x, y, z], 1)[[0, -1]]])
         k = _Noise(w.seed + 5)
@@ -4232,9 +4413,9 @@ class Wardrobe:
             cuts.append(Cut(end * m, d * m, lambda P, x=m[0]: (P[:, 0] * x > 0) & (P[:, 2] < J["zc"] + .02 * T)))
         mk = "denim" if s["bottom"] == "jeans" or kind == "shorts" else "cotton"
         m = w.mat(cloth_material(w.K.name + " trousers", color, mk, size=T))
-        bones = [(a * q, b * q, r[0], .45, .25, .9) for q in (1, mir)]
+        bones = [(a * q, b * q, r[0], .3, .40, 1.0, .8) for q in (1, mir)]
         if kind != "shorts":
-            bones += [(b * q, c * q, r[1], .9, .35, 1.0) for q in (1, mir)]
+            bones += [(b * q, c * q, r[1], 1.0, .40, 1.3, 1) for q in (1, mir)]
         hem = dict(width=.016 if kind == "shorts" else .013, thick=.0034, mat=m, back=.012)
         w.shell("trousers", f, cuts, m, .0024, .0050, bones, bands=[dict(width=.020, thick=.003, mat=m, back=.016), hem, hem], kinds=("trunk", "leg"))
 
@@ -4258,7 +4439,7 @@ class Wardrobe:
         m0 = w.mat(cloth_material(w.K.name + " shoe", color, "leather" if leather else "cotton", size=T * .6))
         m1 = w.mat(plain_material(w.K.name + " sole", "#F2EBDD" if not leather else "#2A2320", .55, bump=.1, size=T))
         m2 = w.mat(cloth_material(w.K.name + " lining", _shift(color, 1.25), "felt" if kind == "boots" else "cotton", size=T))
-        w.shell("shoes", up, cuts, m0, .0028, .0016 if kind == "boots" else 0, [(J["ankle"] * q, J["knee"] * q, rt, .9, .3, 0) for q in (1, _v(-1, 1, 1))],
+        w.shell("shoes", up, cuts, m0, .0028, .0016 if kind == "boots" else 0, [(J["ankle"] * q, J["knee"] * q, rt, .9, .3, 0, 1) for q in (1, _v(-1, 1, 1))],
                 kinds=("leg",), step=T / 210, bands=[dict(width=.010, thick=.0048, mat=m2, back=.007)] * 2)
         zs = 0.0125 * T if kind != "boots" else 0.015 * T
         sole = Blob(sym=True).add(w.swell(F, 0.0068 * T))
@@ -4353,7 +4534,7 @@ class Wardrobe:
         if kind == "beanie":
             f.add(ball(c + H * _v(0, .10, .44), H * _v(.22, .24, .17)), .16 * H)
             m = w.mat(cloth_material(w.K.name + " beanie", color, "knit", size=T))
-            w.shell("hat", f, [cut], m, .004, .0030, [(F, c + H * _v(0, .1, .6), .4 * H, .2, .5, .8)], kinds=("head",), step=H / 34,
+            w.shell("hat", f, [cut], m, .004, .0030, [(F, c + H * _v(0, .1, .6), .4 * H, .2, .5, .8, .5)], kinds=("head",), step=H / 34,
                     bands=[dict(width=.135 * H / T, thick=.020 * H / T, ribs=64, mat=m, way=-1, back=-.01 * H / T)], hide=1)
             w.pom = c + H * _v(0, .11, .665)
         else:
@@ -4417,21 +4598,22 @@ class Wardrobe:
         if w.cap is not None:   # under a hat hair lies flat
             p, n, e = w.cap
             sk = h["skull"]
-        S, near, ties = grow_hair(h, g, st, rng, s["hair_amount"], s["hair_length"], s["part"], s["fringe"] and w.cap is None, s["wild"], field)
+        S, near, ties, fine = grow_hair(h, g, st, rng, s["hair_amount"], s["hair_length"], s["part"], s["fringe"] and w.cap is None, s["wild"], field)
         if w.cap is not None:
             room = 0.006 * H + 0.75 * np.maximum((S - p) @ n - .02 * H, 0)
             G = _unit(gradient(sk, S.reshape(-1, 3))).reshape(S.shape)
             D = sk(S.reshape(-1, 3)).reshape(S.shape[:2])
             S -= G * np.maximum(D - room, 0)[..., None]
             e = (S - h["c"]) / H   # no tuft sticks to the forehead under the band
-            S, near = (a[~(((S - p) @ n > 0) & (np.abs(e[..., 0]) < .37) & (e[..., 1] < -.12)).any(1)] for a in (S, near))
+            S, near, fine = (a[~(((S - p) @ n > 0) & (np.abs(e[..., 0]) < .37) & (e[..., 1] < -.12)).any(1)] for a in (S, near, fine))
         N = _Noise(int(rng.integers(1e6)))
-        tone = 1 + 0.16 * N(near[:, None] * _v(1.7, 3.1, 5.3)) + 0.10 * rng.normal(size=len(S))
+        tone = 1 + 0.24 * N(near[:, None] * _v(1.7, 3.1, 5.3)) + 0.12 * rng.normal(size=len(S)) + .45 * (rng.random(len(S)) < .06)
         col = np.clip(color * tone[:, None], 0, 1)
         if s["hair_color"] == "grey":
             col = np.where(rng.random((len(S), 1)) < .35, color * .35, col)
         mat = hair_material(K.name + " hair", color)
-        rad = 0.0046 * H * s["hair_amount"] ** -.3
+        rad = 0.0037 * H * s["hair_amount"] ** -.3
+        fine = fine * rad
         w.hair_mat, w.hair_col = mat, color
         if st == "long":
             P = S.reshape(-1, 3)
@@ -4448,9 +4630,9 @@ class Wardrobe:
             W[:, 0] = 1 - a
             for i in range(5):
                 W[:, 1 + 2 * i], W[:, 2 + 2 * i] = a * (1 - b) * m[:, i], a * b * m[:, i]
-            w.objects.append(hanging_hair(K.name + ".hair", S, rad, col, mat, K.coll, W, names))
+            w.objects.append(hanging_hair(K.name + ".hair", S, fine, col, mat, K.coll, W, names))
             return
-        w.rigid.append(hair_object(K.name + ".hair", S, rad, col, mat, K.coll))
+        w.rigid.append(hair_object(K.name + ".hair", S, fine, col, mat, K.coll))
         if st == "bun":
             K0 = project(h["skull"], (h["c"] + H * _v(HAIR["bun"]["tie"]))[None], 6, .09 * H)[0]
             n = 5200
@@ -4466,7 +4648,7 @@ class Wardrobe:
             c2 = np.clip(color * (1 + .22 * rng.normal(size=(n, 1)) * .6), 0, 1)
             w.rigid.append(hair_object(K.name + ".bun", S2, rad, c2, mat, K.coll, taper=.9))
         for (T0, o, P), names in zip(getattr(w, "ties", []), w.tails):
-            n = 3400
+            n = 5200
             k = 20
             t = np.linspace(0, 1, k)
             path = np.stack([np.interp(t, np.linspace(0, 1, len(P)), P[:, i]) for i in range(3)], 1)
@@ -4480,7 +4662,9 @@ class Wardrobe:
             R = (u[:, None] * r[None]) * (1 + .22 * lk[:, None] * t[None])
             S2 = path[None] + R[..., None] * (np.cos(a2)[..., None] * X[None] + np.sin(a2)[..., None] * Y[None])
             S2[:, :, 2] -= (0.05 * H * t[None] ** 2 * (lk[:, None]))
-            S2, nn = clump(S2, rng, 38, .55, .35, .3)
+            S2, nn = clump(S2, rng, 60, .50, .40, .3)
+            wisp = rng.random(n) < .02
+            S2[wisp] += (t ** 1.5)[None, :, None] * .055 * H * rng.normal(size=(int(wisp.sum()), 1, 3)) * _v(1, 1, .3)
             W = np.zeros((n * k, 3))
             tt = np.tile(t, n)
             W[:, 1] = smooth(tt, .20, .45) * (1 - smooth(tt, .52, .80))
@@ -5154,6 +5338,8 @@ def robot(name="Robot", seed=None, coll=None, **say):
             del B.b[k]
     add_gaze(B, eyes, H, "head")
     arm = make_rig(name, B, K.coll, [("upper_arm", "forearm", "hand", "ik_hand", "ik_elbow"), ("thigh", "shin", "foot", "ik_foot", "ik_knee")], B.fingers, [(".L", 1), (".R", -1)])
+    for lim in [q for b in ("eye.L", "eye.R") for q in arm.pose.bones[b].constraints if q.type == "LIMIT_ROTATION"]:
+        lim.min_z, lim.max_z = math.radians(-20), math.radians(20)   # the light is a disc on a black ball: further round only the black is left, and the head has to turn
     arm["pupil"], arm["catchlight"], arm["astrid_head"], arm["astrid_head_z"] = float(s["pupil"]), float(s["catchlight"]), float(H), float(c[2])
     names = [n for n in B.b if B.b[n]["deform"]]
     ix = {n: i for i, n in enumerate(names)}
@@ -5608,11 +5794,11 @@ def pose(arm, name="stand", **more):
     up()
 
 
-FACES = [("neutral", {}), ("happy", dict(smile=1, squint=.45, brow_up=.25)), ("laughing", dict(smile=1, AA=1, squint=.65, brow_up=.45)), ("sad", dict(frown=1, brow_sad=1, squint=.15)),
+FACES = [("neutral", {}), ("happy", dict(smile=1, squint=.45, brow_up=.25)), ("laughing", dict(smile=1, AA=1, squint=.65, brow_up=.45)), ("sad", dict(frown=1, brow_sad=1, squint=.15, blink=.18)),
          ("furious", dict(brow_down=1, squint=.55, sneer=.8, SS=.45, frown=.7)), ("afraid", dict(brow_up=.5, brow_sad=1, lid_wide=1, EE=.8, frown=.7)), ("astonished", dict(brow_up=1, lid_wide=1, OH=1)),
-         ("disgusted", dict(sneer=1, brow_down=.8, squint_L=1, squint_R=.5, frown=.9)), ("sly", dict(smile=.8, brow_up_L=1, brow_down_R=.8, squint=.55)), ("asleep", dict(blink=1, mouth_narrow=.2)),
+         ("disgusted", dict(sneer=1, brow_down=.8, squint_L=1, squint_R=.5, frown=.9)), ("sly", dict(smile=.75, jaw_side=.9, brow_up_L=1, brow_down_R=.9, squint=.6, blink_R=.2)), ("asleep", dict(blink=1, mouth_narrow=.2)),
          ("kiss", dict(OO=1, blink_L=1, brow_up_R=.6)), ("puffed", dict(cheek_puff=1, brow_down=.5, lid_wide=.4)),
-         ("AA", dict(AA=1)), ("EE", dict(EE=1)), ("OH", dict(OH=1)), ("OO", dict(OO=1)), ("MBP", dict(MBP=1)), ("FV", dict(FV=1)), ("TH", dict(TH=1)), ("L", dict(L=1))]
+         ("AA", dict(AA=1)), ("EE", dict(EE=1)), ("OH", dict(OH=1)), ("OO", dict(OO=1)), ("MBP", dict(MBP=1)), ("FV", dict(FV=1)), ("tired", dict(blink=.5, brow_sad=.45, brow_down=.15, frown=.35, AA=.12)), ("L", dict(L=1))]
 
 
 def sheet(who, path, what="turn", width=1280, samples=20, names=None, engine="CYCLES"):

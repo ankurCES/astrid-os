@@ -6,6 +6,7 @@ sudo laptop/field/build.sh makes it in about 3 minutes, on a Linux computer with
 cp -r os out/niri.pkg.tar.zst "$T/"; if [ -s out/ggml-base.en-q5_1.bin ]; then cp out/ggml-base.en-q5_1.bin "$T/"; else echo "Without speech: ggml-base.en-q5_1.bin from huggingface.co/ggerganov/whisper.cpp belongs into $PWD/out" >&2; fi
 if ls out/face/face_*.onnx >/dev/null 2>&1; then cp out/face/face_*.onnx "$T/"; else echo "Without face unlock: face_detection_yunet_2023mar.onnx and face_recognition_sface_2021dec.onnx from huggingface.co/opencv belong into $PWD/out/face" >&2; fi
 mkdir "$T/fonts"; cp ../deck/fonts/{SchibstedGrotesk,JetBrainsMono-Regular}.ttf "$T/fonts/"; cp iso/airootfs/usr/local/bin/astrid-install "$T/"; find "$T" \( -name .DS_Store -o -name __pycache__ \) -prune -exec rm -rf {} +
+date -u +%Y%m%d%H%M > "$T/version"
 [ -n "${CORE:-}" ] || exit 0
 mkdir "$T/src" "$T/core"; (cd "$CORE"; { git ls-files -z; git ls-files -zo --exclude-standard src; } | COPYFILE_DISABLE=1 tar --null -T - -cf -) | tar -x -C "$T/src"  # as it stands in the folder, also what is not committed yet
 (cd "$T/src" && uv build -q --wheel -o "$T/core" && uv export -q --frozen --no-emit-project --no-dev --prune pyqt6 --prune pyqt6-webengine -o "$T/core/requirements.txt" >/dev/null); rm -rf "$T/src" "$T/core/.gitignore"

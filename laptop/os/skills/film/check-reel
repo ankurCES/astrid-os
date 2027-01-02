@@ -1,0 +1,20 @@
+#!/bin/bash
+# Checks reel for real on a laptop: films of both kinds, each example, what it says about mistakes, and that two runs give the same picture. About a minute. Nothing shows on the screen
+set -u; export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}; HERE=$(dirname "$(realpath "$0")"); export ASTRID_FILM=${ASTRID_FILM:-$HERE}; R=$(realpath "${REEL:-$HERE/../../bin/reel}"); [ -e "$R" ] || R=/usr/lib/astrid/reel; T=$(mktemp -d); N="check-$$"; cd "$T"; J=~/.cache/astrid/reels; bad=0
+trap 'for n in a b; do systemctl --user stop "reel-render-$N-$n" 2>/dev/null; rm -rf "${J:?}/$N-$n"; done; rm -rf "${T:?}"' EXIT
+reel() { python3 -s "$R" "$@"; }
+ok() { echo "ok  $1"; }; no() { echo "FAILED  $1"; echo "${2-}" | head -5; bad=1; }
+# says CODE TEXT COMMAND...
+says() { local c=$1 t=$2 r e; shift 2; r=$(reel "$@" 2>&1); e=$?; [ $e = "$c" ] && grep -qE -- "$t" <<< "$r" && ok "$*" || no "$* ($e) did not say: $t" "$r"; }
+plain() { printf '<!doctype html><meta name="film" content="seconds=%s fps=30 size=320x180 blur=4"><style>body{background:#fff}i{position:absolute;width:40px;height:40px;background:#000;animation:m 1s linear both}@keyframes m{to{transform:translateX(200px)}}</style><i></i>%s' "$1" "${2-}"; }
+plain 1 > a.html; plain 4 > still.html; plain 1 '<img src="gone.png"><link rel="stylesheet" href="https://example.org/x.css">' > odd.html; plain 1 '<script src="https://example.org/x.js"></script>' > outside.html
+printf '<!doctype html><script type="module">import { film } from "reel"; const f = await film({ size: [320, 180] }); f.nothing()</script>' > wrong.html
+# time: a timer, an animation frame and the clock of the page all go with the film, whatever the computer is doing
+printf '<!doctype html><meta name="film" content="seconds=2 fps=30 size=320x180"><body style="background:#000"><script>const s=Date.now();setTimeout(()=>{document.body.style.background="#fff"},1000);requestAnimationFrame(function g(){const d=Date.now()-s;if(Math.abs(d-performance.now())>1)document.body.style.background="#f00";requestAnimationFrame(g)})</script>' > time.html
+says 1 'There is no page' look none.html x.png; says 1 'has to end with .png' look a.html x.jpg; says 1 'f.nothing is not a function' look wrong.html x.png; says 1 'could not be loaded: https://example.org' look outside.html x.png
+says 0 'gone.png' look odd.html x.png; says 0 'from outside, which never comes' look odd.html x.png; says 0 'does not change at all' look still.html s.png --sheet 9 &
+( says 0 'second 0.5 of 1' look a.html a1.png --at .5; reel look a.html a2.png --at .5 > /dev/null; cmp -s a1.png a2.png && ok 'the same picture twice' || no 'the same page gave two different pictures' ) &
+( for t in .5 1.5; do reel look still.html h$t.png --at $t > /dev/null; ffmpeg -v error -i h$t.png -vf crop=40:40:200:0,scale=1:1,format=gray -f rawvideo - | od -An -tu1; done | tr -d ' \n' > h; [ "$(cat h)" = 2550 ] && ok 'an animation stays at its end' || no 'an animation that is over, 2550 expected' "$(cat h)" ) &
+( for t in .9 1.1; do reel look time.html t$t.png --at $t > /dev/null; ffmpeg -v error -i t$t.png -vf scale=1:1,format=gray -f rawvideo - | od -An -tu1; done | tr -d ' \n' > t; [ "$(cat t)" = 0255 ] && ok 'timers and clock of a page go with the film' || no 'the time of a page is wrong, 0255 expected' "$(cat t)" ) &
+( reel render a.html "$N-a.mp4" > /dev/null; says 0 'is done.*30 frames, 1 s' wait "$N-a"; r=$(ffprobe -v error -select_streams v -show_entries stream=codec_name,pix_fmt,width,height,nb_frames -of csv=p=0 "$N-a.mp4"); [ "$r" = h264,320,180,yuv420p,30 ] && ok 'the file is what was asked' || no 'the file' "$r"; cp "$N-a.mp4" "$N-b.mp4"; says 1 'exists already' render a.html "$N-b.mp4" ) & wait
+for e in "$HERE"/examples/*.html; do ( n=$(basename "$e" .html); r=$(reel look "$e" "$n.png" --at 2.5 2>&1); [ $? = 0 ] && ! grep -q '^?\|WRONG' <<< "$r" && ok "the example $n" || no "the example $n" "$r" ) & [ $(jobs -rp | wc -l) -lt 3 ] || wait -n; done; wait

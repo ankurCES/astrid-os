@@ -1,0 +1,47 @@
+<!doctype html><title>14 s, a story of real things in four shots: a ball rolls, hits a line of dominoes, and two thousand of them turn a sign over</title>
+<style>p { position: fixed; left: 0; right: 0; bottom: 8.5vh; margin: 0; text-align: center; font: 500 46px "Schibsted Grotesk"; letter-spacing: -.01em; color: #ece8df; animation: in 1s cubic-bezier(.16, 1, .3, 1) 11.3s both } @keyframes in { from { opacity: 0; transform: translateY(14px) } }</style>
+<p>Astrid OS</p>
+<script type="module">
+import { film, keys, part, chance, mix, THREE } from 'reel'
+const f = await film({ seconds: 14, samples: 64 }); await f.world('window', { back: '#0c0b0a', strength: 1.5 })
+f.floor('#5a3a28', { kind: 'walnut', size: 14, rough: .42 }); f.haze('#0c0b0a', .12)
+
+// ---- dominoes: 48 mm high. Each one pushes the next after .032 s and comes to lie on it at 70 degrees
+const H = .048, THICK = .0075, WIDE = .025, STEP = .022, SPEED = .69, LIES = Math.acos(THICK / STEP)
+const fallen = t => t <= 0 ? 0 : Math.min(LIES, 9 * t + .08 * (Math.cosh(17.5 * t) - 1)) - .05 * Math.exp(-t * 22) * Math.sin(Math.min(1, t / .11) * Math.PI) // how far over, in radians
+const stone = f.box(THICK, H, WIDE, .0012, 1).translate(-THICK / 2, 0, 0), plate = f.box(.0007, H - .003, WIDE - .003, .0003, 1).translate(-THICK - .0002, .0015, 0), way = new THREE.CatmullRomCurve3([[-2.75, -1.25], [-2.3, -.86], [-1.85, -.98], [-1.5, -1.3], [-1.08, -1.2], [-.86, -.86], [-.835, -.5], [-.835, -.1], [-.835, .5]].map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal')
+way.arcLengthDivisions = 800; const long = way.getLength(), n = Math.floor(long / STEP), line = Array.from({ length: n }, (_, i) => { const u = i * STEP / long, p = way.getPointAt(u), d = way.getTangentAt(u); return { at: [p.x, 0, p.z], yaw: Math.atan2(-d.z, d.x) * 180 / Math.PI } })
+const HIT = 3.22, lay = (at, yaw, t) => ({ at, turn: [0, yaw, -fallen(t) * 180 / Math.PI] }), front = t => way.getPointAt(Math.min(1, Math.max(0, (t - HIT) * SPEED / long)))
+const ivory = f.many(stone, f.mat('porcelain', '#e6dfd1'), n, () => ({}))
+
+// ---- the field: 70 along, 34 rows, and on their backs the sign
+const COLS = 70, ROWS = 34, GAP = .0285, pen = new OffscreenCanvas(COLS * 4, ROWS * 4).getContext('2d'); pen.scale(4, 4); pen.translate(COLS / 2, ROWS / 2); pen.scale(1.5, 1.5 * STEP / GAP); pen.translate(-22.1, -10); pen.lineWidth = 2.6
+const areas = [['#f00', 's', 'M18.5 10a7.5 7.5 0 1 1-15 0a7.5 7.5 0 1 1 15 0z'], ['#0f0', 's', 'M27 2.8h11l4.2 7.2-4.2 7.2H27L22.8 10z'], ['#00f', 'f', 'M20 4.9 25.1 10 20 15.1 14.9 10z']]
+for (const [c, how, d] of areas) { pen.fillStyle = pen.strokeStyle = c; how == 's' ? pen.stroke(new Path2D(d)) : pen.fill(new Path2D(d)) }
+const seen = pen.getImageData(0, 0, COLS * 4, ROWS * 4).data, starts = HIT + (long - (ROWS - 1) * GAP - .02) / SPEED, field = [], backs = [[], [], [], []]
+for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) { const k = ((j * 4 + 2) * COLS * 4 + i * 4 + 2) * 4, what = [0, 1, 2].findIndex(c => seen[k + c] > 110), d = { at: [(i - COLS / 2) * STEP, 0, (j - ROWS / 2) * GAP], from: starts + (j * GAP + i * STEP) / SPEED }; field.push(d); backs[what + 1].push(d) }
+const dark = f.many(stone, f.mat('satin', '#1b1c20', { rough: .42 }), field.length, () => ({})), signs = [['satin', '#1b1c20'], ['porcelain', '#eee8dc'], ['brushed', '#8d9096'], ['gold', '#f2bd55']].map(([kind, color], i) => [backs[i], f.many(plate, f.mat(kind, color, { rough: i ? .3 : .42 }), backs[i].length, () => ({}))])
+
+// ---- the ball on two rails of brass, held by a pin on a thread. 2 degrees down: it needs 2 s for half a meter
+const d0 = way.getTangentAt(0), ramp = f.group({ at: [way.getPointAt(0).x, 0, way.getPointAt(0).z], turn: [0, Math.atan2(-d0.z, d0.x) * 180 / Math.PI, 0] }), rail = x => .0235 - x * Math.tan(2 * Math.PI / 180), brass = f.mat('brass'), oak = f.mat('oak'), GO = 1.2
+for (const z of [-.006, .006]) f.add(f.tube([[-.6, rail(-.6), z], [-.3, rail(-.3), z], [-.012, rail(-.012), z]], .0024), brass, { in: ramp })
+for (const x of [-.58, -.31, -.035]) f.add(f.box(.016, rail(x) - .002, .03, .0015), oak, { at: [x, 0, 0], in: ramp })
+const ball = f.add(f.ball(.011), f.mat('gold', null, { rough: .12 }), { in: ramp }), pin = f.group({ in: ramp }); f.add(f.can(.0017, .034, .0006), f.mat('metal'), { at: [-.5135, .018, 0], in: pin }); f.add(f.tube([[-.5135, .05, 0], [-.513, .3, 0], [-.5135, .7, 0]], .0004), f.mat('linen', '#d9cdb5'), { in: pin })
+const rolled = t => { const s = Math.max(0, t - GO); return Math.min(.5, .122 * s * s) - .004 * part(t, HIT, HIT + .25, 'out') }
+
+// ---- what stands around
+const clay = f.mat('ceramic'), cup = f.add(f.turned([[0, .004], [.026, .004], [.029, 0], [.034, .01], [.041, .04], [.0425, .084], [.0405, .085], [.0395, .083], [.038, .045], [.031, .014], [0, .011]]), clay, { at: [-1.62, 0, -.82], turn: [0, 150, 0] }); f.add(f.tube([[.040, .066, 0], [.058, .070, 0], [.068, .052, 0], [.060, .030, 0], [.037, .024, 0]], .0045), clay, { in: cup }); f.add(f.can(.0392, .001, .0002), f.mat('plain', '#1d0f08', { rough: .05 }), { at: [0, .07, 0], in: cup })
+const pile = [['#2f4a46', .15, .21, 24], ['#7a2f27', .14, .2, 31], ['#c9b48a', .13, .19, 12]]; let high = 0; for (const [c, w, l, turn] of pile) { const g = f.group({ at: [-1.18, high, -1.52], turn: [0, turn, 0] }), m = f.mat('linen', c); for (const y of [0, .0235]) f.add(f.box(w, .0025, l, .0008), m, { at: [0, y, 0], in: g }); f.add(f.box(.003, .026, l, .001), m, { at: [-w / 2, 0, 0], in: g }); f.add(f.box(w - .006, .021, l - .008, .0006), f.mat('paper', '#e6dcc8'), { at: [.001, .0025, 0], in: g }); high += .0262 }
+f.add(f.ball(.036), f.mat('leather', '#7a4a2a'), { at: [-2.16, .036, -.66] }); f.add(f.box(.07, .07, .07, .002), f.mat('marble'), { at: [-2.66, 0, -.62], turn: [0, 33, 0] })
+
+// ---- sound
+f.cue('click', GO, { matter: 'metal', size: .3, db: -8 }); const r = chance(3); line.forEach((_, i) => f.cue('click', HIT + .03 + i * STEP / SPEED, { matter: 'stone', size: .2 + .15 * r(), db: -9 - 5 * r() })); field.forEach((d, i) => r() < .075 && f.cue('click', d.from + .05, { matter: 'stone', size: .2 + .2 * r(), db: -15 - 6 * r() })); f.cue('chime', 10.25, { db: -4 })
+
+const move = t => { ivory.set(i => lay(line[i].at, line[i].yaw, t - HIT - i * STEP / SPEED)); dark.set(i => lay(field[i].at, 0, t - field[i].from)); for (const [l, m] of signs) m.set(i => lay(l[i].at, 0, t - l[i].from)); const s = rolled(t), x = -.5 + s - .0255; ball.position.set(x, rail(x) + .0121, 0); ball.rotation.z = -s / .0095; pin.position.y = .05 * part(t, GO - .06, GO + .3, 'out') }
+const at = new THREE.Vector3(), on = (x, y = .03) => ramp.localToWorld(at.set(x, y, 0)).toArray(), shot = (from, to, camera) => f.shot(to - from, { show: from > 4 ? [dark, ...signs.map(s => s[1])] : [], draw: t => move(t + from), camera: t => camera(t + from) })
+shot(0, 2.3, t => ({ look: on(-.46 + .06 * part(t, 1.2, 2.3, 'into'), .038), around: -84 + 4 * t, above: 7, dist: .6, lens: 85, stop: 6.3, focus: ball }))
+shot(2.3, 4.1, t => ({ look: mix(on(-.5 + rolled(Math.min(t, HIT)) + .05), front(t).toArray(), part(t, HIT - .1, HIT + .5, 'both')), around: -50 + 12 * part(t, 2.3, 4.1, 'linear'), above: 13, dist: .78, lens: 60, stop: 5.6 }))
+shot(4.1, 7, t => { const p = front(t), ahead = way.getPointAt(Math.min(1, ((t - HIT) * SPEED + .5) / long)); return { look: [p.x, .025, p.z], at: [mix(ahead.x, p.x, .35) + .12, .2, mix(ahead.z, p.z, .3) + .5], lens: 50, stop: 5.6 } })
+shot(7, 14, t => ({ look: [keys(t, [7, .2], [10.4, 0, 'both']), 0, keys(t, [7, 0], [10.4, .03, 'both'])], at: [keys(t, [7, 1.15], [10.6, 0, 'both']), keys(t, [7, .2], [10.6, 2.12, 'both'], [14, 2.24, 'out']), keys(t, [7, .72], [10.6, .74, 'both'])], lens: 46, stop: 8, focus: [0, .02, 0] }))
+f.grade({ contrast: .5 }); f.fade(.5, .6)
+</script>

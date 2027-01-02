@@ -3,7 +3,7 @@
 # The door in a headless sway, with small fakes for what the container does not have. Everything is copied to a folder of its own first
 os=$(dirname "$(readlink -f "$0")")/..; export T=$(mktemp -d /tmp/door-XXXXXX); bad=0; jobs=()
 export LANG=C.UTF-8 XDG_RUNTIME_DIR=$T/run XDG_STATE_HOME=$T/state XDG_CONFIG_HOME=$T/config WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 QT_QUICK_BACKEND=software QS_DISABLE_CRASH_HANDLER=1
-mkdir -p $T/{door,lib,pam,fake,state,config/astrid,cache,sys/panel/device}; mkdir -m700 $T/run; mkdir -m500 $T/closed; cp -r $os/door/*.qml $os/door/shaders $T/door
+mkdir -p $T/{door,lib,pam,fake,state,config/astrid,cache,sys/panel/device}; mkdir -m700 $T/run; mkdir -m500 $T/closed; cp -r $os/door/{*.qml,head.png,shaders} $T/door
 sed -i 's|new Date()|new Date(2026, 0, 5, 9, 41)|; s|property bool still: false|property bool still: true|' $T/door/Door.qml        # the clock and the diamond stand still, or two pictures would differ when a minute is over between them
 trap 'kill -9 ${jobs[@]} $(cat $T/*.pid) 2>/dev/null; chmod 700 $T/closed; rm -rf $T' EXIT
 ok() { if eval "$2"; then echo "ok     $1"; else echo "WRONG  $1"; bad=1; fi; }
@@ -107,7 +107,7 @@ Item { Component.onCompleted: nothing.at.all() }'; do again; echo "$h" > $T/door
 out ready '{}'; echo x > $T/opened; $T/lib/lock-now; type right
 # what hangs behind the windows, here one color: it is a picture and nothing else. The lock covers and opens with it, without it, with one that is broken, and a second one that had to lock again leaves it out
 mkdir -p $T/wallpaper $T/run/astrid; art() { printf 'import QtQuick\nRectangle { property var thing; property bool day; property real t; property real there; color: "%s" }\n' "$1" > $T/wallpaper/${2:-Living}.qml; }; corner() { grim -g "5,700 1x1" -t ppm - | tail -c 3 | od -An -tx1 | tr -d " \n"; }; 
-again; art '#ff0000'; echo '{"png":"/none"}' > $T/run/astrid/wallpaper.json; $T/lib/lock-now; sleep .5; s1=$(corner); again; s2=$(corner); ok "the wallpaper is behind the lock ($s1), and not behind one that began locked" '[ "$s1" != 0b0c10 ] && [ "$s2" = 0b0c10 ] && ask secure'; type right; ok "that one opens too" '! ask secure'
+again; art '#ff0000'; echo '{"png":"/none"}' > $T/run/astrid/wallpaper.json; $T/lib/lock-now; sleep .5; s1=$(corner); again; s2=$(corner); ok "the wallpaper is behind the lock ($s1), and not behind one that began locked" '[ "$s1" != 0b0c10 ] && [ "$s2" = 0b0c10 ] && ask secure'; type right; ok "that one opens too" '! ask secure'; $T/lib/lock-now; sleep .5; s1=$(corner); ok "and the next lock has it again ($s1)" '[ "$s1" != 0b0c10 ] && ask secure'; type right
 again; art '#'; echo '{{{' > $T/w; mv $T/w $T/run/astrid/wallpaper.json; $T/lib/lock-now; s1=$(corner); type right; ok "a word about it that nobody can read" '[ "$s1" = 0b0c10 ] && ! ask secure'
 echo '{"png":"/none"}' > $T/run/astrid/wallpaper.json; echo 'Nothing { at all' > $T/wallpaper/Living.qml; $T/lib/lock-now; s1=$(corner); type wrong; ok "a wallpaper that is broken" '[ "$s1" = 0b0c10 ] && ask secure'; type right; ok "and the right one opens there as well" '! ask secure'
 # of glass there is a light behind it, and it is as little trusted

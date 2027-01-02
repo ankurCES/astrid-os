@@ -148,7 +148,7 @@ class Piece:
 
 class Conn:
     def __init__(c, k, s):
-        c.k, c.s, c.buf, c.out = k, s, b'', b''; s.setblocking(False); pid = struct.unpack('3i', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]; c.who = who(pid); k.sel.register(s, 1, c.ready)
+        c.k, c.s, c.buf, c.out = k, s, b'', b''; s.setblocking(False); c.pid = struct.unpack('3i', s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]; c.who = who(c.pid); k.sel.register(s, 1, c.ready)
     def send(c, m):
         if c.s: c.out += json.dumps(m, ensure_ascii=False).encode('utf-8', 'replace') + b'\n'; c.flush()
     def flush(c):
@@ -542,6 +542,8 @@ class Keeper:
         if len(head(text)) > LONG or len(text) > LONG + PAGE: return
         change = draft['draw']['kind'] == 'change'
         w = k.was(p)
+        if change and type(m.get('values')) is dict:        # what the view left out gave way to another start, written by her
+            for n in [n for n in p.values if n not in m['values'] and has(text, n, 'Field', 'Choice', 'Slider')]: del p.values[n]; p.chosen = [x for x in p.chosen if x != n]
         for n, v in (m.get('values') if type(m.get('values')) is dict else {}).items():
             old = p.values.get(n)
             if type(old) is dict and 'minutes' in old:        # a timer whose minutes were changed keeps the time that is gone

@@ -1,0 +1,7 @@
+#!/bin/bash
+# After a new desktop: what runs for the person starts again in its new form. As the person, from laptop/update.sh or root/renew
+systemctl --user daemon-reload; for u in astrid astrid-shell astrid-wallpaper astrid-lock astrid-guest.path astrid-idle astrid-flares; do systemctl --user is-active -q graphical-session.target && systemctl --user restart $u; done
+# one after the other: each card knows from the other which are open, and what reads for the sheets hears that from their window
+systemctl --user try-restart astrid-pieces-view astrid-sheets; sleep 1; systemctl --user try-restart astrid-pieces; ! systemctl --user is-active -q astrid-sheets-view || echo "Open windows for mail, files, notes and code stay the old ones until the last of them is closed"
+# these words are for whoever sits there
+p=$(pgrep -o -u $(id -u) -f "^niri --session") && case $(readlink /proc/$p/exe) in *deleted\)) for i in 1 2 3 4 5; do /usr/lib/astrid/line say "Astrid OS is new. Sign out and in when it suits you" >/dev/null && break; sleep 1; done;; esac; true

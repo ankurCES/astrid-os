@@ -10,8 +10,8 @@ Since 26.12 the engine could send 10 bits a color to the screens. `etc/niri/conf
 
 1. Press Ctrl+Alt+F2. Type your user name, Enter, your password, Enter. Nothing may show while you do.
 2. Type `systemctl reboot`, Enter. If the keyboard does nothing, hold the power button until the computer is off, then turn it on.
-3. A list shows for 2 seconds: press Down twice, then Enter. This starts "Astrid OS (before the last change)", but only this once.
-4. To stay there, sign in, press Super+T, type `os-sys states`, then `os-sys goback NAME` with the name in the line "before: a new desktop". Hold Super+Y for one second.
+3. After an update nobody has to choose: if nobody could sign in after two starts, the third is the state from before, by itself (`root/try`). To start it at once, a list shows for 2 seconds: press Down, then Enter. "Astrid OS (before the last change)" starts only this once.
+4. The desktop then says which state it is and how to stay there. Otherwise sign in, press Super+T, type `os-sys states`, then `os-sys goback NAME` with the name in the line "before: a new desktop". Hold Super+Y for one second.
 5. Press Ctrl+C once, as an older desktop leaves that Y in the command line. Type `systemctl reboot`, Enter, and let it start by itself.
 
 How the parts fit together. The [plan](../PLAN.md) says why, [the concept](../concept/index.html) shows how it should look.
@@ -32,6 +32,7 @@ How the parts fit together. The [plan](../PLAN.md) says why, [the concept](../co
 | `look/` | `/usr/share/astrid/look` | the day colors of the engine, its glass, and style files that give GTK and Qt programs our colors by day and by night. `bin/theme light\|dark` and `bin/theme glass on\|off` switch everything |
 | `ears/`, `../out/ggml-base.en-q5_1.bin` | `/usr/share/astrid/ears` | what `bin/ears` hears with, and its licence. The rest of the folder tries `bin/ears` and `shell/Ears.qml` with recorded sentences and no microphone |
 | `box/` | `/usr/share/astrid/box` | the person, one process tree for each piece with a page of its own, started by `bin/box`: no network, no files, its own limits. `box/hostile/` holds what tries to get out, `pieces/check-box` runs it |
+| `skills/film/kit/` | `/usr/share/astrid/skills/film/kit` | draws films from web pages (HTML, CSS, three.js) without a window, on the small graphics chip; the command is `reel` |
 | `blender/` | `/usr/share/astrid/blender` | inside each open Blender; `blend` speaks with it |
 | `etc/` | `/etc` | settings, same paths below |
 | `../field/` | the package `niri` | the person, `niri.service`: windows, keys, screens; and the user `greeter` |
@@ -59,7 +60,8 @@ Astrid's core is not here. It is built from its own repository and lives in `/op
 | `open TEXT` | opens it with this text in it | |
 | `name` | a name for the present Flare: from afar it is typed below it, else in the Line. Super+F2 sends it, and from afar F2 | |
 | `ask TEXT` | gives the text to Astrid, as if typed. Her own questions open the Line only if nobody is typing; otherwise the closed Line says them | |
-| `card NAME` | opens a card: `wifi bluetooth sound screen power model keys` | |
+| `card NAME` | opens a card: `wifi bluetooth sound screen power model zone keys` | |
+| `tour` | shows the first steps from the beginning (`shell/Tour.qml`). They come by themselves until `~/.config/astrid/first-done` is there; `bin/astrid-first` is their step for Tailscale | |
 | `show brightness` | shows the level for a moment. Volume is shown by itself | |
 | `acting TEXT` | "Astrid is working in Firefox", for 3 seconds; repeat to keep it | |
 | `reads WHAT` | "Astrid reads Mail: a list of 14", for 6 seconds, before every other sentence and over a fullscreen program. The clerk of the sheets and `web` send it before she gets a mail, a project, a page or a file that came from elsewhere; without an answer she gets nothing | |
@@ -117,6 +119,16 @@ The model is not in the repository: `ggml-base.en-q5_1.bin` from huggingface.co/
 
 The door of [the page](#from-your-phone) may only ask for `let-go`, everybody else is a member of `wheel`. Nothing on `root.sock` can allow anything. That takes **Super+Y held for one second on a real keyboard**, which the helper reads itself from the keyboard. Actions: `install remove update service hostname timezone keep goback`, `app` and `app-remove` for a program from Flathub, `let-again` after everybody was put out, `door`, `let-in`, `may`, `leave-open` and `let-go` for [the way in from outside](#from-your-phone), `send` for one letter, exactly as it was sealed, and `press` with `{"name","window"}` for one button that `desk` wants to press: the helper only asks, and desk presses after the yes. `os-sys` is the command for it.
 
+## Updates, and what starts
+
+**A new desktop comes with `os-sys update`.** `root/renew look` reads `astrid-desktop.txt` beside the latest release on GitHub: the version, the sum and the size of the file, and what is new in it. Only a text signed by a key in `root/signers` counts, a file already on the laptop, and only a version newer than `/usr/share/astrid/version`. The question for Super+Y says what is new. Then `renew put` fetches the file, compares its sum and runs the `install` in it, and the person's services start again. Without `root/signers` nobody is asked. `../release.sh` makes and signs such a release; it publishes nothing.
+
+**A change that does not start takes itself back.** After each change `astrid-try.service` gives the main entry of the menu two tries as the computer goes down (`astrid+2.conf`), and the loader counts them. `astrid-came.service` waits up to two minutes for the sign-in. When it is there, the entry gets its plain name back; if not, the computer starts again, and after the second time the loader takes `astrid-before.conf`. From there a message offers to stay (`bin/own-settings`).
+
+**Secure Boot** is `root/seal`, and `os-sys secure-boot` asks for it. The keys are made on this laptop and lie on its encrypted disk, in `/.snapshots/.secure`, outside of every state. What the menu starts is then one signed file for each entry, with kernel, first files and options in it, so nobody can add an option there. `seal` signs again after each kernel, state and desktop, but only files that this system made itself: `/boot` is not encrypted, and what somebody else put there stays unsigned. The security chip opens the disk only for the keys it knows; after they change it asks for the phrase once and learns them (`astrid-seal.service`).
+
+`root/check-root.py` tries all three with stand-ins, `root/check-renew.sh` the signatures, and `START=1 ../test.sh` the whole way in a virtual machine.
+
 ## Who is here
 
 `uses` counts four ways in: who is signed in over SSH, who uses a program on this computer over the network, a linked device that reads a chat, and a device that looks at the page of the next part. The closed Line names whoever is in, also over the lock screen, which reads the sentence from `$XDG_RUNTIME_DIR/astrid-visit`. It does not know a program that somebody left as a timer, as a service or running in tmux when they went. "Who is here" in the Line lists them, and those of the last 30 days. Ctrl+Delete there, or Delete in the world, puts out one who is signed in or looks at a page (`Facts.out`).
@@ -139,7 +151,7 @@ Super+Esc and `line stop` stop Astrid and shut nobody out, however long the keys
 | --- | --- |
 | Learn | "Let my face open the lock" in the Line, or `os-sys face on`: Super+Y, 15 seconds in front of the camera, then the screen locks and the password makes it count (`root/rootd.py`, `learns`). Again adds to it, such as glasses |
 | Look | `door/lock.qml` asks when somebody is there: a press on the diamond, a key after the screen went dark, the lid, a wake-up, Enter without a password, or a wrong password. Never just because it locked. PAM decides, with a file of its own (`etc/pam.d/astrid-face`) |
-| See | The diamond in the middle of the lock falls apart into tiles, and they lie on the face in front of the camera: in many colors while it looks, green when it is the right one, red when not (`door/Head.qml`, `door/shaders/tiles.vert`) |
+| See | The diamond in the middle of the lock falls apart into 19,456 tiles. Until the camera has found somebody they are a head that is nobody's (`door/head.png`, one small face of it for each tile), seen from above and then from the front, with a line of light that runs over it. Then they lie on the face in front of the camera: in many colors while it looks, green when it is the right one, red when not (`door/Head.qml`, `door/shaders/tiles.vert`) |
 | Forget | "Forget my face" or `os-sys face off`, at once and without a question |
 
 **The password comes first** after each start, after 12 hours, after a held Escape, after five looks at somebody else, and while a device waits to be let in. Signing in, the disk, sudo and Super+Y never ask for a face.

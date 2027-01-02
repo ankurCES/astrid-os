@@ -1,6 +1,6 @@
 #!/bin/sh
 # FIELD=ENGINE check-field.sh   The shell on the real engine, as a hidden screen of 2560x1600 at 1.5 (../pieces/check-pieces.sh says what FIELD is): what the stand-in of check-line.sh can not tell. Who gets the
-# keys and the clicks from afar, whether the ways that the Line names lead there, which surfaces are on the screen and in front. Needs the laptop: quickshell, grim, foot, bwrap, wl-copy, pipewire. Two minutes, or at the same time PART=islands and PART=rest. PICTURES=FOLDER keeps the pictures
+# keys and the clicks from afar, whether the ways that the Line names lead there, which surfaces are on the screen and in front. Needs the laptop: quickshell, grim, foot, bwrap, wl-copy, pipewire. Two minutes, or at the same time PART=islands, PART=rest and PART=tour. PICTURES=FOLDER keeps the pictures
 [ "$FIELD" ] || { echo "FIELD= has to name the engine, built as a hidden screen. It runs on the laptop"; exit 2; }
 exec python3 - "$(cd "$(dirname "$0")/.." && pwd)" <<'PY'
 import atexit, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
@@ -10,8 +10,8 @@ def write(name, text, mode=0o644): open(f"{T}/{name}", "w").write(text); os.chmo
 # Nothing here touches the person's things: every program that could is a stand-in
 write("bin/line", open(OS + "/bin/line").read(), 0o755)
 for n, what in {"nmcli": "", "wpctl": "", "gdbus": "exec sleep 1000", "busctl": "", "pactl": "exec sleep 1000", "playerctl": "", "let-go": "", "halt": "", "uses": f"exec tail -n +1 -f {T}/uses", "os-sys": f'echo "$*" >> {T}/os-sys', "mpv": f'echo "$*" >> {T}/mpv', "v4l2-ctl": f'echo "$*" >> {T}/v4l2; printf "%s\\n" "User Controls" "" "    brightness 0x00980900 (int)    : min=-64 max=64 step=1 default=0 value=0" "      contrast 0x00980901 (int)    : min=0 max=100 step=1 default=50 value=50"', "light": "", "systemctl": "", "loginctl": "", "theme": 'f=$XDG_CONFIG_HOME/astrid/theme; w=$1; [ "$1" != glass ] || { read -r w _ < "$f"; [ "$2" = off ] || w="$w glass"; }; echo "$w" > "$f"'}.items(): write("bin/" + n, f"#!/bin/sh\n{what}\n", 0o755)
-for q in ("Facts.qml", "Islands.qml", "Quick.qml", "Hits.qml"): write("shell/" + q, open(f"{T}/shell/{q}").read().replace("/usr/lib/astrid", T + "/bin").replace("/usr/bin/os-sys", T + "/bin/os-sys"))
-open(T + "/uses", "w").close()
+for q in ("Facts.qml", "Islands.qml", "Quick.qml", "Hits.qml", "Tour.qml", "cards/zone.qml"): write("shell/" + q, open(f"{T}/shell/{q}").read().replace("/usr/lib/astrid", T + "/bin").replace("/usr/bin/os-sys", T + "/bin/os-sys"))
+open(T + "/uses", "w").close(); PART == "tour" or write("config/astrid/first-done", "")
 def there(**of): open(T + "/uses", "a").write(json.dumps({"camera": [], "microphone": [], "guests": [], "visit": "", "missing": ["page"], "eye": ""} | of) + "\n")
 env = {k: v for k, v in os.environ.items() if k in ("USER", "LOGNAME")} | dict(HOME=T + "/home", PATH=T + "/bin:/usr/bin", XDG_RUNTIME_DIR=R, XDG_STATE_HOME=T + "/state", XDG_DATA_HOME=T + "/data", XDG_CACHE_HOME=T + "/cache", XDG_CONFIG_HOME=T + "/config", LANG="C.UTF-8", TZ="America/New_York",
     DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere", DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nowhere", QS_DISABLE_CRASH_HANDLER="1", QS_DISABLE_FILE_WATCHER="1", __EGL_VENDOR_LIBRARY_FILENAMES="/usr/share/glvnd/egl_vendor.d/50_mesa.json")
@@ -156,12 +156,26 @@ def door():
         picture("20-" + what.replace(" ", "-")); p.terminate(); p.wait(5)
     done("a click on the diamond never stays without an answer")
 
+# ---- the first steps: each goes on by what the person really does, and by nothing else. There is no network here, no other time zone and no Tailscale
+def tour():
+    write("bin/theme", f'#!/bin/sh\necho "$*" >> {T}/theme\necho "$1" > {T}/config/astrid/theme\n', 0o755); at = lambda what, step: becomes(what, tour=step)
+    at("it comes by itself", "hello"); time.sleep(.6); picture("30-hello"); key("tab"); key("tab"); key("enter"); wait("a look is chosen with the keys", lambda: os.path.exists(T + "/theme")); time.sleep(.5); picture("31-look"); write("config/astrid/theme", "dark")
+    key("shift", "tab"); key("shift", "tab"); key("enter"); s = wait("Enter begins", lambda: (t := state()["tour"]) != "hello" and t); assert s in ("wifi", "zone", "open"), s; time.sleep(.6); picture("32-first")
+    if s == "wifi": say("tour"); at("from the beginning", "hello")
+    for step in ("wifi", "zone"):
+        if state()["tour"] == "hello": time.sleep(.3); key("enter"); time.sleep(.3)
+        if state()["tour"] == step: time.sleep(.5); key("enter"); becomes("Enter opens what is needed: " + step, open=True, view="card", card=step, tour=step); key("esc"); becomes("closed", open=False); time.sleep(.3); key("tab"); key("enter"); wait("Skip goes on", lambda: state()["tour"] != step)
+    at("the first thing to do", "open"); time.sleep(1.4); assert state()["tour"] == "open", "it goes on though nothing was done"; picture("33-open"); [(write("config/astrid/theme", l), time.sleep(.7), picture("33-" + l.replace(" ", "-"))) for l in ("light", "light glass", "dark glass", "dark")]; key("super", " "); becomes("the Line opens beside it", open=True, tour="open"); time.sleep(.3); picture("34-line"); key("esc"); becomes("and closes", open=False, tour="open")
+    opens("Plan"); time.sleep(.3); picture("35-done"); at("something was opened", "names"); hand("down 125"); time.sleep(.8); picture("36-names"); hand("up 125"); at("the names were seen", "quick"); say("island right"); time.sleep(.5); picture("37-quick"); at("the quick actions were seen", "voice"); say("island right"); time.sleep(.5); picture("38-voice"); click(1707 - 24 - 372 + 60, 1067 - 24 - 22 - 16)
+    at("the end", "end"); time.sleep(.5); picture("39-end"); assert not os.path.exists(T + "/config/astrid/first-done"); say("tour"); at("once more", "hello"); time.sleep(.5); key("esc"); at("Escape ends it", ""); wait("and it does not come again", lambda: os.path.exists(T + "/config/astrid/first-done")); assert "astrid-tour" not in surfaces(); done("the first steps go on by what one does, and end for good")
+    say("card zone"); time.sleep(.8); picture("40-zone"); types("germany"); time.sleep(.4); picture("41-germany"); key("enter"); wait("the city waits for Super+Y", lambda: os.path.exists(T + "/os-sys") and "timezone Europe/Berlin" in open(T + "/os-sys").read()); becomes("and the Line is gone", open=False); done("a time zone is found by its country")
+
 try:
     start("pipewire", "-c", T + "/sound.conf"); wait("the sound system", lambda: os.path.exists(R + "/pipewire-0")); time.sleep(.5)
     start("quickshell", "--no-color", "-p", T + "/shell"); wait("the Line", lambda: os.path.exists(R + "/astrid/line.sock"), 15); stop = time.monotonic() + 1.5
     while time.monotonic() < stop: assert "Volume" not in (s := state()["say"]), ("nobody has changed the volume", s); time.sleep(.03)
     subprocess.run(["pw-cli", "s", "test-sink", "Props", "{ channelVolumes: [ 0.064, 0.064 ] }"], env=env, stdout=subprocess.DEVNULL, check=True); becomes("now somebody has", say="Volume 40%"); done("the volume shows when it changes, not when the shell starts")
-    [opens(n, a) for n, a in (("Plan", "org.gnome.TextEditor"), ("Notes", "foot"), ("Pictures", "org.gnome.Nautilus"))] if PART == "islands" else day(); PART == "rest" or islands(); PART == "rest" or door()
+    [opens(n, a) for n, a in (("Plan", "org.gnome.TextEditor"), ("Notes", "foot"), ("Pictures", "org.gnome.Nautilus"))] if PART == "islands" else None if PART == "tour" else day(); tour() if PART == "tour" else None; PART in ("rest", "tour") or islands(); PART in ("rest", "tour") or door()
     bad = [l for l in open(T + "/log") if any(w in l for w in ("TypeError", "ReferenceError", "Binding loop", "is not a type"))]; assert not bad, bad; print("The shell and the field work together")
 except BaseException:
     print("\n".join(l for l in open(T + "/log", errors="replace").read().splitlines() if "PeerClosed" not in l)[-2500:], file=sys.stderr); raise

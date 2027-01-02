@@ -61,6 +61,7 @@ A complete Linux system, based on Arch, with a desktop of its own. There is no d
 | **Pieces** | Small tools that Astrid makes while you wait, from live data or your files. They stay beside your work, and you can change them by asking |
 | **Mail, files, code, notes** | In one kind of window, with the same keys everywhere. Mail sorts itself into who waits for you and what can wait |
 | **Astrid** | The assistant in the system. She runs programs, edits files and works in Firefox and Blender. What needs the rights of the system waits until you hold Super+Y |
+| **Films** | Ask for one. Words, numbers, products and logos become a short film in a minute or two. For figures that act, Astrid builds characters, sets, light and sound in Blender, and both go into one film |
 | **From your phone** | Look at the laptop or work on it from a browser, over Tailscale and only for devices you let in. The laptop shows who is there |
 | **The way back** | Every change of the system keeps the state before it, and one command returns to it |
 
@@ -68,7 +69,9 @@ Programs of others run as on any Linux: from Arch's repositories, from Flathub, 
 
 ### Put it on a laptop
 
-It is built and used on one machine, an Acer Predator with Intel and NVIDIA graphics. Other x86_64 laptops with UEFI are untested. There is no ready image to download: you build your own, on a Linux computer with Docker or Podman. First the window engine, then the image:
+**[The guide](laptop/GUIDE.md) goes through all of it**, from the empty stick to the first hour, Secure Boot and the way back when something goes wrong. In short:
+
+It is built and used on one machine, an Acer Predator with Intel and NVIDIA graphics, and tested in virtual machines. Other x86_64 laptops with UEFI are untested. There is no ready image to download: you build your own, on a Linux computer with Docker or Podman. First the window engine, then the image:
 
 ```bash
 sudo laptop/field/build.sh
@@ -78,11 +81,13 @@ sudo laptop/field/build.sh
 sudo laptop/build.sh
 ```
 
-Then write it to a USB stick on a Mac (without a name it only lists the sticks), and start the laptop from it. **Installing erases the laptop's disk.**
+The image holds nobody's keys, names or networks; the build looks for them at its end. Then write it to a USB stick on a Mac (without a name it only lists the sticks), and start the laptop from it. **Installing erases the laptop's disk.** A short tour at the first start shows the rest.
 
 ```bash
 laptop/write-stick.sh
 ```
+
+`os-sys update` brings new programs, and new versions of the desktop once they are published, signed. A change that does not start takes itself back after two tries.
 
 The assistant's core comes from a repository of its own that is not public yet. Without it the desktop works, but nobody answers your questions. More: [the plan](laptop/PLAN.md), [how the desktop is put together](laptop/os/README.md), [the window engine](laptop/field/README.md).
 
@@ -152,6 +157,9 @@ Logging networks, listening for words and taking pictures are regulated differen
 
 | When | What is new |
 | --- | --- |
+| 2027-01-02 | **Laptop: films, light and heavy**: the command `reel` draws web pages with three.js, HTML and CSS as films with real materials, soft shadows and blur, in a minute or two. The Blender tools have better faces, fur, robots and acting. One film can mix both, and a skill chooses the lighter tool for each shot |
+| 2027-01-02 | **Laptop: a real head on the lock**: until the camera finds you, the tiles of the diamond lie on the 3D head of nobody, seen from above and then from the front |
+| 2027-01-01 | **Laptop, for others**: an image without anybody's keys, a tour at the first start, signed new versions, a system that goes back by itself when a change does not start, Secure Boot with its own keys, and [a guide](laptop/GUIDE.md) |
 | 2027-01-01 | **Laptop: the lock that sees you**: the diamond of the logo falls apart into tiles that lie on the face in front of the camera (colours while it looks, green for the right one, red for anyone else); unknown faces kept with time for you alone, behind Super+Y |
 | 2027-01-01 | **Laptop: music, living wallpaper, glass and face unlock**: a player for YouTube Music/Apple Music in the middle island; a 3D object drawn in letters behind windows and on the lock, made on the spot; a glass switch beside light/dark for every window, island, card and panel; the infrared camera opens the lock (never a photo; password always works) |
 | 2027-01-01 | **A new look for the laptop**: islands instead of lines, messages as cards, light and dark for every program, camera and microphone switches, and it stays awake with the lid closed while Astrid works or the page is open |

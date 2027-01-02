@@ -16,6 +16,7 @@ Item {
     readonly property var cards: ({
         wifi: ["Wi-Fi", "wifi", "network", "internet", "wireless", "wlan", "hotspot", "wifi password", "no internet", "turn off wifi", "airplane mode", "tailscale", "tailnet"], bluetooth: ["Bluetooth", "headset", "headphones", "earbuds", "airpods", "mouse", "turn off bluetooth"], sound: ["Sound", "volume", "speakers", "microphone", "audio", "no sound"], camera: ["Camera", "webcam", "mirror", "selfie", "how do i look"],
         screen: ["Screen", "brightness", "display", "monitor", "resolution", "zoom", "bigger letters", "larger text", "make text bigger", "font size", "text size", "too small", "turn off the screen"], power: ["Power", "battery", "charging", "energy", "performance"], model: ["Model", "key", "provider", "astrid"],
+        zone: ["Time zone", "timezone", "clock", "change the time", "wrong time", "travel", "utc"],
         tries: ["Who tried to unlock", "who tried to open the lock", "failed unlocks", "lock log", "face log", "intruders", "strangers", "wrong faces", "unauthorized"],
         keys: ["Keys", "help", "keyboard", "shortcuts", "hotkeys", "how do i", "what can you do", "what can i do", "menu", "copy", "paste", "split screen", "side by side", "two windows", "full screen", "maximize", "minimize"] })
     // Refused while the system is being changed. Nobody shall hold the power button then
@@ -36,6 +37,8 @@ Item {
         ...!Facts.hasFace ? [] : [{ name: Facts.knowsFace ? "Learn my face again" : "Let my face open the lock", others: ["face unlock", "face id", "windows hello", "unlock with my face", "infrared"], only: /face|hello|infra/, note: Facts.knowsFace ? "Adds to it, such as your glasses" : "Enter, then Super+Y", act: () => Facts.face(true) }],
         ...!Facts.knowsFace ? [] : [{ name: "Forget my face", others: ["face unlock off", "turn off face unlock", "delete my face"], only: /face/, note: "Only the password opens the lock then", act: () => Facts.face(false) }],
         ...!Facts.mic?.audio ? [] : [{ name: Facts.muted ? "Turn the microphone on" : "Turn the microphone off", others: ["mute me", "unmute me", "mute the microphone", "unmute the microphone", "mic off", "mic on"], only: /mic|mute/, note: Facts.muted ? "Programs hear you again" : "Nobody hears you", act: () => Facts.mic.audio.muted = !Facts.muted }],
+        { name: "Tour", others: ["first steps", "introduction", "tutorial", "welcome", "getting started", "show me around"], note: "Shows the first steps again", run: ["/usr/lib/astrid/line", "tour"] },
+        { name: "Secure Boot", others: ["only signed systems start", "uefi", "firmware"], only: /secur|boot|uefi|firm/, note: "Only what is signed starts here. Enter, then Super+Y", act: () => f.root("secure-boot", {}) },
         { name: "Lock", others: ["lock the screen"], note: "Locks the screen", run: ["/usr/lib/astrid/lock-now"] },
         { name: "Screenshot", others: ["picture of the screen", "print screen", "capture"], only: /^(?!prin?t?$)/, note: "The Print key does it too", run: ["sh", "-c", "sleep .3; exec niri msg action screenshot"] },      // when the Line is gone
         { name: "Sleep", others: ["suspend", "sleep mode"], note: "Sleeps until you press a key", run: power("suspend") },

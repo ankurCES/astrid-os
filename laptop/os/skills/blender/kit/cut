@@ -11,7 +11,7 @@ cut sheet DIR [STAGE] --shot 030 [--each 12] [--from S] [--to S]        one shot
 cut film DIR [--stage STAGE] [--upright]   sound, cut, titles, subtitles: out/NAME.mp4 and a poster. Without --stage the best there is of every shot
 cut sound DIR                   only the sound: sound/mix.wav and its layers
 cut check DIR                   measures the film and every cut, and says what to look at"""
-import argparse, glob, html, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time
+import argparse, glob, html, json, math, os, re, resource, shutil, signal, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True; KIT = os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0, KIT); import film as F
 from film import Wrong
@@ -27,6 +27,25 @@ def blender(*a, **k):
     b = os.environ.get('BLENDER') or f'{LIB}/blender'
     if not os.access(b, os.X_OK) or not os.environ.get('BLENDER') and not os.access('/usr/bin/blender', os.X_OK): raise Wrong('Blender is not installed: os-sys install blender')
     return subprocess.Popen([b, '-b', '--factory-startup', '-noaudio', '-P', f'{KIT}/film.py', '--', *map(str, a)], stdin=subprocess.DEVNULL, env={**os.environ, 'ASTRID_TURN': 'film'}, **k)
+def page(d, film, s, stage, miss, log, until):
+    """The frames of a shot that is a page, drawn by the host of the skill film. Blender is not in it."""
+    host = f'{os.environ.get("ASTRID_FILM") or os.path.dirname(os.path.dirname(KIT)) + "/film"}/kit/host.py'; fps = film['fps']; o, q, note = F.begin(d, film, s, stage); at = float(s.get('from', 0)); big = film['size']
+    order = dict(page=f'{d}/{s["page"]}', size=big, fps=fps, times=[at + (n - 1) / fps for n in miss], names=[f'{n:04}' for n in miss], to=f'frames:{q}/%.png', wide=o['width'], whole=True)
+    if stage != 'final': order['draft'] = 1
+    return subprocess.Popen(['systemd-run', '--user', '--scope', '--quiet', '--collect', '--slice=app-blender.slice', '--property=MemoryMax=8G', sys.executable, '-s', host, json.dumps(order)], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.DEVNULL)
+def paged(d, film, s, stage, log):
+    """What the host has said about a page: its sounds, how long a frame took, and what is odd."""
+    l = []
+    for x in open(log, errors='replace'):
+        try: l.append(json.loads(x))
+        except ValueError: pass
+    about = next((m['film'] for m in l if 'film' in m), {}); at = float(s.get('from', 0)); note = f'{F.frames_dir(d, stage, s["id"])}/made.json'; m = F.read(note, {'secs': {}}); last = 0
+    for x in l:
+        if 'done' in x: m['secs'][str(round((x['at'] - at) * film['fps']) + 1)] = round(x['spent'] - last, 2); last = x['spent']
+    F.write(note, m); said = list(dict.fromkeys(x.get('odd') or x.get('page') for x in l if x.get('odd') or x.get('page')))
+    if about and about['seconds'] < at + s['seconds'] - .01: said.append(f'the page is {about["seconds"]:g} s long, the shot wants {at + s["seconds"]:g}: its end stands still')
+    if about: F.write(f'{d}/cues/{s["id"]}.json', dict(cues=[{**c, 'at': c['at'] - at} for c in about.get('cues', []) if at <= c['at'] < at + s['seconds']])); F.write(f'{d}/blend/{s["id"]}.json', dict(said=said, key='page', cues='', file='', cast={}))
+    return [x['wrong'] for x in l if 'wrong' in x]
 def span(s): return f'{s:.0f} s' if s < 90 else f'{s / 60:.0f} min' if s < 5400 else f'{s // 3600:.0f} h {s % 3600 // 60:02.0f} min'
 def slug(t): return re.sub(r'[^\w]+', '-', t.lower()).strip('-') or 'film'
 def seen(film): return [s for s in film['shots'] if 'card' not in s]
@@ -46,13 +65,17 @@ def new(o):
     with open(f'{d}/film.json', 'w') as f: json.dump(first, f, indent=1, ensure_ascii=False)
     print(f'{d}/film.json is there, with two shots as an example. The fields are described in film.md. Then: cut plan {d}')
 
+def fonts(film):
+    """Titles in a font that is not there get another one. That has to be said."""
+    return [f'The font "{n}" is not installed, so the titles have {g}. Another name in "font", or the path of a .ttf' for n in sorted({c.get('font') or film['font'] for s in film['shots'] for c in s.get('text', []) + ([s['card']] if 'card' in s else [])}) for g in [F.font_of(n)[1]] if n.lower() not in g.lower()]
 def odd(film):
     """What experience says against a plan. Remarks, not laws."""
-    l = seen(film); out = F.typos(film); sec = [s['seconds'] for s in l]; line, total = F.timeline(film)
+    l = seen(film); out = F.typos(film) + fonts(film); sec = [s['seconds'] for s in l]; line, total = F.timeline(film)
     if not l: return ['There is no shot yet']
     if (w := [s['id'] for s in l if not s.get('why')]): out.append(f'Without a "why": {", ".join(w)}. A shot nobody needs can go')
     if len(l) > 3 and max(sec) < 1.6 * min(sec): out.append('All shots are nearly the same length. Give the turn time, and make others shorter')
     for a, b in zip(l, l[1:]):
+        if 'page' in a or 'page' in b: continue
         if a.get('set') == b.get('set') and a.get('size') == b.get('size') and set(a['cast']) == set(b['cast']) and a.get('camera', {}).get('on') == b.get('camera', {}).get('on') and abs(a.get('camera', {}).get('around', 25) - b.get('camera', {}).get('around', 25)) < 30: out.append(f'{a["id"]} and {b["id"]} show the same from nearly the same place: the cut will look like a mistake. Another size, or 30 degrees around')
         x, y = (s.get('camera', {}).get('around') for s in (a, b))
         if x and y and x * y < 0 and abs(x) > 15 and abs(y) > 15 and set(a['cast']) & set(b['cast']) and len(a['cast']) > 1: out.append(f'From {a["id"]} to {b["id"]} the camera goes to the other side: left and right change places')
@@ -61,7 +84,7 @@ def odd(film):
         if s['seconds'] > 8: out.append(f'{s["id"]} lasts {s["seconds"]} s. Does something happen the whole time?')
         for t in s.get('lines', []):
             if (n := len(t['text'].split()) / 2.6 + .3 + float(t.get('at', 0))) > s['seconds'] + s.get('tail', 0) + .3: out.append(f'{s["id"]}: "{t["text"][:30]}" needs until {n:.1f} s')
-    if not any(s.get('size') in ('close', 'detail') for s in l): out.append('There is no close picture. What somebody feels is in the face')
+    if not any(s.get('size') in ('close', 'detail') or 'page' in s for s in l): out.append('There is no close picture. What somebody feels is in the face')
     if len(film['sets']) > 1 + total / film['fps'] / 25: out.append(f'{len(film["sets"])} sets for {total / film["fps"]:.0f} s are a lot of work for little time on screen')
     if len(film['cast']) > 2 + total / film['fps'] / 40: out.append(f'{len(film["cast"])} in the cast is much for {total / film["fps"]:.0f} s')
     return out
@@ -135,19 +158,32 @@ def work(o):
         if child and child.poll() is None: child.terminate()
         F.write(f'{d}/work.json', {**w, 'ended': time.time(), 'stopped': True}); os._exit(0)
     signal.signal(signal.SIGTERM, end)
-    for s, miss, _ in todo(d, film, o.stage, o.shots):
+    for s, miss, _ in sorted(todo(d, film, o.stage, o.shots), key=lambda x: 'page' not in x[0]):        # the fast ones first
         if until and time.time() > until: break
         w['now'] = s['id']; F.write(f'{d}/work.json', w); log = f'{d}/log/{o.stage}-{s["id"]}.txt'
+        if 'page' in s:
+            q = 'final' if o.stage == 'light' else o.stage
+            with open(log, 'w') as f: child = page(d, film, s, q, miss, f, until); code = child.wait()
+            if (t := paged(d, film, s, q, log)) or code: w['wrong'][s['id']] = ' / '.join(t[:3]) or f'the page ended with {code}'
+            continue
         go = 0
-        while go < 2:        # a crash of the driver gets a second chance, a mistake in the script or too little memory does not
+        while go < 2:        # a crash of the driver, or others who filled the memory: a second chance. A mistake in the script gets none
             with open(log, 'w') as f: child = blender('shot', d, s['id'], 'final' if o.stage == 'light' else o.stage, until, json.dumps(miss) if o.stage == 'light' else 'null', stdout=f, stderr=subprocess.STDOUT); code = child.wait()
             if code == 6 and not (until and time.time() > until): continue        # another Blender had waited. Now this one waits behind it
-            if code in (0, 3, 4, 6, -9): break
-            go += 1
+            mine, all_ = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2 ** 20, os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / 2 ** 30 * .6; alone = mine > .6 * all_
+            if code in (0, 3, 4, 6) or code == -9 and alone: break
+            go += 1; go < 2 and code == -9 and time.sleep(20)
         if code == 6: break
-        if code == -9: w['wrong'][s['id']] = 'Blender was ended by the system, most likely because it needed more memory than renders may take, 60 % of it. Less fur, smaller pictures on the surfaces or a smaller set'; continue
+        if code == -9: w['wrong'][s['id']] = f'The memory was full, so the system ended Blender. This shot took {mine:.1f} GB, all renders together may have {all_:.0f}. ' + ('Less fur, smaller pictures on the surfaces or a smaller set' if alone else 'Others were at work at the same time. The same command goes on where it was'); continue
         if code: t = open(log, errors='replace').read().strip().split('\n'); m = next((x for x in reversed(t) if x.startswith('WRONG ')), None); w['wrong'][s['id']] = m[6:] if m else ' / '.join(x.strip() for x in t[-9:] if x.strip() and not x.startswith(('Blender', 'WRONG')))[-600:]
     w.pop('now', None); F.write(f'{d}/work.json', {**w, 'ended': time.time()})
+
+def pace(d, film, w):
+    """How many times longer the job takes than its frames alone: building, starting, waiting while others render. 0 as long as nobody knows."""
+    done = 0
+    for s in seen(film) if w.get('stage') == 'final' and w.get('began') else ():
+        q = F.frames_dir(d, 'final', s['id']); done += sum(v for n, v in F.read(f'{q}/made.json', {}).get('secs', {}).items() if os.path.exists(f := f'{q}/{int(n):04}.png') and os.path.getmtime(f) > w['began'])
+    return (w.get('ended', time.time()) - w['began']) / done if done > 40 else 0
 
 def status(o, ids=None):
     d, film = o.dir, F.load(o.dir); w = F.read(f'{d}/work.json', {}); on = going(d); left = known = 0; per = []; rows = []
@@ -155,13 +191,12 @@ def status(o, ids=None):
         r = []
         for q in ORDER:
             a, now, m = F.have(d, film, q, s); n = len(F.wanted(s, F.stage_of(film, q))); r.append((len(a), n, now)); t = sorted(m.get('secs', {}).values())
-            if q == 'final' and t: per.append(t[len(t) // 2])
-            if q == 'final': rows.append([s['id'], s['frames'] / film['fps'], r, (t[len(t) // 2] if t else None), n - len(a) if now else n])
+            if q == 'final': one = t[len(t) // 2 if len(t) > 5 else 0] if t else None; per += [one] if t else []; rows.append([s['id'], s['frames'] / film['fps'], r, one, n - len(a) if now else n])        # after `light` the fastest of three: the first ones also load the scene
     show = lambda a, n, now: '-' if not a else ('ready' if a == n else f'{a} of {n}') + ('' if now else ', old')
     print(f'{"shot":>5} {"long":>6}  ' + ''.join(f'{q:16}' for q in ORDER) + 'a frame'); mean = sum(per) / len(per) if per else None
     for id, sec, r, t, n in rows: print(f'{id:>5} {sec:5.1f}s  ' + ''.join(f'{show(*x):16}' for x in r) + (f'{t:.1f} s' if t else '-') + ('   changed by hand' if F.by_hand(d, id) else ''))
-    rest = sum(n * (t or mean or 0) for *_, t, n in rows)
-    if rest: print(f'What is missing of final takes about {span(rest)}' + ('' if len(per) == len(rows) else ', guessed from the shots that have a picture') + '. ')
+    rest = sum(n * (t or mean or 0) for *_, t, n in rows); more = pace(d, film, w); rest = rest * more if more else rest and rest * 1.1 + 25 * sum(1 for *_, n in rows if n)
+    if rest: print(f'What is missing of final takes about {span(rest)}' + (', at the pace it has had so far' if more else ', if nobody else renders') + ('' if len(per) == len(rows) else ', guessed from the shots that have a picture'))
     elif not per: print(f'How long final takes, one knows after: cut make {o.dir} light')
     if on: print(f'Rendering {on["stage"]}, shot {on.get("now", "")}, for {span(time.time() - on["began"])}')
     f = f'{d}/log/{on["stage"]}-{on.get("now", "")}.txt' if on else ''; quiet = time.time() - os.path.getmtime(f) if os.path.exists(f) else 0
@@ -209,6 +244,7 @@ def sheet(o):
         bars.append((s['frames'], [mean(f'{F.frames_dir(d, q, s["id"])}/{n:04}.png')[0] for n in sorted({l[len(l) // 8], l[len(l) // 2], l[-1 - len(l) // 8]})]))
     if not cells: raise Wrong('No shot has pictures yet: cut make DIR animatic')
     cols = each if 3 <= each <= 5 else 4 if len(cells) > 9 else 3 if len(cells) > 4 else 2; page = cols * 7; name = stage or 'best'
+    [os.unlink(f) for f in glob.glob(f'{glob.escape(d)}/sheets/{name}.png') + glob.glob(f'{glob.escape(d)}/sheets/{name}-[0-9].png')]        # one page became two: the old one would still be looked at
     for i in range(0, len(cells), page): out = f'{d}/sheets/{name}{"" if len(cells) <= page else f"-{i // page + 1}"}.png'; grid(cells[i:i + page], out, cols, 1280, size); print(os.path.abspath(out))
     total = sum(n for n, _ in bars); row = b''.join(bytes(c[min(len(c) - 1, int(k / max(1, w) * len(c)))]) for n, c in bars for w in [round(1280 * n / total)] for k in range(w)); row = (row + row[-3:] * 1280)[:3840]; ppm = f'{d}/sheets/{name}-colors.ppm'
     open(ppm, 'wb').write(b'P6 1280 90 255\n' + row * 90); ff('-i', ppm, ppm[:-4] + '.png'); os.unlink(ppm); print(f'{os.path.abspath(ppm[:-4])}.png: the average color over the whole film, each shot as wide as it is long')
@@ -255,15 +291,17 @@ def follow(d, film, s, l):
     c = s.get('crop'); w = F.read(f'{d}/cues/{s["id"]}.json', {}).get('watch', {}); a = film['size'][0] / film['size'][1]; half = 9 / 16 / a / 2
     if c == 'fit': return 0, 1
     if isinstance(c, (int, float)): return f'{max(half, min(1 - half, c)) - half}*iw'
-    here = [[q for q in v if -.05 < q[1] < 1.05 and q[2] > 0 and q[3] < 1 and 0 <= q[0] - 1 - l['head'] < l['frames']] for v in w.values()]; here = [v for v in here if v]
-    if c is None and len(here) > 1:        # everybody who is in the picture belongs to the story
-        side = lambda v, k: (x := sorted(q[1] + k * min(.3, .02 + .55 * (q[2] - q[3]) / a) for q in v))[int((len(x) - 1) * (.1 if k < 0 else .9))]; x0, x1 = max(0, min(side(v, -1) for v in here)), min(1, max(side(v, 1) for v in here)); wide = min(1, x1 - x0)
-        if wide <= 2.05 * half: return f'{max(half, min(1 - half, (x0 + x1) / 2)) - half:.4f}*iw'
-        return max(0, min(1 - wide, x0)), wide
-    p = [(q[0] - 1 - l['head'], q[1]) for q in w.get(c, w.get(next(iter(w), ''), [])) if -.2 < q[1] < 1.2 and 0 <= q[0] - 1 - l['head'] < l['frames']]
-    if not p: return f'{.5 - half}*iw'
-    xs = sorted(q[1] for q in p); m = len(p) // 4 or 1; x0, x1 = (sum(q[1] for q in part) / len(part) for part in (p[:m], p[-m:])); mid = xs[len(xs) // 2]; cl = lambda v: max(half, min(1 - half, v)) - half
-    return f'{cl(mid):.4f}*iw' if abs(x1 - x0) < half * .7 else f'({cl(x0):.4f}+({cl(x1) - cl(x0):.4f})*min(1,n/{l["frames"]}))*iw'
+    here = {n: q for n, v in w.items() if (q := [q if len(q) > 7 else q + [q[1] - .1, q[1] + .1] for q in v if -.05 < q[1] < 1.05 and q[2] > 0 and q[3] < 1 and q[4] > 0 and 0 <= q[0] - 1 - l['head'] < l['frames']])}; hold = lambda v: max(half, min(1 - half, v)) - half
+    if c is None and s.get('size') in ('close', 'detail'): c = s.get('camera', {}).get('on') or next(iter(s['cast']), None)
+    if isinstance(c, str) and c in here: here = {c: here[c]}
+    if not here: return f'{.5 - half}*iw'
+    ends = [(max(0, min(q[6] for q in at)), min(1, max(q[7] for q in at))) for f in sorted({q[0] for v in here.values() for q in v}) if (at := [q for v in here.values() for q in v if q[0] == f])]        # everybody who is in the picture belongs to the story, with the hands
+    k = len(ends) // 10; x0, x1 = sorted(a for a, _ in ends)[k], sorted(b for _, b in ends)[-1 - k]; wide = x1 - x0
+    if wide <= 2 * half: return f'{hold((x0 + x1) / 2):.4f}*iw'
+    if len(here) == 1: ends = [(q[1], q[1]) for q in next(iter(here.values()))]        # somebody close is wider than the picture: then the head counts
+    m = len(ends) // 4 or 1; go = [sum(a + b for a, b in part) / 2 / len(part) for part in (ends[:m], ends[-m:])]; way = lambda i: go[0] + (go[1] - go[0]) * i / max(1, len(ends) - 1)
+    if sum(abs((a + b) / 2 - way(i)) + (b - a) / 2 > half * 1.03 for i, (a, b) in enumerate(ends)) <= k: return f'({hold(go[0]):.4f}+({hold(go[1]) - hold(go[0]):.4f})*min(1,n/{l["frames"]}))*iw'        # it goes along
+    return x0, wide
 
 def tall(d, film, s, l, i=0, at=None):
     c = follow(d, film, s, l)
@@ -289,6 +327,7 @@ def assemble(o):
         use[s['id']] = q
         if not now: print(f'{s["id"]} was changed since its pictures were made ({q})')
     real = all(q == 'final' for q in use.values()); name = slug(film['title']) + ('-upright' if o.upright else '') + ('' if real else '-draft'); size = (1080, 1920) if o.upright else (W, H) if real else (960, round(960 * H / W / 2) * 2); w, h = size
+    for t in fonts(film): print('  ? ' + t)
     make_sound(d, film); level(d); type_ = pictures(d, film, size); a = []; g = []; k = 0; last = len(line) - 1; end, _, endn = str(film.get('end', 'black 24')).partition(' ')
     for i, (l, s) in enumerate(zip(line, film['shots'])):
         n = l['frames']; x = []
@@ -340,6 +379,7 @@ def check(o):
     for t in F.read(f'{d}/sound/sound.json', {}).get('tempo', []): print('Music: ' + t)
     if abs(float(p['format']['duration']) - total / fps) > .1: say.append('The film is not as long as the plan')
     if abs(I + 16) > 1: say.append(f'The loudness is {I:.1f} instead of -16')
+    say += [f'{t}. More "db" for it, or less music there' for t in F.read(f'{d}/sound/sound.json', {}).get('lost', [])]
     r = sh('ffmpeg', '-hide_banner', '-nostats', '-i', f, '-an', '-vf', 'scale=160:-2,signalstats,metadata=print:file=-', '-f', 'null', '-').stdout; get = lambda k: [float(x) for x in re.findall(rf'signalstats\.{k}=([\d.]+)', r)]; Y, D, lo, hi = get('YAVG'), get('YDIF'), get('YLOW'), get('YHIGH')
     for l, s in zip(line, film['shots']):
         z = slice(l['at'] + l['over'], l['at'] + l['frames']); y, m = Y[z], D[z][1:]
@@ -360,6 +400,9 @@ def check(o):
                 if main or not near: say.append(f'{s["id"]}: {n} is never in the picture')
             elif t and not s.get('camera', {}).get('at') and .15 < len(out) / len(t): say.append(f'{s["id"]}: the head of {n} is outside the picture from {(out[0][0] - 1) / fps:.1f} s on, {len(out) / len(t):.0%} of the shot')
             elif t and s.get('size') != 'detail' and max(q[2] for q in t) > .97: say.append(f'{s["id"]}: the head of {n} touches the upper edge')
+            for i, side in (6, 'left'), (7, 'right'):
+                if t and len(t[0]) > 7 and not near and .4 < sum(0 < q[1] < 1 and not -.01 < q[i] < 1.01 for q in t) / len(t): say.append(f'{s["id"]}: {n} is cut by the {side} edge')
+            if t and not near and .3 < sum(0 < q[2] < 1 and q[3] < 0 for q in t) / len(t): say.append(f'{s["id"]}: the feet of {n} are below the picture')
             back = [q for q in t if len(q) > 5 and q[5] < -.1]
             if main and near and len(back) > .3 * len(t): say.append(f'{s["id"]}: one sees the back of the head of {n} from {(back[0][0] - 1) / fps:.1f} s on, {len(back) / len(t):.0%} of the shot. Put the camera on the side it looks to')
     for a_, b_ in zip(film['shots'], film['shots'][1:]):
@@ -370,7 +413,7 @@ def check(o):
             if all(0 < q < 1 for q in (x0, x1)):
                 if abs(x0 - x1) > .42: say.append(f'{a_["id"]} to {b_["id"]}: {n} jumps from {x0:.0%} to {x1:.0%} of the width, the eye has to search')
                 if .8 < s1 / s0 < 1.25 and abs(x0 - x1) < .12 and a_.get('set') == b_.get('set') and 'dissolve' not in str(b_.get('join')): say.append(f'{a_["id"]} to {b_["id"]}: {n} has nearly the same size and place. Is the angle different enough? Otherwise it looks like a jump')
-            go = lambda t: t[-1][1] - t[0][1]
+            go = lambda t: t[-1][1] - t[0][1] if all(-.1 < q[1] < 1.1 and q[4] > 0 for q in (t[0], t[-1])) else 0
             if abs(go(u)) > .15 and abs(go(w)) > .15 and go(u) * go(w) < 0: say.append(f'{a_["id"]} to {b_["id"]}: {n} moves to the {"right" if go(u) > 0 else "left"} and then to the other side, as if it turned back')
     for t in say or ['Nothing stands out. Now look yourself: cut sheet']: print('  ? ' + t if say else t)
 

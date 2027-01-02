@@ -1081,7 +1081,10 @@ function merge(text, change) {
     if (b.page && b.page !== a.page) changed.push("page")
     if (page) rest += "--- page\n" + page.replace(/\n*$/, "\n")
     for (const s in scripts) { if (b.scripts[s] && b.scripts[s] !== a.scripts[s]) changed.push(s); rest += "--- " + s + "\n" + scripts[s].replace(/\n*$/, "\n") }
-    return { text: head.concat(out).join("\n") + "\n" + rest, changed }
+    // What fits nowhere is said, or she would tell of a change that nobody sees. A single line of a page has no place of its own
+    const inside = (a.page || Object.keys(a.scripts).length) && !b.rest, lost = b.items.filter(k => inside ? k.wrong || k.name && !reach.has(k.name) && !a.items.some(x => x.name === k.name) : k.wrong)
+        .map(k => inside ? ["page", "a page or a script is sent whole: its line --- page, then all of it. Nothing has changed", k.line] : ["line " + k.line, "a line has to be name = something", k.line])
+    return { text: head.concat(out).join("\n") + "\n" + rest, changed, lost: inside ? lost.slice(0, 1) : lost }
 }
 
 // What was typed meets the new text. She was sent the text with the present values in it (`present` in keeper.py): a start that is another one than she was

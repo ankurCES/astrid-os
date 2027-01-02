@@ -8,9 +8,15 @@ trap 'die "Stopped at line $LINENO: $BASH_COMMAND"' ERR
 SRC=/run/archiso/airootfs; [ -d $SRC/usr ] || die 'This only runs from the stick.'
 DISK='' NAME='' PASSWORD='' PHRASE='' HOST=astrid TRUST=no
 clear; say 'Astrid OS: install on this computer'
+# by its name for the console. The same table that systemd uses says what the desktop calls it
+MAP=/usr/share/systemd/kbd-model-map KEYS=us; echo '  Your keyboard: Enter for US, or a name such as uk, de, fr, es, it, dvorak. ? shows them all'
+while read -rp '  Keyboard [us]: ' x; do [ "$x" != '?' ] || { awk '!/^#/ && NF > 3 {print $1}' $MAP | sort -u | column -c "$(tput cols)"; continue; }
+  xkb=$(awk -v k="${x:-us}" '!/^#/ && $1 == k {for (i = 2; i < 6; i++) if ($i == "-") $i = ""; printf "XKBLAYOUT=%s\nXKBMODEL=%s\nXKBVARIANT=%s\nXKBOPTIONS=%s\n", $2, $3, $4, $5; exit}' $MAP)
+  [ -n "$xkb" ] && { loadkeys -q "${x:-us}" 2>/dev/null || [ "$(tty)" != /dev/tty1 ]; } && KEYS=${x:-us} && break; echo '  There is no keyboard with that name. ? shows them all'; done
 stick=$(lsblk -ndo PKNAME "$(findmnt -no SOURCE /run/archiso/bootmnt)" 2>/dev/null || true)
 mapfile -t disks < <(lsblk -dnpo NAME,TYPE,TRAN,RM | awk -v s="/dev/$stick" '$2=="disk" && $3!="usb" && $4==0 && $1!=s && $1!~/zram|loop/{print $1}')
 [ ${#disks[@]} -gt 0 ] || die 'No disk inside this computer was found.'
+big() { [ "$(lsblk -bdno SIZE "$1")" -ge 30000000000 ]; }; for d in "${!disks[@]}"; do big "${disks[d]}" || unset "disks[$d]"; done; disks=("${disks[@]}"); [ ${#disks[@]} -gt 0 ] || die 'Astrid OS needs a disk of 32 GB or more.'
 DISK=${disks[0]}; if [ ${#disks[@]} -gt 1 ]; then lsblk -dpo NAME,SIZE,MODEL "${disks[@]}"; select d in "${disks[@]}"; do [ -n "$d" ] && DISK=$d && break; done; fi
 lsblk -po NAME,SIZE,FSTYPE,LABEL,MODEL "$DISK"
 printf '\n  EVERYTHING on this disk will be gone, and cannot be brought back.\n'; read -rp '  Type ERASE to go on: ' x; [ "$x" = ERASE ] || die 'Nothing was changed.'
@@ -42,7 +48,7 @@ rm -rf $T/etc/systemd/system/getty@tty1.service.d $T/etc/mkinitcpio.conf.d/archi
 
 say 'Setting it up'; U=$(blkid -s UUID -o value "${P}2"); genfstab -U $T | sed 's/subvolid=[0-9]*,//' > $T/etc/fstab
 echo "$HOST" > $T/etc/hostname; printf '127.0.0.1 localhost\n::1 localhost\n127.0.1.1 %s\n' "$HOST" > $T/etc/hosts
-echo 'LANG=en_US.UTF-8' > $T/etc/locale.conf; sed -i 's/^#\(en_US.UTF-8\)/\1/' $T/etc/locale.gen; echo 'KEYMAP=us' > $T/etc/vconsole.conf; ln -sf /usr/share/zoneinfo/UTC $T/etc/localtime
+echo 'LANG=en_US.UTF-8' > $T/etc/locale.conf; sed -i 's/^#\(en_US.UTF-8\)/\1/' $T/etc/locale.gen; printf 'KEYMAP=%s\n%s\n' "$KEYS" "$xkb" > $T/etc/vconsole.conf; ln -sf /usr/share/zoneinfo/UTC $T/etc/localtime
 echo 'HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)' > $T/etc/mkinitcpio.conf.d/astrid.conf
 for k in linux linux-lts; do for m in $T/usr/lib/modules/*; do [ "$(cat "$m/pkgbase")" = $k ] && install -Dm644 "$m/vmlinuz" $T/boot/vmlinuz-$k; done; printf 'ALL_kver="/boot/vmlinuz-%s"\nPRESETS=(default)\ndefault_image="/boot/initramfs-%s.img"\n' $k $k > $T/etc/mkinitcpio.d/$k.preset; done
 arch-chroot $T bash -e <<X
@@ -57,9 +63,10 @@ if [ -s /root/.ssh/authorized_keys ]; then install -dm700 $T/home/"$NAME"/.ssh; 
 A="rd.luks.name=$U=astrid rd.luks.options=tpm2-device=auto root=/dev/mapper/astrid rootflags=subvol=@ rw quiet loglevel=3 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
 # the same as in os/install, where it says why
 A+=" watchdog.stop_on_reboot=0"; for n in flatpak containers; do A+=" systemd.mount-extra=/dev/mapper/astrid:/var/lib/$n:btrfs:noatime,nofail,subvol=@$n"; done
-printf 'default astrid.conf\ntimeout 2\nconsole-mode keep\neditor no\n' > $T/boot/loader/loader.conf
-printf 'title Astrid OS\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions %s\n' "$A" > $T/boot/loader/entries/astrid.conf
-printf 'title Astrid OS (older kernel)\nlinux /vmlinuz-linux-lts\ninitrd /initramfs-linux-lts.img\noptions %s\n' "$A" > $T/boot/loader/entries/astrid-lts.conf
+# no "default" here: it would start that one also after its counted starts failed (root/try). The sort-keys put it first until then
+printf 'timeout 2\nconsole-mode keep\neditor no\n' > $T/boot/loader/loader.conf
+printf 'title Astrid OS\nsort-key astrid-1\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions %s\n' "$A" > $T/boot/loader/entries/astrid.conf
+printf 'title Astrid OS (older kernel)\nsort-key astrid-3\nlinux /vmlinuz-linux-lts\ninitrd /initramfs-linux-lts.img\noptions %s\n' "$A" > $T/boot/loader/entries/astrid-lts.conf
 D=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true); efibootmgr 2>/dev/null | awk '/Astrid OS/{print substr($1,5,4)}' | xargs -rn1 efibootmgr -qBb; efibootmgr -qcd "$DISK" -p1 -L 'Astrid OS' -l '\EFI\systemd\systemd-bootx64.efi' || true
 # the computer opens its own disk; the phrase stays as the second way in
 f=$(mktemp -p /run); printf %s "$PHRASE" > "$f"; if [ -e /dev/tpmrm0 ] && systemd-cryptenroll --unlock-key-file="$f" --tpm2-device=auto --tpm2-pcrs=7 "${P}2" >/dev/null 2>&1; then echo '  This computer opens its disk by itself from now on.'; else echo '  No security chip was usable: the phrase is asked at every start.'; fi; shred -u "$f"

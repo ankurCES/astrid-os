@@ -58,11 +58,12 @@ FloatingWindow {
     }
     function draw(kind, t, still, cut) {  // from Astrid, as she writes it
         if (!open) base = text
-        const change = kind === "change", had = typed, now = change ? L.merge(base, still ? t.slice(0, t.lastIndexOf("\n") + 1) : t).text : t
+        const change = kind === "change", had = typed, made = change ? L.merge(base, still ? t.slice(0, t.lastIndexOf("\n") + 1) : t) : null, now = made ? made.text : t
         const next = L.read(now, Tables.T, still); if (still && change && (box || boxed(next, now))) return       // another window, or another page in it: at once, when all of it is there
         fades = true; if (piece && !box) ours = true; open = still; byHand = ""; text = now; piece = next
         if (!still) {
             if (change) typed = L.meets(base, t, had, Tables.T)
+            if (made && !cut) piece.faults = piece.faults.concat(made.lost)
             stopped = !!cut; mending = !cut && !mending && piece.faults.length > 0; if (mending) late.restart()
             text = piece.text; view.send({ do: "keep", name, text, values: typed, faults: piece.faults })
         }

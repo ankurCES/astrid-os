@@ -1,0 +1,17 @@
+#!/bin/bash
+# Before an image is given to others: does it hold anybody's keys, names or the private assistant? build.sh runs it after an image without KEY and CORE. Linux with Docker or Podman; about a minute
+#   sudo laptop/check-image IMAGE [WORD...]     WORD: what may stand nowhere in it, such as your name. Your user, computer and Git name are looked for anyway, and are not shown
+set -eEuo pipefail
+if [ -z "${INSIDE:-}" ]; then I=$(realpath "${1:?Which image?}"); shift; u=${SUDO_USER:-$USER}; D=$(command -v docker || command -v podman)
+  words=$(printf '%s\n' "$@" "$u" "$(uname -n)" "$(runuser -u "$u" -- git config --global user.name 2>/dev/null)" "$(runuser -u "$u" -- git config --global user.email 2>/dev/null)" | grep -vxE '.{0,3}|root|localhost|astrid|linux|arch(linux)?|user' | sort -u || true)
+  exec $D run --rm -i -e INSIDE=1 -e WORDS="$words" -v "$(realpath "$0"):/t:ro" -v "$I:/i.iso:ro" -v astrid-pacman:/var/cache/pacman/pkg docker.io/library/archlinux:latest bash /t; fi
+pacman -Sy --noconfirm --needed squashfs-tools >/dev/null 2>&1; bad=0; trap 'echo "The check itself failed at line $LINENO: $BASH_COMMAND"' ERR; no() { echo "FOUND: $*"; bad=1; }; mkdir /x; cd /x; bsdtar -xf /i.iso arch/x86_64/airootfs.sfs; S=arch/x86_64/airootfs.sfs; unsquashfs -lls $S 2>/dev/null > l; has() { awk '{$1=$2=$3=$4=$5=""; sub(/^ +squashfs-root/, ""); print}' l | grep -E "$1" | head -5 || true; }
+unsquashfs -q -n -d r $S etc root home opt usr/share/astrid usr/lib/astrid usr/local var/lib usr/lib/systemd/system usr/lib/firefox/browser/extensions >/dev/null 2>&1 || true; [ -s r/etc/passwd ] || { echo 'The image cannot be read'; exit 1; }
+[ ! -s r/root/.ssh/authorized_keys ] || no 'a key that may sign in'; ! compgen -G 'r/etc/ssh/ssh_host_*' >/dev/null || no "the computer's own SSH keys, the same for everybody"; [ -z "$(find r/home -mindepth 1 | head -1)" ] || no 'files in /home'
+n=$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1}' r/etc/passwd); [ -z "$n" ] || no "a person: $n"; n=$(awk -F: '$2 ~ /^\$/ {print $1}' r/etc/shadow); [ -z "$n" ] || no "a password: $n"
+! grep -rqsE "^[^#]*NOPASSWD" r/etc/sudoers r/etc/sudoers.d || no 'somebody may do everything without a password'; [ -z "$(ls -A r/etc/NetworkManager/system-connections 2>/dev/null)" ] || no 'Wi-Fi networks'; [ -z "$(ls -A r/var/lib/{tailscale,bluetooth,iwd,systemd/random-seed} 2>/dev/null | grep -v : )" ] || no 'what Tailscale, Bluetooth or the random numbers remember'
+! grep -qE '^[0-9a-f]{32}$' r/etc/machine-id 2>/dev/null || no 'the number of one computer'; [ -z "$(ls -A r/etc/pacman.d/gnupg/private-keys-v1.d 2>/dev/null)" ] || no "pacman's own secret key"
+[ ! -e r/opt/astrid ] || no 'the assistant, which is not public'; n=$(has '/(setup|\.netrc|\.git-credentials|\.lumi-go|\.env|id_(rsa|ed25519|ecdsa))$'); [ -z "$n" ] || no "$n"; n=$(grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY' r --include='*' 2>/dev/null | grep -vE '/(test|example)' | head -3 || true); [ -z "$n" ] || no "a secret key: $n"
+n=$(grep -rlE '(sk-(or|ant|proj)-|gh[pousr]_|tskey-)[A-Za-z0-9_-]{16,}' r 2>/dev/null | head -3 || true); [ -z "$n" ] || no "a key for a service: $n"
+if [ -n "$WORDS" ]; then n=$(grep -rliwF -f <(echo "$WORDS") r/etc r/root r/usr/share/astrid r/usr/lib/astrid r/usr/local r/var/lib/systemd 2>/dev/null | head -5 || true); [ -z "$n" ] || no "one of the words: $n"; n=$(grep -iwF -f <(echo "$WORDS") <(awk '{print $NF}' l) | head -3 || true); [ -z "$n" ] || no "a file with one of the words in its name: $n"; fi
+[ $bad = 0 ] && echo "Nobody's keys or names in it"; exit $bad

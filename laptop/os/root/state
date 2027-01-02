@@ -12,6 +12,7 @@
 set -euo pipefail; shopt -s nullglob; export LC_ALL=C
 R=
 B=$R/boot SN=$R/.snapshots AUTO=10 NAMED=5 SETS=3 do=${1:-} n=${2:-} safe=- old=- run=now
+M=$B/loader/entries/astrid.conf; [ -f "$M" ] || for M in "$B"/loader/entries/astrid+*.conf; do :; done        # under that name its starts are counted (root/try)
 die() { echo "$*" >&2; exit 1; }
 b() { btrfs -q subvolume "$@" >/dev/null; }
 free() { df --output=avail -B1 "$B" | tail -1; }
@@ -51,14 +52,15 @@ menu() { # the newest state from before a change, in the menu
   local a e=loader/entries/astrid-before.conf c o; a=$(autos | tail -1)
   if [ -z "$a" ]; then rm -f "${B:?}/$e"
   elif ! grep -qs "@snapshots/$a.start " "$B/$e" || [ ! -d "$SN/$a.start" ]; then
-    o=$(sed -n 's/^options //p' "$B/loader/entries/astrid.conf" | sed -E "s#(rootflags=([^ ]*,)?subvol=)/?@([, ]|\$)#\1@snapshots/$a.start\3#")
+    o=$(sed -n 's/^options //p' "$M" | sed -E "s#(rootflags=([^ ]*,)?subvol=)/?@([, ]|\$)#\1@snapshots/$a.start\3#")
     [[ "$o " == *"subvol=@snapshots/$a.start"[,\ ]* ]] || die 'The start entry astrid.conf is not as the installer wrote it'
     [ ! -d "$SN/$a.start" ] || gone "$SN/$a.start"; b snapshot "$SN/$a" "$SN/$a.start"; rm -f "${SN:?}/${a:?}.start/var/lib/pacman/db.lck"      # taken while pacman held its lock
-    printf 'title Astrid OS (before the last change)\nlinux /astrid/%s/vmlinuz-linux\ninitrd /astrid/%s/initramfs-linux.img\noptions %s\n' "$(field "$a" 1)" "$(field "$a" 1)" "$o" > "$B/loader/before.tmp"
-    sync -f "$B/loader/before.tmp"; mv "$B/loader/before.tmp" "$B/$e"
+    printf 'title Astrid OS (before the last change)\nsort-key astrid-2\nlinux /astrid/%s/vmlinuz-linux\ninitrd /astrid/%s/initramfs-linux.img\noptions %s\n' "$(field "$a" 1)" "$(field "$a" 1)" "$o" > "$B/loader/before.tmp"
+    sync -f "$B/loader/before.tmp"; mv "$B/loader/before.tmp" "$B/$e"; signed
   fi
   for c in "$SN"/*.start; do [ "$c" = "$SN/$a.start" ] || [ "$c" = "$SN/$run.start" ] || gone "$c"; done
 }
+signed() { [ ! -e "$SN/.secure/given" ] || "$R/usr/lib/astrid/root/seal"; }        # with Secure Boot only that starts
 load() { local f; for f in "${1:?}"/*; do cmp -s "$f" "$B/${f##*/}" || { cp "$f" "$B/new.tmp" && sync -f "$B/new.tmp" && mv "$B/new.tmp" "$B/${f##*/}"; } || return 1; done; sync -f "$B"; }     # a kernel into its place, file by file, each whole or not at all
 back() { # WHAT went wrong: the kernel that fits / again
   rm -f "${B:?}/new.tmp"; if [ "$whole" ] && load "$B/astrid/$kernel"; then die "$1, so nothing was changed"; fi
@@ -67,7 +69,7 @@ back() { # WHAT went wrong: the kernel that fits / again
 snap() { # NAME TIME WHY FROM
   local f=("$B"/vmlinuz-linux* "$B"/initramfs-linux*.img) o
   if [ ! -d "$B/astrid/$kernel" ]; then
-    sweep; room $(($(du -cb "${f[@]}" | tail -1 | cut -f1) + 100000000))        # and 100 MB for the change itself
+    sweep; o=100000000; [ ! -e "$SN/.secure/given" ] || o=270000000; room $(($(du -cb "${f[@]}" | tail -1 | cut -f1) + o))        # and 100 MB for the change itself, or a signed file more
     mkdir -p "$B/astrid/tmp"; cp "${f[@]}" "$B/astrid/tmp/"; sync -f "$B/astrid/tmp"; mv "$B/astrid/tmp" "$B/astrid/$kernel"
   fi
   # under another name first: an older state with this name goes only when the new one is there
@@ -79,7 +81,7 @@ snap() { # NAME TIME WHY FROM
 
 case $do in before|list) ;; keep|goback) [[ $n =~ ^([a-z][a-z0-9-]{0,23}|[0-9]{8}-[0-9]{6})$ ]] || die 'A name is made of small letters, digits and -, such as before-trip';; *) sed -n '4,7s/^#   //p' "$0"; exit 2;; esac
 if [ "$(findmnt -no FSTYPE "$R/" | tail -1)" != btrfs ] || [ ! -d "$SN" ]; then [ "$do" = before ] || die 'This system is not set up to keep states'; echo 'This system keeps no states'; exit 0; fi
-mountpoint -q "$SN" && [ -f "$B/loader/entries/astrid.conf" ] || die '/.snapshots or /boot is not there, so nothing was changed'
+mountpoint -q "$SN" && [ -f "$M" ] || die '/.snapshots or /boot is not there, so nothing was changed'
 [[ $(< "$R/proc/cmdline") =~ subvol=@snapshots/([a-z0-9-]+)\.start ]] && run=${BASH_REMATCH[1]}
 if [ "$do" = list ]; then
   echo "running $run"; { for a in $(autos) $(named); do [ ! -s "$SN/$a.info" ] || echo "$a $(cut -d' ' -f2- "$SN/$a.info")"; done; ! fresh "$R/" || echo "first $(stat -c %Y "$SN/first") as installed"; } | sort -k2,2nr; exit; fi
@@ -90,7 +92,7 @@ whole=yes; [ -s "$B/vmlinuz-linux" ] && [ -s "$B/initramfs-linux.img" ] || whole
 kernel=$(cd "$B"; sha256sum vmlinuz-linux* initramfs-linux*.img < /dev/null | sha256sum | cut -c1-16)
 case $do in
   before) [ "$whole" ] || { echo 'The kernel in /boot is not complete, so the last state stays the one to go back to'; exit 0; }
-    stamp; snap "$s" "$t" "$(why)" "$R/";;
+    stamp; snap "$s" "$t" "$(why)" "$R/"; : > "$R/run/astrid-try";;
   keep) [ "$whole" ] || die 'The kernel in /boot is not complete. Update first: os-sys update'
     [[ $n =~ ^[a-z] ]] && [ "$n" != now ] || die 'Choose another name, starting with a letter'
     others=$(named | grep -vx -e "$n" | xargs || true); [ "$(wc -w <<< "$others")" -lt $NAMED ] || die "There are $NAMED states with names. Use one of these names again to replace it: $others"
@@ -100,6 +102,7 @@ case $do in
     top=$(mktemp -d "$R/run/astrid-top.XXXXXX"); trap 'umount "$top" 2>/dev/null || true; rmdir "$top" 2>/dev/null || true' EXIT
     mount -o subvolid=5 "$(findmnt -nvo SOURCE "$SN" | tail -1)" "$top"; [ -d "$top/@" ] && [ -d "$top/@snapshots/$n" ] || die 'The disk is not as the installer made it, so nothing was changed'
     safe=$n; stamp; to=$n; [[ $n != [0-9]* ]] || to=$(date -d "@$(field "$n" 2)" '+%b %-d, %-I:%M %p'); [ -z "$whole" ] || snap "$s" "$t" "before: going back to $to" "$top/@"        # so this step can be taken back too
+    [ ! -e "$SN/.secure/given" ] || [ -x "$SN/$n/usr/lib/astrid/root/seal" ] || { [ "$("$R/usr/lib/astrid/root/seal" state)" != on ] || die 'That state is from before Secure Boot and cannot start with it. Turn Secure Boot off in the settings of the computer first: systemctl reboot --firmware-setup'; signed() { "$R/usr/lib/astrid/root/seal" open; }; }
     k=$B/astrid/$(field "$n" 1); [ -s "$k/vmlinuz-linux" ] && [ -s "$k/initramfs-linux.img" ] || die 'The kernel of this state is missing, so nothing was changed'
     [ "$(free)" -gt "$(du -b "$k"/* | sort -n | tail -1 | cut -f1)" ] || die 'There is no room on /boot, so nothing was changed'
     [ ! -d "$top/@next" ] || gone "$top/@next"; b snapshot "$top/@snapshots/$n" "$top/@next"; rm -f "${top:?}/@next/var/lib/pacman/db.lck"
@@ -108,7 +111,8 @@ case $do in
     f=$top/@next/etc/astrid/nobody; [ ! -e "$R/etc/astrid/nobody" ] || [ ! -e "$top/@next/usr/lib/astrid/root/out" ] || { was=$(sed -n 2p "$f" 2>/dev/null || true); printf '%s\n%s\n' "$(head -1 "$R/etc/astrid/nobody")" "$was" | install -Dm644 /dev/stdin "$f"; } || die 'The disk could not be changed, so nothing was changed'
     load "$k" || back 'The kernel could not be written'
     mv --exchange -T "$top/@" "$top/@next" || back 'The disk could not be changed'; sync -f "$top"; echo "$n" > "$R/run/astrid-restart"
-    for f in "$B"/vmlinuz-linux* "$B"/initramfs-linux*.img; do f=${f##*/}; [ -e "$k/$f" ] || rm -f "${B:?}/${f:?}"; done
-    mv -T "$top/@next" "$top/@snapshots/was-$t.start"        # the running /, in use until the restart. The next change deletes it
+    [ "$M" = "$B/loader/entries/astrid.conf" ] || { mv "$M" "$B/loader/entries/astrid.conf"; sync -f "$B"; }        # it did not start, and what comes back did
+    for f in "$B"/vmlinuz-linux* "$B"/initramfs-linux*.img; do f=${f##*/}; [ -e "$k/$f" ] || rm -f "${B:?}/${f:?}"; done; signed
+    rm -f "$R/run/astrid-try"; mv -T "$top/@next" "$top/@snapshots/was-$t.start"        # the running /, in use until the restart. The next change deletes it
     echo "Restart to finish: the computer then is as it was in $n";;
 esac

@@ -1,0 +1,13 @@
+<!doctype html><title>5 s, upright for a phone: a bottle with a printed label on a dark mirror, a light that draws its edge</title>
+<script type="module">
+import { film, keys, part, THREE } from 'reel'
+const f = await film({ seconds: 5, size: [1080, 1920], samples: 64 }); await f.world("dark", { back: "#07080a", strength: .55 }); f.floor('#101216', { rough: .16, mirror: true })
+const bottle = f.add(f.turned([[0, 0], [.036, 0], [.038, .003], [.038, .03], [.038, .10], [.038, .16], [.036, .2], [.016, .235], [.0145, .26], [.0145, .30, 1], [.012, .30, 1], [.012, .24], [.033, .198], [.035, .16], [.035, .08], [.035, .01], [.033, .008], [0, .008]]), f.mat('glass'))
+f.add(f.can(.0345, .172, .001), f.mat('liquid', '#d9a441'), { at: [0, .0085, 0], in: bottle }); f.add(f.can(.0158, .024, .002), f.mat('gold'), { at: [0, .29, 0], in: bottle })
+// sides that shall be straight need points on the way, or the line swings out. The label is a picture, drawn here, and goes 200 degrees around
+const page = document.createElement('canvas'); page.width = 2760; page.height = 1600; const c = page.getContext('2d'); c.fillStyle = '#ece6d8'; c.fillRect(0, 0, 2760, 1600); c.fillStyle = '#17181b'; c.textAlign = 'center'; c.font = '600 330px "Schibsted Grotesk"'; c.fillText('Halden', 1380, 760); c.font = '500 92px "Schibsted Grotesk"'; c.fillText('Apple, oak and smoke', 1380, 960); c.fillStyle = '#b98a2d'; c.fillRect(1280, 1120, 200, 12)
+f.add(new THREE.CylinderGeometry(.0383, .0383, .08, 128, 1, true, -1.8, 3.6), f.mat('paper', null, { map: await f.picture(page) }), { at: [0, .095, 0], in: bottle })
+const edge = f.lamp({ at: [-.6, .5, -.5], to: [0, .15, 0], strength: 0, color: '#ffd9a0', size: .05, angle: 30 }), key = f.lamp({ at: [.5, .5, .9], to: [0, .1, 0], strength: .25, color: 5200, size: .05, angle: 25 })
+f.draw(t => { bottle.rotation.y = keys(t, [0, -.9], [5, .12, 'out']); edge.strength = 4 * part(t, .3, 1.6) })
+f.camera(t => ({ look: [0, .135, 0], around: 8, above: keys(t, [0, 2], [5, 6, 'out']), dist: keys(t, [0, 1.25], [5, 1.5, 'out']), lens: 85, stop: 5.6, focus: [0, .1, .038] })); f.fade(.5, 0)
+</script>

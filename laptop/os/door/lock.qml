@@ -13,7 +13,7 @@ ShellRoot {
     settings.watchFiles: false    // a reload while locked could open the screen
     // a password that is still being checked must not open what was locked after it
     function engage() { stop(); sees = ""; waits = text(hangs).split("\n")[0]; if (pam.active) drop("Locked again. Type your password once more"); flag.setText("locked"); held = true; inuse.reload(); visit.reload(); lock.locked = true; woke() }
-    function opens() { root.held = false; lock.locked = false; flag.setText("") }    // in this order: a crash in between locks once more, and leaves nobody in front of a dead screen
+    function opens() { root.held = false; lock.locked = false; flag.setText(""); plain = false }    // in this order: a crash in between locks once more, and leaves nobody in front of a dead screen
     function drop(why) { pam.abort(); secret = ""; said = why }
 
     // Has text in it as long as the screen is locked, so that the next process locks again after a crash. The same words are not written anew, so its time is that of the beginning (bin/uses)

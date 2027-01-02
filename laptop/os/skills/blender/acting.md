@@ -19,7 +19,7 @@ acting.strip("Mia", "/tmp/mia.png")                          # stick figures: po
 
 A performance is this list. To correct, change a line and call `play` again: it replaces its own keys and nothing else, in a second. Frame: a number, `"+8"` is 8 after the beat before has ended, `"=8"` is 8 after it has begun. Beats may overlap: a look during a walk, a face during a line.
 Everything that has `astrid_roles` can act: two legs, four, or none. An armature from elsewhere (Mixamo, a game, Rigify) gets them with `character.adopt(arm)`; look at what it found.
-If the person had animated the character before, that action is kept, and `acting.clear("Mia")` takes the performance off and puts theirs back.
+If the person had animated the character before, that action is kept, and `acting.clear("Mia")` takes the performance off and puts theirs back, the last frame of the scene too: `play` makes the scene longer when the acting needs it.
 
 ## Before the first beat
 
@@ -37,6 +37,7 @@ Then the order of every reaction: **eyes, a thought, head, chest, hands, feet.**
 
 A mood is posture, stance, step, tempo, breath, blinking and face in one: neutral, happy, sad, tired, proud, sneaky, scared, angry, shy, curious, bored, excited, calm, confident, child, heavy, old, drunk.
 Mix them: `"old+happy"`, `"sad*.5+angry*.3"`. In a close picture take `*.6`, in a wide one the whole mood. Any number can be changed: `{"mood": "happy", "swing": 50, "step": .9}`; `acting.style("happy")` lists them.
+A mood changes time, not only posture: to pick up the same toy takes 76 frames angry, 94 happy, 181 old. So give beats as `"+8"` and not as numbers, or a new mood breaks the order. `"tremble": .3` for cold, age, held back anger; scared has 1.
 
 - The weight stands on one leg, and that is what makes a body look alive in a still. `stand` says how much of it (0 a soldier, 1 a bored teenager), `hip_drop` how far the hip of the free leg hangs, `stagger` how far the free foot stands before the other.
 - A mood must be readable **without the face**: render the walk from the side and fill it black in your head. If two characters walk alike, give one a bit of `child`, `heavy` or `old` and another `seed`.
@@ -46,7 +47,7 @@ Mix them: `"old+happy"`, `"sad*.5+angry*.3"`. In a close picture take `*.6`, in 
 
 | For | Beats |
 | --- | --- |
-| going | `walk` (to, path, stop, face, mood, frames), `run`, `turn` (to: something, "left", "around"), `step` (fwd, left; `fwd=-1.5` backs away), `jump` (to, height), `sit` (on or height), `stand` |
+| going | `walk` (to, path, stop, face, mood, frames), `run`, `turn` (to: something, "left", "around"), `step` (fwd, left; `fwd=-1.5` backs away), `jump` (to, height), `sit` (on or height; hands: "rest", "knee", "belly"), `stand` |
 | looking | `look` (at: object, character, "camera", point, "up_left", "behind", "hand.L"; how: "eyes", "quick", "slow"), `blink` |
 | waiting | `wait` (how: "rock", "tap", "kick"), `idle`, `shift`, `think`, `hesitate` (toward) |
 | speaking with the body | `nod`, `shake`, `shrug`, `point`, `wave`, `bow`, `dance` (beats, bpm), `hands` (on: hip, chin, mouth, head, back, "cross" ...) |
@@ -54,17 +55,19 @@ Mix them: `"old+happy"`, `"sad*.5+angry*.3"`. In a close picture take `*.6`, in 
 | things | `pick` (what, weight in kg), `put` (at), `give` and `receive`, `reach` |
 | each other | `hug` (who), `reach` at a character: a hand on the shoulder |
 | speech | `say` (text, sound, at) |
-| state | `mood`, `face` ("happy", "doubt", ... or `{"brow_up.L": .6}`; `stay=True`) |
+| state | `mood`, `face` ("happy", "doubt", ... or `{"brow_up.L": .6, "brow_sad": .5}`, without .L or .R it means both sides; `stay=True`) |
 | your own | `pose`: `{"chest_pitch": 20, "hips_up": -.1, "squash": -.08, "hand_L": "chin", "face:smile": .5}` |
-| four legs | `walk` with gait "walk", "trot", "gallop", "sneak"; `sit`, `wag`; look, moods, reactions |
-| no legs | `walk` hops, with squash and stretch; gait "glide" floats or rolls |
+| four legs | `walk` with gait "walk", "trot", "gallop", "sneak"; `sit`, `stand`, `wag`; look, moods, reactions; `point` is a look with the whole body |
+| no legs | `walk` hops, with squash and stretch, `sit` hops onto it; gait "glide" floats or rolls |
 
 What each one takes: `grep -A1 '^def b_' /usr/share/astrid/skills/blender/kit/acting.py`. Most take `big=`: .5 for a close picture, 1 normal, 1.5 for a wide one.
 
 - **Walk where?** `to` is an object, a character or a point, `stop` how many metres before it. Speed follows from legs and mood. Do not force `frames=` by more than a quarter, it looks like a film played too fast; take another mood or a shorter way. It goes straight, also through a bench: give it `path=[(x, y), ...]` round the furniture.
 - **Ground.** Feet follow hills, snow and roads by themselves. Stairs and heaps are named: `play(..., ground=["Hill", "Stairs"])`; `ground=False` is flat. `jump` with `to="Crate"` lands on top and stands there from then on.
-- **Lifting.** `weight` decides how: a cup goes in one hand, from a tenth of the own body it takes both, bends, tugs once in vain, comes up with the legs and leans back. It walks heavily for as long as it carries. A full hand goes on holding: gestures take the free one.
-- **Waiting is acting.** Every gap over 40 frames gets breath, glances and a shift of weight by itself, and that is only the least.
+- **Lifting.** `weight` decides how: a cup goes in one hand, from a tenth of the own body it takes both, bends, tugs once in vain, comes up with the legs and leans back. It walks heavily for as long as it carries. A full hand goes on holding: gestures take the free one. The fingers close round the thing itself, a pencil or a ball; a flat sheet only lies on the palm, so show it from the thumb side.
+- **Waiting is acting.** Every gap over 40 frames gets breath, glances and a shift of weight by itself, on four legs also ears and a tilt of the head, and that is only the least.
+- **Sitting down tells the age.** With `mood="old"` or `"tired"` one hand feels for the seat, the other holds the knee, and the last bit is a fall. A `("+4", "sigh")` after it, and the knee needs no line of text.
+- **Hands that rest stay.** A hand on the hip, the knee or the mouth stays there while somebody speaks; the other one gestures.
 - **A shot begins in the middle.** Nobody sits down because the film starts. Put the first beat before frame 1 and tell `play` where the shot begins: `play("Otto", [(-90, "sit", {"on": "Bench"}), (10, "sigh"), ...], first=1)`.
 
 ## Two of them
@@ -73,6 +76,7 @@ What each one takes: `grep -A1 '^def b_' /usr/share/astrid/skills/blender/kit/ac
 - **One acts, the other listens.** Listening is a `look` at the speaker, one nod late, a blink at the end of the sentence, an answer in the face before the answer in words. It begins on the important word, not after the sentence.
 - **Order of play.** Each `play` sees what the other has already done, at the right frame. So: the one who stays, the one who comes, then again the one who answers. Changes in one shift the looks of the other a little: when it is good, play the round twice more in this order, then it stands still.
 - **Handing over.** `r = acting.play("Mia", [... ("+4", "give", {"to": "Otto"})])`, then `f = next(e["touch"] for e in r["events"] if e["do"] == "give")` is the frame at which the hands meet, and Otto gets `(f, "receive", {"what": "Cup", "from_": "Mia"})`: he takes it, draws it to himself, looks at it, and then at her. Let him look at the cup some 45 frames before, and at her 30 before. The present is not the thing, it is that look.
+- **A switch, a knock, a doorbell.** `reach` writes the frame at which the hand arrives: `f = next(e["frame"] for e in r["events"] if e["do"] == "touch")`. There the lamp goes on and the click sounds, not at a frame you guess.
 - **Hug.** `("+4", "hug", {"who": "Otto"})` walks up and holds. The frame is in the event `"hug"`; the answer begins about 6 frames before it. Before it, `("...", "take", {"big": .4})` for one who did not expect it. No answer at all is also a scene.
 - `check` both, and look through the camera at whether arms and heads pass through each other. It measures each one only against itself.
 
@@ -126,7 +130,7 @@ What each one takes: `grep -A1 '^def b_' /usr/share/astrid/skills/blender/kit/ac
 
 `keys="twos"` gives a new pose every second frame, like drawn or stop-motion film. Then keep the camera on ones, and do not use motion blur.
 
-`check()` measures feet that slide, jumps of one frame, feet or face in the floor, hands inside the body, arms like mirrors, dead holds, eyes that neither move nor blink, limbs pulled long and lost balance. It must be clean, or you know why not. It cannot tell you whether it is boring. A single jump of a hand in a `take`, a `laugh` or a `wave` is its snap; look at it and go on.
+`check()` measures feet that slide, jumps of one frame, feet or face in the floor, hands inside the body, arms like mirrors, dead holds, eyes that neither move nor blink, limbs pulled long and lost balance. It must be clean, or you know why not. It cannot tell you whether it is boring. A jump of a hand in a `take` or `double_take` is its snap; a knee or an elbow that jumps is always a fault. A forearm at the edge of a wide coat for a few frames is often only the cloth: look from the camera.
 
 ## Four legs
 

@@ -22,3 +22,5 @@ $D run --rm --privileged --network host -v "$PWD/iso:/iso:ro" -v "$(realpath "$P
   printf "title Astrid OS: start from this stick\nlinux /%%INSTALL_DIR%%/boot/x86_64/vmlinuz-linux\ninitrd /%%INSTALL_DIR%%/boot/x86_64/initramfs-linux.img\noptions archisobasedir=%%INSTALL_DIR%% archisosearchuuid=%%ARCHISO_UUID%% console=ttyS0 console=tty0\n" > $P/efiboot/loader/entries/astrid.conf
   mkarchiso -v -w /tmp/w -o /out $P'
 cd "$OUT"; I=$(ls -t astrid-os-*.iso | head -1); sha256sum "$I" > "$I.sha256"; ls -la "$I"
+# for everybody: nothing of who built it may be in there
+[ -n "${KEY:-}" ] || [ -d "$PACK/core" ] || "$OLDPWD/check-image" "$I" || { mv "$I" "$I.private"; echo "It is now called $I.private and is not for others" >&2; exit 1; }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Counts the next starts when something was changed
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/lib/astrid/root/try
+
+[Install]
+WantedBy=multi-user.target

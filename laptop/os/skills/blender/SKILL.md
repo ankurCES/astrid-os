@@ -5,13 +5,15 @@ description: Make animations, films and pictures in 3D with Blender. Animated ch
 
 # Blender
 
+**Is Blender the right tool?** Words, charts, logos, products, tables with things on them, falling balls, places without people: a page does that in a tenth of the time and as real. Read the skill `film` first, it chooses. Blender is for whoever acts or speaks, for hair, cloth, smoke, many things that hit each other, and light that fills a room. What is modelled here once goes into a page with its movement: `bpy.ops.export_scene.gltf(filepath='lamp.glb', export_apply=True)`.
+
 You work in the Blender window the person sees, with `blend`. You write Python, look at pictures of it, correct, and render a film. Blender is 5.3: much of what you remember about its Python is older and wrong, see "Changed in Blender 5". Missing? `os-sys install blender`.
 This page is for one shot of things: a logo, a product, something that falls. For more, read the chapter beside this file **before** you make anything of it:
 
 | It has | Read | What it gives you |
 | --- | --- | --- |
 | a story, more than one shot, sound, music, or over 10 seconds | `film.md`, first of all | from the idea to the cut: plan, cheap preview, sound, final. The command `kit/cut` |
-| a person, an animal, a creature, a robot, a thing with a face | `characters.md` | finished characters with skeleton, face, clothes and hair. Never build one from balls and cubes |
+| a person, an animal, a creature, a robot, a thing with a face | `characters.md` | finished characters with skeleton, face, clothes and hair, stylized, or realistic people if that add-on is there. Never build one from balls and cubes |
 | somebody who walks, waits, looks, speaks, lifts, laughs, is afraid | `acting.md` | a list of beats becomes a performance. Never key a walk or a mouth by hand |
 | a place, weather, a mood, "make it cinematic", paper, clay, ink, toon | `picture.md` | camera by the size of a face, light in stops, sets, skies, looks, and what is wrong in numbers |
 

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 
-// The diamond of Astrid's sign. When somebody is looked for it falls apart into small tiles, and they become the face in front of the camera: in many colors while it is looked at, green when it is the right one, red when it is not.
+// The diamond of Astrid's sign. When somebody is looked for it falls apart into small tiles, and they become a head that is nobody's, seen from above and then from the front, and as soon as there is one the face in front of the camera: in many colors while it is looked at, green when it is the right one, red when it is not.
 // Without a graphics chip there is the diamond alone. Nothing here decides anything, and nothing waits for it
 Item {
     id: h
@@ -16,6 +16,9 @@ Item {
     property real no: way === "no" ? 1 : 0; Behavior on no { NumberAnimation { duration: h.way === "no" ? 520 : h.way === "rest" ? 420 : 0 } }
     property real real: way !== "rest" && live ? 1 : 0; Behavior on real { NumberAnimation { duration: 450 } }
     property real swing: 0
+    // the camera comes from above to the front of the head while it looks. since: when it was there, so that the line of light begins anew
+    property real round: 0; property real since: 0; NumberAnimation on round { id: fly; running: false; from: 0; to: 1; duration: 2300; easing.type: Easing.InOutSine; onFinished: h.since = h.t }
+    onOpenChanged: if (open) { round = 0; fly.restart() }
 
     // two pictures, so that one melts into the next
     property bool second: false; property real fresh: 0; property var at: usual; readonly property var usual: [.375, .40, .625, .40, .5, .5425, .5, .645]; property var was: usual; property var goes: usual
@@ -23,7 +26,7 @@ Item {
     onWayChanged: if (way === "rest") { live = null; goes = was = at }
     NumberAnimation { id: step; target: h; property: "fresh"; from: 0; to: 1; duration: 140 }
     onFreshChanged: at = was.map((v, i) => v + (goes[i] - v) * fresh)
-    Image { id: one; visible: false; smooth: false; cache: false; asynchronous: false } Image { id: two; visible: false; smooth: false; cache: false; asynchronous: false }
+    Image { id: one; visible: false; smooth: false; cache: false; asynchronous: false } Image { id: two; visible: false; smooth: false; cache: false; asynchronous: false } Image { id: nobody; source: "head.png"; visible: false; smooth: false }
 
     // 30 steps a second are enough for what floats
     Timer { interval: h.open ? 16 : 33; repeat: true; running: h.visible && !h.still; property real last; onRunningChanged: last = Date.now(); onTriggered: { const n = Date.now(), d = Math.min(.1, (n - last) / 1000); last = n; h.t += d; h.swing = (h.swing + d * (h.busy ? 160 : 9)) % 90 } }
@@ -37,7 +40,7 @@ Item {
     Repeater { model: 2; ShaderEffect {        // a mesh has 65,536 corners at most, and a tile takes six
         required property int index; property real from: index * 9728
         anchors.fill: parent; visible: h.open; mesh: GridMesh { resolution: Qt.size(9728 * 3 - 1, 1) }
-        property var a: h.second ? one : two; property var b: h.second ? two : one; property real t: h.t; property real form: h.form; property real real: h.real; property real fresh: h.fresh; property real yes: h.yes; property real no: h.no; property real light: h.day ? 1 : 0; property real gem: h.gem
+        property var a: h.second ? one : two; property var b: h.second ? two : one; property var head: nobody; property real way: h.round; property real pad: h.since; property real t: h.t; property real form: h.form; property real real: h.real; property real fresh: h.fresh; property real yes: h.yes; property real no: h.no; property real light: h.day ? 1 : 0; property real gem: h.gem
         property size size: Qt.size(width, height); property point mid: Qt.point(width / 2, height / 2); property vector4d eyes: Qt.vector4d(h.at[0], h.at[1], h.at[2], h.at[3]); property vector4d low: Qt.vector4d(h.at[4], h.at[5], h.at[6], h.at[7])
         vertexShader: "shaders/tiles.vert.qsb"; fragmentShader: "shaders/tiles.frag.qsb"; onLogChanged: if (log) console.warn(log)
     } }

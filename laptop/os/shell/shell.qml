@@ -13,6 +13,7 @@ ShellRoot {
     Flares { id: flares; line: line }
     Point { id: point }
     World { id: world }
+    Tour { id: tour; line: line; quick: root.tops.some(x => x.open === "right") }
     // Over a fullscreen program only who listens or watches, what asks and how it went, what Astrid does, what was just started, a level that changes, and hands free with the key that ends it. Otherwise its picture can go straight to the screen
     readonly property bool above: line.open || line.asks || line.wants || line.reading !== "" || line.told !== "" && line.told === line.went || line.hers !== "" || line.opening !== "" || line.level >= 0 || line.voice.free || changed.running && (Facts.used || Facts.visit) !== ""
     // News wait while others may hear or see them, while a program fills the screen, a question stands or a sentence that is no news, or nobody is there
@@ -121,11 +122,12 @@ ShellRoot {
         }
         else if (word === "mail") News.mail()
         else if (word === "world") world.show(rest)
+        else if (word === "tour") { line.close(); tour.begin() }
         else if (word === "offer") News.offer(rest)
         else if (word === "sheets") News.watch()
         else if (word === "point") { if (!point.show(rest)) return { error: "that is no place on the screen" } }
         else if (word === "stop") line.stop()
-        else if (word === "state") return Object.assign(line.report(), { names: flares.afar ? flares.shown : field.shown, naming: flares.naming > 0, island: root.tops.find(x => x.open)?.open ?? "", awake: Awake.hours })
+        else if (word === "state") return Object.assign(line.report(), { names: flares.afar ? flares.shown : field.shown, naming: flares.naming > 0, island: root.tops.find(x => x.open)?.open ?? "", awake: Awake.hours, tour: tour.on ? tour.at : "" })
         else return { error: "no such command" }
         return { ok: true }
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -s
 """The clerk: what stands behind every sheet. It asks the sources for rows and texts, writes what is typed, puts questions to the person and knows the way back.
 
-astrid-sheets.socket starts it at the first word, and it ends a minute after nothing needs it any more. Everybody speaks JSON lines with it (section 4 of the design):
+astrid-sheets.socket starts it at the first word, and it ends a minute after nothing needs it any more. Everybody speaks JSON lines with it (programs/DESIGN.md, section 4):
   the window   draws the sheets and says which keys were pressed
   the shell    asks for rows and words in the Line, and puts the questions
   `sheet`      the command, for Astrid and for the person
@@ -336,9 +336,12 @@ def patches(text):
     return out
 
 
+def chat(pid):
+    """Which of Astrid's chats a program works for: the core tells it to each one that she starts."""
+    return next((l for l in peek(f'/proc/{pid}/environ').split('\0') if l.startswith('FREEHAND_SESSION=')), '')
 class Conn(keeper.Conn):
     """One that asks. Answers go out in the order of the questions, however long each of them takes."""
-    def __init__(c, k, s): c.slots, c.long = collections.deque(), b''; super().__init__(k, s)
+    def __init__(c, k, s): c.slots, c.long = collections.deque(), b''; super().__init__(k, s); c.mind = c.who + chat(c.pid)
     def slot(c): c.slots.append(x := [None]); return x
     def answer(c, x, m, last=True):
         if last: x[:] = [m]
@@ -429,7 +432,7 @@ class Clerk:
         global clerk; clerk = k; k.last = {}; k.sel, k.heap, k.count, k.results, k.busy, k.end, k.stop = selectors.DefaultSelector(), [], itertools.count(1), collections.deque(), 0, None, False
         r, k.pipe = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC); k.sel.register(r, 1, lambda _: k.take(r)); server.setblocking(False); k.sel.register(server, 1, lambda _: k.guard(lambda: Conn(k, server.accept()[0])))
         k.ino = keeper.libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC); k.sel.register(k.ino, 1, k.changed)
-        k.sheets, k.texts, k.view, k.tries, k.ears, k.asks, k.waits, k.front, k.reads, k.numbers, k.hers, k.owed, k.finds, k.watched, k.saving, k.unkept, k.turns, k.hang, k.disk, k.went = {}, {}, None, 0, [], {}, [], '', {}, {}, set(), {}, {}, set(), None, False, {}, set(), threading.Lock(), {}        # went: addresses that have another name now, until the window knows; turns: by source, who waits for a step to be taken back; hang: sources that did not come back; waits: questions until somebody hears them; reads: which sheet each of them read last, as a look from a terminal must not lead a word of Astrid's elsewhere; owed: what could not be written yet; finds: searches of the Line, by its connection
+        k.sheets, k.texts, k.view, k.tries, k.ears, k.asks, k.waits, k.front, k.reads, k.hers, k.owed, k.finds, k.watched, k.saving, k.unkept, k.turns, k.hang, k.disk, k.went = {}, {}, None, 0, [], {}, [], '', {}, set(), {}, {}, set(), None, False, {}, set(), threading.Lock(), {}        # went: addresses that have another name now, until the window knows; turns: by source, who waits for a step to be taken back; hang: sources that did not come back; waits: questions until somebody hears them; reads: which sheet each of them read last and what its numbers stood for, as a look from a terminal or from another chat must not lead a word of Astrid's elsewhere; owed: what could not be written yet; finds: searches of the Line, by its connection
         s = k.state = load(STATE + '/sheets.json', {}); k.gold = {p: [x for x in g if type(x) is list and [type(y) for y in x] == [int, list, list]] for p, g in of(s, 'gold', {}).items() if type(g) is list}; k.steps = [x for x in of(s, 'steps', []) if type(x) is dict and {'at', 'of', 'undo', 'word', 'ids', 'text'} <= set(x)]; k.redo = []
         # What was open when somebody signed out waits for `sheet back`. What nobody asked back stays for the next day only while the desktop still knows a place for it
         now = [peek('/proc/sys/kernel/random/boot_id')[:8], os.path.basename(os.environ.get('NIRI_SOCKET', ''))]; was, open_ = ([a for a in of(s, w, []) if type(a) is str] for w in ('was', 'open'))
@@ -606,7 +609,7 @@ class Clerk:
             for t in s.turn, s.go:
                 if t: t.over = True
             s.turn = s.go = None; s.at = n; s.opens = s.opens and s.opens | {'at': n}; k.sheets = {n if a == x else a: q for a, q in k.sheets.items()}; k.front = n if k.front == x else k.front
-            k.went = {a: n if m == x else m for a, m in k.went.items() if a != n} | {x: n}; k.reads = {w: n if a == x else a for w, a in k.reads.items()}; k.numbers = {n if a == x else a: l for a, l in k.numbers.items()}
+            k.went = {a: n if m == x else m for a, m in k.went.items() if a != n} | {x: n}; k.reads = {w: (n if a == x else a, l) for w, (a, l) in k.reads.items()}
             for a, f in [o for o in k.owed if o[0] == x]: m = k.owed[n, f] = k.owed.pop((a, f)); m['at'] = n
             k.tell({'moved': {'at': x, 'to': n, 'same': True}}); k.keep(); k.show(s)
         if any(map(there, k.gold)): k.gold = {there(p) or p: g for p, g in k.gold.items()}; k.keep()
@@ -738,10 +741,10 @@ class Clerk:
 
     # ---- words: what a key or the Line wants done
     def do_word(k, c, x, word, at='', ids=(), all_=False, words='', text=''):
-        who = 'person' if c.who in ('view', 'shell') else 'astrid'; at = at or who == 'astrid' and k.reads.get(c.who) or k.front; ids = list(ids)        # the numbers she knows are those of what she read
+        who = 'person' if c.who in ('view', 'shell') else 'astrid'; last, n = k.reads.get(c.mind, ('', [])); at = at or who == 'astrid' and last or k.front; ids = list(ids)        # the numbers she knows are those of what she read
         if who == 'astrid':
             if word in YOURS: raise No(YOUR)
-            n = k.numbers.get(at, []); ids = [n[int(i) - 1] if i.isdigit() and 0 < int(i) <= len(n) else i for i in ids]
+            n = n if at == last else []; ids = [n[int(i) - 1] if i.isdigit() and 0 < int(i) <= len(n) else i for i in ids]
         if not at: raise No('No sheet is open')
         k.word(at, word, All(ids, words) if all_ else ids, text, who, lambda r: c.answer(x, r), c.who == 'view')
     def word(k, at, word, ids, text, who, answer, hand=False):
@@ -875,7 +878,7 @@ class Clerk:
             return a, *out
         def then(r):
             if type(r) is not tuple: return c.answer(x, {'error': str(r)})
-            k.reads[c.who] = r[0]; k.numbers.pop(r[0], 0); k.numbers[r[0]] = r[2]; len(k.numbers) > 50 and k.numbers.pop(next(iter(k.numbers))); c.answer(x, {'at': r[0], 'text': r[1]})
+            k.reads.pop(c.mind, 0); k.reads[c.mind] = r[0], r[2]; len(k.reads) > 50 and k.reads.pop(next(iter(k.reads))); c.answer(x, {'at': r[0], 'text': r[1]})
         k.looks(go, then)
     def do_ask(k, c, x, at, ids):
         """This thing goes along into the Line, with the obvious request written and chosen."""

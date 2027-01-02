@@ -11,6 +11,7 @@ q = open(T + '/shell/Core.qml').read(); assert '"/usr/lib/astrid/pipe"' in q; op
 q = open(T + '/shell/Facts.qml').read(); r = re.sub(r'    readonly property bool plays: .*\n    readonly property var mic: .*', '    property bool plays: false; property string mic: "one"; property bool muted: false\n    FileView { path: "%s/room"; watchChanges: true; onFileChanged: reload(); onLoaded: { const o = JSON.parse(text()); f.plays = !!o.plays; f.muted = !!o.muted; f.mic = o.mic || "one" } }' % T, q); assert q != r; open(T + '/shell/Facts.qml', 'w').write(r)
 def room(**what): open(T + '/room.new', 'w').write(json.dumps(what)); os.replace(T + '/room.new', T + '/room')      # what plays, and which microphone there is: PipeWire is not here
 room()
+os.makedirs(T + "/config/astrid", exist_ok=True); open(T + "/config/astrid/first-done", "w").close()      # no tour in between
 env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=R, XDG_DATA_HOME=T + '/data', XDG_DATA_DIRS=T + '/share', XDG_STATE_HOME=T + '/state', XDG_CACHE_HOME=T + '/cache', XDG_CONFIG_HOME=T + '/config', LANG='C.UTF-8', NIRI_SOCKET=R + '/niri', ASTRID_ROOT_SOCK=R + '/root',
            WLR_BACKENDS='headless', WLR_RENDERER='pixman', WLR_LIBINPUT_NO_DEVICES='1', QT_QUICK_BACKEND='software', QS_DISABLE_CRASH_HANDLER='1', QS_DISABLE_FILE_WATCHER='1', EARS_SAYS=T + '/says', EARS_LOG=T + '/mic', PYTHONPATH=T + '/py', CALLS=T + '/calls')
 for k in 'WAYLAND_DISPLAY', 'DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS': env.pop(k, None)

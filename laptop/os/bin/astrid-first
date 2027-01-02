@@ -1,19 +1,8 @@
 #!/bin/bash
-# The first start: Wi-Fi, time zone, Tailscale, and the three keys one needs. Can be started again at any time
+# Connects this computer with the person's other devices through Tailscale. The tour opens it (shell/Tour.qml), and it can be started again at any time
 say() { printf '\n\033[1;33m◆\033[0m \033[1m%s\033[0m\n' "$1"; shift; printf '%s\n' "$@" | fold -sw $(($(tput cols) - 4)) | sed 's/^/  /'; }; end() { echo; read -rp '  Enter closes this. '; exit; }
 sleep .4; clear  # until the window has its size
-say 'Astrid OS' 'Super+Space opens and finds anything, at any time. First a few short questions. Enter alone skips a question, and "astrid-first" in a terminal asks them again.'
-nm-online -qt 8 || { say 'Wi-Fi' 'Choose your network with the arrow keys and Enter.'; read -rp '  Enter starts. '; nmtui connect; }
-nm-online -qt 20 || { say 'Not connected yet' 'Super+Space opens the Line. Type wifi there, then sign out and in: this comes again.'; end; }
-if [ "$(timedatectl show -P Timezone)" = UTC ]; then
-  say 'Time' '1  Eastern     3  Mountain    5  Alaska' '2  Central     4  Pacific     6  Hawaii' '7  another one'; read -rp '  Your time zone, 1 to 7: ' n
-  Z=([1]=America/New_York America/Chicago America/Denver America/Los_Angeles America/Anchorage Pacific/Honolulu); z=''
-  case $n in [1-6]) z=${Z[n]};; 7) z=$(tzselect) || z='';; esac
-  [ -z "$z" ] || { sudo timedatectl set-timezone "$z" && echo "  It is $(date '+%-I:%M %p')."; }
-fi
-if ! tailscale ip -4 >/dev/null 2>&1; then
-  say 'Your other devices' 'Tailscale connects them with this computer, wherever they are, and with nobody else. It needs an account there.'; read -rp '  Connect now? [y/N] ' x
-  [[ $x != [yY]* ]] || { echo '  Scan the code with your phone and sign in. Ctrl+C goes on without it.'; trap : INT; o=--operator=$USER; [ ! -e /etc/astrid/door ] || o=''; sudo tailscale up --qr $o || echo '  Not connected. "astrid-first" tries it again.'; trap - INT; }
-fi
-mkdir -p ~/.config/astrid; touch ~/.config/astrid/first-done
-say 'Ready' 'Super+Space   opens and finds anything. Type "keys" there to see all keys' 'Hold Super+Space, speak, and let go: Astrid hears English' 'Hold Super    shows what is open, with numbers, and what else goes' 'Super+W       closes what is in the middle'; end
+! tailscale ip -4 >/dev/null 2>&1 || { say 'Your other devices' 'This computer is connected already. Type "phone" in the Line to let your phone in.'; end; }
+nm-online -qt 20 || { say 'Not connected' 'Tailscale needs the internet first. Type wifi in the Line, then astrid-first here again.'; end; }
+say 'Your other devices' 'Tailscale connects them with this computer, wherever they are, and with nobody else. It needs an account there.' 'Scan the code with your phone and sign in. Ctrl+C leaves it. Your password comes first, as this changes the system.'
+trap : INT; o=--operator=$USER; [ ! -e /etc/astrid/door ] || o=''; echo; sudo tailscale up --qr $o && say 'Connected' 'Type "phone" in the Line to let your phone in.' || say 'Not connected' '"astrid-first" in a terminal tries it again.'; trap - INT; end

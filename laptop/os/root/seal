@@ -1,0 +1,58 @@
+#!/bin/bash
+# Secure Boot with keys of this computer's own. What the menu starts is one signed file each: kernel, its first files and its options, as the security chip opens the disk for whatever starts, and /boot is not encrypted
+#   seal state     on | off: signed, but switched off in the computer's settings | ready: it takes new keys now | taken: it has keys of others | none: no Secure Boot here
+#   seal on        makes the keys, signs, and gives them to the computer together with Microsoft's: graphics chips and others start with what Microsoft signed, and without that some laptops never start again
+#   seal           signs what changed. root/state, os/install and pacman call it; without keys it does nothing
+#   seal built K I mkinitcpio made these two just now (etc/initcpio/post/astrid). Only what is known from there is signed, as anybody with a screwdriver can change /boot
+#   seal open      the entries of the menu as they were before, for a state that knows nothing of this
+#   seal started   at each start: the chip opens the disk again after the keys, or the computer's own software, changed
+# The keys are in /.snapshots/.secure, in no state, so they hold for each state one goes back to
+set -euo pipefail; shopt -s nullglob; export LC_ALL=C; umask 077
+B=/boot K=/.snapshots/.secure E=$B/loader/entries V=/sys/firmware/efi/efivars G=8be4df61-93ca-11d2-aa0d-00e098032b8c PCR=/sys/class/tpm/tpm0/pcr-sha256/7
+die() { echo "$*" >&2; exit 1; }
+var() { [ -e "$V/$1-$G" ] && [ "$(od -An -tu1 -j4 -N1 "$V/$1-$G" | tr -d ' ')" = 1 ]; }
+sum() { sha256sum < "$1" | cut -c1-64; }
+ours() { [ -s $K/keys/db/db.key ] && [ -e $K/given ]; }
+state() { if [ ! -e "$V/SetupMode-$G" ]; then echo none; elif var SetupMode; then echo ready; elif ! ours; then echo taken; elif var SecureBoot; then echo on; else echo off; fi; }
+knows() { grep -qx "$(sum "$1")" $K/sums || { local m; for m in /usr/lib/modules/*/vmlinuz; do ! cmp -s "$1" "$m" || return 0; done; return 1; }; }
+whole() { sync -f "$1"; mv "$1" "$2"; sync -f "$B"; }        # a file on /boot is the old one or the new one, never half of it
+signs() { # each entry of the menu, and the loader itself
+  local f n k i o w s; mkdir -p $B/EFI/astrid $K/made
+  for f in $E/astrid*.conf; do n=${f##*/}; n=${n%.conf}; n=${n%%+*}; k=$B$(sed -nE 's/^#?linux +//p' "$f") i=$B$(sed -nE 's/^#?initrd +//p' "$f") o=$(sed -n 's/^options //p' "$f")
+    w=$({ sum "$k"; sum "$i"; echo "$o"; sum /usr/lib/systemd/boot/efi/linuxx64.efi.stub; sum $K/keys/db/db.pem; } | sha256sum)
+    if [ "$w" != "$(cat $K/made/$n 2>/dev/null)" ] || [ ! -s $B/EFI/astrid/$n.efi ]; then
+      for s in "$k" "$i"; do knows "$s" || die "$s was not made by this system, so it is not signed. Make it again: sudo mkinitcpio -P"; done
+      rm -f $B/EFI/astrid/new.tmp; ukify build --linux="$k" --initrd="$i" --cmdline="$o" --os-release=@/etc/os-release --signtool=systemd-sbsign --sign-kernel --secureboot-private-key=$K/keys/db/db.key --secureboot-certificate=$K/keys/db/db.pem --output=$B/EFI/astrid/new.tmp >/dev/null 2>$K/why || { rm -f $B/EFI/astrid/new.tmp; die "$n could not be signed: $(tail -1 $K/why)"; }
+      whole $B/EFI/astrid/new.tmp $B/EFI/astrid/$n.efi; echo "$w" > $K/made/$n
+    fi
+    grep -q "^uki /EFI/astrid/$n.efi$" "$f" || { sed -E "/^uki /d; s/^(linux|initrd) /#&/; /^options /i uki /EFI/astrid/$n.efi" "$f" > $E/../new.tmp; whole $E/../new.tmp "$f"; }
+  done
+  for f in $B/EFI/astrid/*.efi; do n=${f##*/}; n=${n%.efi}; for s in $E/$n.conf $E/$n+*.conf; do continue 2; done; rm -f "$f" "$K/made/$n"; done        # its entry is gone
+  s=/usr/lib/systemd/boot/efi/systemd-bootx64.efi; w="$(sum $s) $(sum $K/keys/db/db.pem)"
+  [ "$w" = "$(cat $K/made/loader 2>/dev/null)" ] || { for f in $B/EFI/systemd/systemd-bootx64.efi $B/EFI/BOOT/BOOTX64.EFI; do mkdir -p "${f%/*}"; /usr/lib/systemd/systemd-sbsign sign --private-key=$K/keys/db/db.key --certificate=$K/keys/db/db.pem --output=$B/EFI/new.tmp $s >/dev/null 2>$K/why || die "The loader could not be signed: $(tail -1 $K/why)"; whole $B/EFI/new.tmp $f; done; echo "$w" > $K/made/loader; }
+  for f in $B/vmlinuz-linux* $B/initramfs-linux*.img $B/astrid/*/*; do sum "$f"; done | sort -u > $K/now; grep -xFf $K/now $K/sums > $K/sums.new || true; mv $K/sums.new $K/sums; rm $K/now
+}
+disk() { lsblk -nlspo NAME,FSTYPE "$(findmnt -nvo SOURCE / | tail -1)" | awk '$2 == "crypto_LUKS" {print $1; exit}'; }
+
+[ $EUID = 0 ] || die 'As root, please'
+case ${1:-} in
+state) state;;
+'') ! ours || signs;;
+built) ! ours || { for f in "${@:2:2}"; do [ ! -f "$f" ] || sum "$f"; done >> $K/sums; signs; };;
+on) s=$(state); [ "$s" != on ] || { echo 'Secure Boot is on'; exit 0; }; [ "$s" = ready ] || [ "$s" = off ] || die "The computer takes no new keys now ($s)"
+  command -v sbctl ukify >/dev/null || die 'sbctl and systemd-ukify are missing'
+  mkdir -p $K; printf 'keydir: %s/keys\nguid: %s/GUID\nfiles_db: %s/files.json\nbundles_db: %s/bundles.json\nlandlock: false\n' $K $K $K $K > $K/sbctl.conf
+  [ -s $K/keys/db/db.pem ] || sbctl --config $K/sbctl.conf create-keys >/dev/null 2>$K/why || die "No keys: $(tail -1 $K/why)"
+  # what is on /boot today counts as this system's own, from now on only what it makes itself
+  [ -s $K/sums ] || for f in $B/vmlinuz-linux* $B/initramfs-linux*.img $B/astrid/*/*; do sum "$f"; done | sort -u > $K/sums
+  echo 'Signing what the menu starts'; signs
+  # A key of its own, on the encrypted disk alone: with it the chip learns the disk again, when it does not know this computer any more
+  d=$(disk); if [ -n "$d" ] && [ ! -s $K/disk ] && [ -e $PCR ]; then n=$(head -c 32 /dev/urandom | base64 -w0); if NEWPASSWORD=$n systemd-cryptenroll --unlock-tpm2-device=auto --password "$d" >/dev/null 2>$K/why; then printf %s "$n" > $K/disk; else echo "The security chip does not open this disk, so its phrase is asked at every start: $(tail -1 $K/why)"; fi; fi
+  if [ "$s" = ready ]; then echo 'Giving the keys to the computer'; f=(--microsoft); [ ! -e $V/dbDefault-$G ] || f+=(--firmware-builtin)  # and those of its maker
+    chattr -i $V/{PK,KEK,db}-* 2>/dev/null || true; sbctl --config $K/sbctl.conf enroll-keys "${f[@]}" >/dev/null 2>$K/why || die "The computer did not take the keys: $(tail -1 $K/why)"; : > $K/given; fi
+  rm -f $K/why; echo 'Restart to finish';;
+open) for f in $E/astrid*.conf; do sed -E '/^uki /d; s/^#(linux|initrd) /\1 /' "$f" > $E/../new.tmp; whole $E/../new.tmp "$f"; done; rm -rf $B/EFI/astrid $K/made/astrid*;;
+started) ours && var SecureBoot && [ -s $K/disk ] && [ -e $PCR ] || exit 0; p=$(cat $PCR); [ "$p" != "$(cat $K/pcr 2>/dev/null)" ] || exit 0
+  systemd-cryptenroll --unlock-key-file=$K/disk --tpm2-device=auto --tpm2-pcrs=7 --wipe-slot=tpm2 "$(disk)"; echo "$p" > $K/pcr;;
+*) sed -n '3,8s/^#   //p' "$0"; exit 2;;
+esac

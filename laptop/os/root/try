@@ -1,0 +1,8 @@
+#!/bin/bash
+# The first starts after a change are a try: twice, and when nobody could sign in by then, the menu itself starts "before the last change". systemd-boot counts, in the name of the entry
+#   try      at switching off, when a state was kept since the start: astrid.conf becomes astrid+2.conf
+#   try came at such a start: the sign-in shows, so systemd-bless-boot gives the entry its name back. If it does not within two minutes, the computer starts again by itself
+E=/boot/loader/entries
+if [ "${1:-}" = came ]; then for _ in {1..240}; do compgen -G '/run/user/*/astrid-up' >/dev/null && exit; sleep .5; done; echo 'The sign-in does not show' >&2; exit 1; fi
+[ "$(systemctl is-system-running)" = stopping ] && [ -e /run/astrid-try ] && [ -s $E/astrid.conf ] && [ -s $E/astrid-before.conf ] || exit 0
+mv $E/astrid.conf $E/astrid+2.conf && sync -f $E
